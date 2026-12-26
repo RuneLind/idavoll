@@ -1083,9 +1083,9 @@ describe("fingers", () => {
   });
 
   test("a pinch that goes on when a screen has opened over the map zooms no more, and the next one does", async () => {
-    for (const name of ["help", "tree", "end", "window"] as const) {
+    for (const name of ["help", "tree", "end", "window"] as const) for (const moved of [true, false]) {
       const { f, h } = await field(() => []), open = { help: () => h.c.help(), tree: () => h.c.tree(), end: () => h.c.done(), window: () => win.emit("blur") }, pinch = (type: string, scale: number) => page.emit(`gesture${type}`, { type: `gesture${type}`, scale, clientX: 200, clientY: 300, preventDefault() {} });
-      f.down({ x: 100, z: 300 }, 1); f.down({ x: 200, z: 300 }, 2); pinch("start", 1); f.move({ x: 300, z: 300 }, 2); pinch("change", 2); expect([name, h.went()]).toEqual([name, ["pan -50 0", "zoom 0.5 at 200 300"]]);
+      f.down({ x: 100, z: 300 }, 1); f.down({ x: 200, z: 300 }, 2); pinch("start", 1); if (moved) { f.move({ x: 300, z: 300 }, 2); pinch("change", 2); } expect([name, h.went()]).toEqual([name, moved ? ["pan -50 0", "zoom 0.5 at 200 300"] : []]);
       open[name](); f.move({ x: 320, z: 300 }, 2); pinch("change", 2.2); f.up({ x: 100, z: 300 }, 1); pinch("change", 2.3); pinch("end", 2.3); f.up({ x: 320, z: 300 }, 2); expect([name, h.went()]).toEqual([name, []]);
       pinch("start", 1); pinch("change", 2); expect([name, h.went()]).toEqual([name, [expect.stringMatching(/^zoom 0\.\d+ at 200 300$/)]]); // on the touchpad of the same iPad
     }

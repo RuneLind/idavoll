@@ -11,7 +11,7 @@ import { NOISE } from "./soil.ts";
 import { FOG, shared } from "./terrain.ts";
 
 const smooth = (a: number, b: number, v: number) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
-/** No tree stands higher up than this, where the snow begins. */
+/** No tree on the map stands higher up than this, where the snow begins. */
 export const TIMBER = 78;
 /** Below these camera distances plants and stones are drawn in full, and in the middle version. */
 const FULL = 220, FAIR = 500, SEEN = 1500;

@@ -147,7 +147,9 @@ test("the land outside begins with the corners that the map ends with, as high a
     expect([size, wrong, twice, down, low, loose.length - low - last, sum / (world ** 2 - (2 * end) ** 2)]).toEqual([size, 0, 0, all.size * 2, all.size, 0, expect.closeTo(1, 6)]);
     // the height is that of the same corner
     const { terrain, beyond } = scene as unknown as { terrain: { group: Object3D }; beyond: { group: Object3D } }, [map, out] = [terrain.group.children[0]!.children[0]!, beyond.group.children[1]!].map(code) as [string, string];
-    expect(how(out)).toBe(how(map)); expect(map).toContain("vec2 m = q.xz + aAt; vec3 s = shaped(m);"); expect(out).toContain("edge = shaped(clamp(position.xz, 0., WORLD)).y; vec3 transformed = vW = vec3(position.x, mix(edge, ");
+    expect(how(out)).toBe(how(map)); expect(map).toContain("vec2 m = q.xz + aAt; vec3 s = shaped(m);");
+    const high = (xz: number, y: number) => work(`${get(out, /(vec2 off = .*?)vec3 transformed/)} ${get(out, /transformed = vW = vec3\(position\.x, (.*?), position\.z\);/)}`, { WORLD: world, position: { xz, y }, shaped: (m: number) => ({ y: m ? m / world : 50 }), textureLod: () => ({ a: 90 }) });
+    expect([high(0, 0), high(world, 0), high(0, -40), high(-24, 0), high(world + 24, 0)]).toEqual([50, 1, 10, 90, 90]); // what hangs down there is drawn further down, too, and 24 units out it is as high as the land there
     expect(/uShape, min\(ivec2\(m\/([\d.]+) \+ \.5\), ivec2\((\d+)\)\), 0\)/.exec(how(map))?.slice(1).map(Number)).toEqual([dot, world / dot - 1]);
   }
 }, 60000);
@@ -191,6 +193,8 @@ test("a lake at the edge of the map goes on outside, as high, with no dry strip 
   expect([lakes.geometry.getAttribute("position").getY(0), get(outside.vertexShader, /vW = vec3\(position\.x, ([-.\d]+), position\.z\)/)]).toEqual([expect.closeTo(-0.6, 6), "-.6"]);
   const how = (m: ShaderMaterial) => m.fragmentShader.slice(m.fragmentShader.indexOf("vec4 lake("), m.fragmentShader.indexOf("return vec4(warFog(c, p) + glint")); expect(how(outside)).toBe(how(inside)); expect(how(outside).length).toBeGreaterThan(1000);
   expect(inside.fragmentShader).toContain("gl_FragColor = lake(vW, max(0., -.6 - texture2D(uHeight, heightUv(vW.xz)).r));"); expect([inside.transparent, outside.transparent]).toEqual([true, true]); // one sees the bed in the shallows
+  const deep = (bed: number) => work(get(outside.fragmentShader, /, deep = ([^;]*);/), { p: 0, texture2D: () => ({ a: bed }) }); expect([deep(-5), deep(3)]).toEqual([expect.closeTo(4.4, 6), 0]);
+  expect([(scene["beyond"]!.group.children[1] as Mesh).renderOrder < out.renderOrder, out.renderOrder < lakes.renderOrder]).toEqual([true, true]); // over the land, and under all that lies on the lakes
   const [, far, world] = /gl_FragColor = mix\(lake\(vW, deep\), [^;]*?, (smoothstep\([\d., ]*)length\(p - clamp\(p, 0\., ([\d.]+)\)\)\)\);/.exec(outside.fragmentShader)!; expect([Number(world), worth(`${far}d)`, 0), worth(`${far}d)`, 900)]).toEqual([mid * 2, 0, 1]);
 }, 30000);
 
@@ -199,30 +203,30 @@ type Place = { h: number; up?: number; d?: number; noise?: number; near?: number
 const both = (d: number, at: (xz: number) => number) => { const [a, b] = [at(-d), at(2048 + d)]; expect([d, a]).toEqual([d, b]); return a; };
 /** The land and the trees of a match, worked out from their finished shaders. */
 function painted(seed = 7) {
-  const { scene, frame } = watched("normal", seed); frame(); const { terrain, beyond } = scene as unknown as { terrain: { group: Object3D; woods: { stands: { kind: string; all: { m: Matrix4 }[] }[] } }; beyond: { group: Object3D; grove: { squares: InstancedMesh[] } } };
-  const code = (o: Object3D) => { const { vertexShader, fragmentShader } = ShaderLib.lambert, s = { uniforms: {}, vertexShader, fragmentShader }; ((o as Mesh).material as Material).onBeforeCompile(s as never, null as never); return s; };
-  const own = (s: string) => (s.match(/\b(?:float|vec3) (?:rocky|snowy|sandy|soaked|timber)\([^)]*\)\{[^}]*\}/g) ?? []).join(" "), map = code(terrain.group.children[0]!.children[0]!).fragmentShader, out = code(beyond.group.children[1]!).fragmentShader, trees = code(beyond.grove.squares[0]!).vertexShader;
+  const { scene, frame } = watched("normal", seed); frame(); const { terrain, beyond } = scene as unknown as { terrain: { group: Object3D; soil: Record<"color" | "parts", { texture: object }>; woods: { stands: { kind: string; all: { m: Matrix4 }[] }[] } }; beyond: { group: Object3D; grove: { squares: InstancedMesh[] } } };
+  const code = (o: Object3D) => { const { vertexShader, fragmentShader } = ShaderLib.lambert, s = { uniforms: {} as Record<string, object>, vertexShader, fragmentShader }; ((o as Mesh).material as Material).onBeforeCompile(s as never, null as never); return s; };
+  const own = (s: string) => (s.match(/\b(?:float|vec3) (?:rocky|snowy|sandy|soaked|timber)\([^)]*\)\{[^}]*\}/g) ?? []).join(" "), map = code(terrain.group.children[0]!.children[0]!).fragmentShader, { fragmentShader: out, uniforms } = code(beyond.group.children[1]!), trees = code(beyond.grove.squares[0]!).vertexShader;
   /** The land outside. h: how high. up: how far it faces up. d: how far outside. near, bare, part: the colour, the rock and the rest at the edge of the map */
-  const outside = (what: string, { h, up = 1, d = 0, noise = 0.5, near = 0.7, bare = 0, part }: Place, rgb = 0) => both(d, (xz) => work(`${get(out, /(vec2 p = vW\.xz; vec4 form[^]*?)diffuseColor\.rgb = c;/)} ${what}`, { vW: { y: h, xz }, normalize: () => ({ y: up }), texture2D: () => ({ r: noise, g: noise, b: noise, a: noise }), textureLod: (of: string, at: number) => ({ r: 0, g: 0, b: 0, a: 0, rgb: 0, ...(Math.abs(at - +(xz > 0)) > 0.03 ? {} : of === "uColor" ? { rgb: near, a: bare } : part) }) }, own(out), rgb));
+  const outside = (what: string, { h, up = 1, d = 0, noise = 0.5, near = 0.7, bare = 0, part }: Place, rgb = 0) => both(d, (xz) => work(`${get(out, /(vec2 p = vW\.xz; vec4 form[^]*?)diffuseColor\.rgb = c;/)} ${what}`, { vW: { y: h, xz }, normalize: () => ({ y: up }), texture2D: () => ({ r: noise, g: noise, b: noise, a: noise }), textureLod: (of: string, at: number, level: number) => ({ r: 0, g: 0, b: 0, a: 0, rgb: 0, ...(Math.abs(at - +(xz > 0)) < 0.03 && (d || level < 3) && { uColor: { rgb: near, a: bare }, uParts: { ...part } }[of]) }) }, own(out), rgb));
   /** The land of the map, as it is painted from far up, before it turns into the strategic map, but with as much rock as from close up. */
   const inside = ({ h, up = 1, near = 0.7, bare = 0, part }: Place, rgb = 0) => work(`${get(map, /\} else \{\s*(c = mix\(mix[^}]*?;)\s*\}/)} ${get(map, /dark under it\n\s*([^\n]*;)/)} c`, { h, soft: 0, white: 0, g1: HALF, grass: { rgb: near, a: work("rocky(bare, up)", { bare, up }, own(map)) }, part: { r: 0, g: 0, b: 0, a: 0, ...part }, snow: work("snowy(h, up, .5, .5)", { h, up }, own(map)) }, own(map), rgb);
   /** Whether a tree stands there outside. */
   const stands = (h: number, d: number, steep = 0) => !both(d, (xz) => work(get(trees, /transformed = (land\.a [^?]*?) \? vec3\(0\., -9999\., 0\.\)/), { root: { xz }, land: { a: h }, dot: () => steep }, own(trees)));
-  return { map, out, outside, inside, stands, woods: terrain.woods };
+  return { map, out, uniforms, soil: terrain.soil, outside, inside, stands, woods: terrain.woods };
 }
 
 test("grass, earth, sand, rock and snow go on outside as they are at the edge of the map, and change little by little further out", () => {
-  const { map, out, outside, inside } = painted(), rgb = [0, 1, 2];
+  const { map, out, uniforms, soil, outside, inside } = painted(), rgb = [0, 1, 2]; for (const [name, of] of [["uColor", soil.color], ["uParts", soil.parts]] as const) { expect(uniforms[name]).toBe(shared[name]); expect(shared[name].value).toBe(of.texture as never); }
   // the same question about the same place, once the names are filled in
   const [h, g1, g2, B] = [/float h = ([^,;]*),/, /vec4 g1 = ([^;]*?\)), g2/, /g2 = (texture2D\([^;]*?\)); float far/, /, B = (mat2\([^)]*\))/].map((l) => get(map, l)), asked = get(map, /float snow = (snowy\([^;]*?\)),/).replace("snowy(h,", `snowy(${h},`).replace("g1.r", `${g1}.r`).replace("g2.r", `${g2!.replace("B*", `${B}*`)}.r`);
   expect(out).toContain(`float white = ${asked}*`);
-  const places: Record<string, Place> = { grass: { h: 30 }, earth: { h: 30, part: { r: 1 } }, "under trees": { h: 30, part: { a: 1 } }, sand: { h: 3, part: { b: 1 } }, "wet sand": { h: 0, part: { b: 1 } }, "the bed of a lake": { h: -8, part: { b: 1 } }, "a cliff": { h: 60, up: 0.5, bare: 1 }, "flat rock": { h: 60, bare: 1 }, snow: { h: 130 } };
+  const places: Record<string, Place> = { grass: { h: 30 }, earth: { h: 30, part: { r: 1 } }, "under trees": { h: 30, part: { a: 1 } }, sand: { h: 3, part: { b: 1 } }, "wet sand": { h: 0, part: { b: 1 } }, "the bed of a lake": { h: -8, part: { b: 1 } }, "a cliff": { h: 60, up: 0.5, bare: 1 }, "flat rock": { h: 60, bare: 1 }, snow: { h: 130, near: 0.3 } };
   for (const [name, at] of Object.entries(places)) {
-    expect([name, ...rgb.map((k) => outside("c", at, k) / inside(at, k)).map((v) => v > 0.8 && v < 1.2)]).toEqual([name, true, true, true]);
+    for (const noise of [0.5, 0.6]) expect([name, noise, ...rgb.map((k) => outside("c", { ...at, noise }, k) / inside(at, k)).map((v) => v > 0.8 && v < 1.2)]).toEqual([name, noise, true, true, true]);
     let most = 0, was = outside("c", at); for (let d = 2; d < 900; d += 2) { const now = outside("c", { ...at, d }); most = Math.max(most, Math.abs(now - was)); was = now; } expect([name, most < 0.05]).toEqual([name, true]);
   }
   expect(rgb.map((k) => outside("c", { h: 30, part: { g: 1 } }, k))).toEqual(rgb.map((k) => expect.closeTo(work(get(map, /lay\(part\.g, [\d.]+, (vec3\([^)]*\)),/), {}, "", k), 6))); // scree, which the map leaves out from far up
-  expect(rgb.map((k) => outside("c", { h: 1, d: 60 }, k) / inside({ h: 1, part: { b: 1 } }, k)).map((v) => v > 0.8 && v < 1.2)).toEqual([true, true, true]); // sand lies all along the water
+  for (const noise of [0.5, 0.6]) expect([noise, ...rgb.map((k) => outside("c", { h: 0, d: 60, noise, near: 0.9 }, k) / inside({ h: 0, part: { b: 1 } }, k)).map((v) => v > 0.8 && v < 1.2)]).toEqual([noise, true, true, true]); // sand lies all along the water
   // far enough out it is all the same what the map ends with
   for (const noise of [0, 0.5, 1]) for (const h of [-8, 3, 30, 130]) expect([noise, h, outside("c", { h, noise, d: 900, near: 0.2 }), outside("white", { h, noise, d: 900 })]).toEqual([noise, h, outside("c", { h, noise, d: 900, near: 0.9, bare: 1, part: { r: 1, g: 1, b: 1, a: 1 } }), 0]);
 }, 30000);
