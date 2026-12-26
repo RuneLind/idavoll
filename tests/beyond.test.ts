@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { ClampToEdgeWrapping, CubeCamera, Mesh, ShaderLib, ShaderMaterial, Vector3, type Camera, type InstancedMesh, type Material, type Matrix4, type Object3D } from "three";
+import { FARTHEST } from "../src/render/beyond.ts";
 import { Scene3D } from "../src/render/scene.ts";
 import { FOG, shared } from "../src/render/terrain.ts";
 import { water } from "../src/render/water.ts";
@@ -103,11 +104,15 @@ test("the fog of war goes on outside the map as it is at the edge, on the land, 
 
 test("all of the land outside is near enough to be drawn, from wherever one looks at it", () => {
   for (const size of ["normal", "large"] as const) {
-    const { scene, cam, frame } = watched(size), { world } = SIZES[size];
-    for (const [x, z] of [[0, 0], [world, 0], [0, world], [world, world]] as const) for (const dist of [70, 700, SIZES[size].farthest]) for (const free of [0.02, 9]) {
-      frame(0); cam.jump(x, z, dist); frame(free); const eye = scene["camera"], at = (scene["beyond"]!.group.children[1] as Mesh).geometry.getAttribute("position"), v = new Vector3();
-      let most = 0; for (let i = at.count - 1200; i < at.count; i++) most = Math.max(most, v.fromBufferAttribute(at, i).setY(1500).distanceTo(eye.position));
+    const { scene, cam, frame } = watched(size), { world } = SIZES[size], eye = scene["camera"], low = new Vector3();
+    /** the corners at the far end, as high as a mountain can be by its formula */
+    const peaks = () => { const at = (scene["beyond"]!.group.children[1] as Mesh).geometry.getAttribute("position"), all = Array.from({ length: at.count }, (_, i) => new Vector3().fromBufferAttribute(at, i).setY(3350)), end = all.reduce((a, p) => Math.max(a, p.x), 0); return all.filter((p) => Math.max(p.x, p.z) === end || Math.min(p.x, p.z) === world - end); };
+    let far: Vector3[] = [];
+    for (const [x, z] of [[0, 0], [world, 0], [0, world], [world, world]] as const) for (const dist of [75, 700, SIZES[size].farthest]) for (const free of [0.02, 9]) {
+      frame(0); cam.jump(x, z, dist); frame(0); expect([size, x, z, dist, eye.far]).toEqual([size, x, z, dist, expect.closeTo(dist * 3 + 1200, 6)]); // whoever plays sees as far as ever
+      frame(free); if (!far.length) far = peaks(); const most = far.reduce((a, p) => Math.max(a, p.distanceTo(eye.position)), 0);
       expect([size, x, z, dist, free, cam.free > 0, most > 8000, most < eye.far]).toEqual([size, x, z, dist, free, true, true, true]);
+      expect([size, x, z, far.length >= world / 2, far.reduce((a, p) => Math.max(a, p.distanceTo(low.set(x, -61, z))), 0) < FARTHEST(SIZES[size])]).toEqual([size, x, z, true, true]); // from the bed of a lake too
     }
   }
 }, 60000);
