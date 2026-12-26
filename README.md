@@ -6,6 +6,8 @@ A real-time strategy game for the browser, in the spirit of Supreme Commander an
 
 **Play it in the browser: https://runelind.github.io/idavoll/** (you against the script AI, or script against script; LLM players need the server below)
 
+**Watch the film: https://www.youtube.com/watch?v=IQ09fm-ns0k** (a short movie made from the game)
+
 ## Run
 
 You need [Bun](https://bun.sh). A match against the script AI needs nothing more; for LLM players, see [below](#llm-players).
