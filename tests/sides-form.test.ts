@@ -65,8 +65,8 @@ describe("the card of a side with generals", () => {
   const busy = async (c: Awaited<ReturnType<typeof open>>) => { c.models.top.next.push({ plan: "win early", say: "You are late, look at F7.", tell: [{ to: "Tyr", text: "hold F7" }] }); c.models.war.next.push({ plan: "tanks" }, { plan: "tanks", say: "On our way.", ask: { to: "Njord", text: "one engineer" } }); c.all.hear("hello"); await c.on(12); };
   test("against a person it shows only what is said between them, until its plans are asked for", async () => {
     const c = await open(); await busy(c);
-    expect(c.said()).toEqual(["You: hello", "Opus 5.6 to you: You are late, look at F7."]); expect(c.gens().hidden).toBe(true); expect(c.box.querySelector("details")!.hidden).toBe(true); expect(c.box.textContent).not.toContain("hold F7");
-    c.show(); expect(c.said()).toEqual(["You: hello", "Opus 5.6 to Tyr: hold F7", "Opus 5.6 to you: You are late, look at F7.", "Tyr: On our way.", "Tyr to Njord: one engineer"].map((l) => (l.startsWith("Tyr: ") ? `${l} No order given yet.` : l))); expect(c.gens().hidden).toBe(false);
+    expect(c.said()).toEqual(["You: hello", "Opus 5.6 to you: You are late, look at F7."]); expect(c.gens().hidden).toBe(true); expect(c.box.querySelector("details")!.hidden).toBe(true); expect(c.box.textContent).not.toContain("hold F7"); expect(c.box.className.split(" ")).not.toContain("open"); // which gives it the room for its plans
+    c.show(); expect(c.box.className.split(" ")).toContain("open"); expect(c.said()).toEqual(["You: hello", "Opus 5.6 to Tyr: hold F7", "Opus 5.6 to you: You are late, look at F7.", "Tyr: On our way.", "Tyr to Njord: one engineer"].map((l) => (l.startsWith("Tyr: ") ? `${l} No order given yet.` : l))); expect(c.gens().hidden).toBe(false);
     expect(c.box.querySelector(".ask")!.textContent).toBe("Tyr to Njord: one engineer");
   });
   test("has the top general and each general with state, plan and orders in force, and no way to call one off", async () => {
