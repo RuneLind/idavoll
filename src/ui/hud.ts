@@ -130,6 +130,7 @@ export class Hud {
     this.bar = { box: $("touch"), queue: el("button", { textContent: "Queue", onclick: () => ctl.setQueue(!ctl.queue) }), off: el("button") };
     this.bar.box.replaceChildren(el("button", { textContent: "Idle builder", onclick: () => ctl.nextIdle() }), el("button", { textContent: "Army", onclick: () => ctl.army() }), this.bar.queue, this.bar.off);
     this.cards = sides.map((s) => new Card(sim, scene, ctl, s, names[s.side]!));
+    $("hud").classList.toggle("played", ctl.side >= 0);
     $("llms").replaceChildren(...this.cards.map((c) => c.box));
     $("toasts").replaceChildren();
     const m = $("mini");
@@ -138,6 +139,8 @@ export class Hud {
     m.onpointermove = (e) => { if (e.buttons & 1 && !document.querySelector("dialog[open]")) jump(e); }; // the pointer that went down on it is still its own when a dialog opens
   }
 
+  /** Is a card being pressed, so that nothing on it may move? */
+  get held(): boolean { return this.cards.some((c) => c.held); }
   resize(): void { const r = Math.min(devicePixelRatio || 1, 2); this.over.width = innerWidth * r; this.over.height = innerHeight * r; this.o2.setTransform(r, 0, 0, r, 0, 0); }
 
   update(dt: number, state: { paused: boolean; speed: number; waiting: boolean }): void {

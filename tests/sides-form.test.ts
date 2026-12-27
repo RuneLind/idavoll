@@ -6,6 +6,7 @@ import type { Side } from "../src/ui/sides.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sectorOf } from "../src/llm/places.ts";
 import { Doc, El } from "./page.ts";
 import { side as match } from "./sides.ts";
 
@@ -69,6 +70,13 @@ describe("the card of a side with generals", () => {
     c.show(); expect(c.box.className.split(" ")).toContain("open"); expect(c.said()).toEqual(["You: hello", "Opus 5.6 to Tyr: hold F7", "Opus 5.6 to you: You are late, look at F7.", "Tyr: On our way.", "Tyr to Njord: one engineer"].map((l) => (l.startsWith("Tyr: ") ? `${l} No order given yet.` : l))); expect(c.gens().hidden).toBe(false);
     expect(c.box.querySelector(".ask")!.textContent).toBe("Tyr to Njord: one engineer");
   });
+  test("a place in what it says is found with your own eyes while its plans are hidden, and with its own when you watch", async () => {
+    for (const watch of [false, true]) {
+      const c = await open({}, watch), far = c.units[1]!.tank, near = c.mine.tank; expect([c.sim.detects(1, near), c.sim.detects(0, far)]).toEqual([false, false]); // the card is that of side 0, and you play side 1
+      c.staff.write("aloud", "", `Your #${far.id} will not reach my #${near.id} at F7.`); c.draw(); const places = () => c.box.querySelectorAll(".place");
+      expect(places().map((b) => b.textContent)).toEqual(watch ? [`#${near.id}`, "F7"] : [`#${far.id}`, "F7"]); places()[0]!.click(); const u = watch ? near : far; expect(c.flown[0]!.slice(0, 2)).toEqual([u.x, u.z]); places()[1]!.click(); expect(sectorOf(c.flown[1]![0]!, c.flown[1]![1]!, c.sim.map.size)).toBe("F7");
+    }
+  });
   test("has the top general and each general with state, plan and orders in force, and no way to call one off", async () => {
     const c = await open({}, true); await busy(c); c.draw();
     expect(c.rows()).toEqual([["Opus 5.6", "top general", "next report in 10 s", "win early"], ["Njord", "quartermaster", "", "Getting ready"], ["Bragi", "scout master", "", "Getting ready"], ["Tyr", "marshal", "", "tanks"]]);
@@ -80,6 +88,10 @@ describe("the card of a side with generals", () => {
   });
   test("folds, and stays so in the next match. With a finger it begins folded", async () => {
     const c = await open(), folded = (b: El) => b.className.split(" ").includes("folded"); expect(folded(c.box)).toBe(false); c.box.querySelector(".fold")!.click(); expect(folded(c.box)).toBe(true); expect(folded((await open()).box)).toBe(true); kept.clear(); touch = true; expect(folded((await open()).box)).toBe(true);
+  });
+  test("a card that was folded is folded again next time, for each side on its own", async () => {
+    const { Card } = await import("../src/ui/card.ts"), folded = (n: number) => { const c = match(); return (new Card(c.sim, { cam: {} } as never, { side: -1, me: -1 }, Object.assign(Object.create(c.all), { side: n }), "x").box as unknown as El); }, is = () => [0, 1].map((n) => folded(n).className.split(" ").includes("folded")), press = (n: number) => folded(n).querySelector(".fold")!.click();
+    expect(is()).toEqual([false, false]); press(1); expect(is()).toEqual([false, true]); press(0); expect(is()).toEqual([true, true]); press(1); expect(is()).toEqual([true, false]);
   });
   test("of three with nobody on top has no row for one, and Tyr speaks to the opponent", async () => {
     const c = await open({ top: false }); c.all.hear("hello"); c.models.war.next.push({ say: "Go home." }, { say: "Go home." }); await c.on(130); expect(c.said()).toEqual(["You: hello", "Tyr to you: Go home."]); c.show(); expect(c.rows().map((r) => r[0])).toEqual(["Njord", "Bragi", "Tyr"]); expect(c.box.textContent).not.toContain("top general");

@@ -17,6 +17,7 @@ import { Sim } from "./sim/sim.ts";
 import { Shown, clock, waitsFor } from "./ui/clock.ts";
 import { Ending } from "./ui/ending.ts";
 import { keepEsc, toggleFull } from "./ui/full.ts";
+import { Column } from "./ui/column.ts";
 import { History } from "./ui/graphs.ts";
 import { Matches } from "./ui/matches.ts";
 import { load, save } from "./ui/saved.ts";
@@ -117,6 +118,7 @@ class Match {
   private busy = 0;
   private raf = 0;
   private ending: Ending;
+  private column = new Column();
 
   constructor(readonly s: Setup) {
     // a WebGL context cannot be handed to a new renderer, so every match gets a fresh canvas
@@ -175,6 +177,7 @@ class Match {
     this.rec.look({ selected: this.ctl.overlay.selected, cam, viewer: this.ctl.overlay.viewer, paused, speed });
     this.panel?.update();
     this.hud.update(dt, { paused: this.paused, speed, waiting });
+    if (!this.panel?.held && !this.hud.held) this.column.arrange();
     if (this.sim.over) this.ending.look();
     this.busy = (performance.now() - t0) / 1000;
   }

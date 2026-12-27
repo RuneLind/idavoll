@@ -50,11 +50,11 @@ export class Card {
       const kept = load<{ folded: Partial<Record<number, boolean>> }>("cards", { folded: {} }), row = (who: string, title: string, at: () => Parameters<Row["show"]>) => { const r = new Row(el("div", { className: "gen" }), who, title); this.rows.push({ row: r, at }); return r.nodes; };
       head.append(folds(this.box, kept.folded[side.side] ?? matchMedia("(pointer: coarse)").matches, (folded) => { const now = load("cards", { folded: {} }); save("cards", { folded: { ...now.folded, [side.side]: folded } }); }));
       this.gens.append(...(top ? row(modelName(top.cfg.model), "top general", () => [{ state: top.status, plan: top.brain.plan, bad: !!top.error || top.spent }, []]) : []), ...staff.generals.flatMap((g) => row(g.post.name, g.post.title, () => [{ state: g.state, plan: g.plan, bad: !!g.error || g.spent }, g.orders])));
-      this.talk.append(el("div", {}, this.lines));
       this.box.append(this.gens);
       this.box.onpointerdown = () => { this.still = performance.now() + STILL; };
       this.box.onclick = () => { this.still = 0; };
     }
+    this.talk.append(el("div", {}, this.lines));
     this.box.append(this.talk);
     if (human) {
       const input = (this.input = el("input", { type: "text", maxLength: 300, placeholder: staff && !top ? "Say something to them" : "Say something to it" }) as HTMLInputElement);
@@ -67,6 +67,8 @@ export class Card {
     this.box.append(this.ask, this.told, this.meta);
   }
 
+  /** Is it being pressed, so that nothing on it may move? */
+  get held(): boolean { return performance.now() < this.still; }
   /** Only what has changed is written on the page. */
   update(): void {
     const { side, ctl } = this, { top, staff, models } = side;
@@ -87,7 +89,7 @@ export class Card {
     this.meta.title = models.map((m) => `${m === top ? modelName(top!.cfg.model) : staff.generals.find((g) => g === m)!.post.name}: ${spent([m]) || "no turns yet"}`).join("\n");
     if (show) for (const { row, at } of this.rows) row.show(...at());
     const lines = staff.log.filter((l) => show || l.kind === "aloud" || l.kind === "theirs"), last = lines.at(-1), sig = `${show} ${all || !secret}`;
-    if ((last === this.last && sig === this.sig) || performance.now() < this.still) return;
+    if ((last === this.last && sig === this.sig) || this.held) return;
     this.last = last; this.sig = sig;
     const over = top ? modelName(top.cfg.model) : "", them = ctl.side < 0 ? "the opponent" : "you";
     this.lines.replaceChildren(...talkOf(lines, (l) => (l.kind === "me" ? `${over} to ${l.who}: ` : l.kind === "aloud" ? `${l.who || over} to ${them}: ` : l.kind === "theirs" ? "You: " : l.kind === "note" ? `${l.who} ` : `${l.who}: `), placesIn(this.sim, this.scene, secret ? ctl.side : side.side)));
@@ -96,7 +98,6 @@ export class Card {
     const sig = `${log.length ? log[log.length - 1]!.at + log.length : 0} ${show}`;
     if (sig === this.sig) return;
     this.sig = sig;
-    this.talk.replaceChildren(...log.filter((l) => show || l.kind !== "plan").slice(-14).map((l) => el("p", { className: l.kind, textContent: l.kind === "me" ? `You: ${l.text}` : l.text })));
-    this.talk.scrollTop = this.talk.scrollHeight;
+    this.lines.replaceChildren(...log.filter((l) => show || l.kind !== "plan").slice(-14).map((l) => el("p", { className: l.kind, textContent: l.kind === "me" ? `You: ${l.text}` : l.text })));
   }
 }

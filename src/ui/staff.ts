@@ -83,7 +83,7 @@ export class StaffPanel {
       e.preventDefault(); this.input.focus();
     }, { signal });
     const here = (e: Event) => this.box.contains(e.target as Node);
-    window.addEventListener("pointerdown", (e) => { if (here(e)) this.hold(); else this.input.blur(); }, { signal }); // a tap on the map does not take the focus everywhere
+    window.addEventListener("pointerdown", (e) => { if (here(e)) this.still = performance.now() + STILL; else this.input.blur(); }, { signal }); // a tap on the map does not take the focus everywhere
     window.addEventListener("click", () => { this.still = 0; }, { signal, capture: true }); // with a finger this comes later than the release
     window.addEventListener("pointercancel", (e) => { if (here(e)) this.still = 0; }, { signal });
   }
@@ -92,8 +92,8 @@ export class StaffPanel {
   /** Is an order being written, for which the match goes slowly? */
   get slow(): boolean { return this.prefs.slow && !this.sim.over && this.writing; }
 
-  /** Its height too, or the card of an opponent below would push it together when it grows. */
-  private hold(): void { this.still = performance.now() + STILL; Object.assign(this.box.style, { flex: "none", height: `${this.box.getBoundingClientRect().height}px` }); }
+  /** Is it being pressed, so that nothing on it may move? */
+  get held(): boolean { return performance.now() < this.still; }
   /** What "here" and "these" mean now. */
   private where(): string {
     const { ctl, scene, sim } = this, { world } = sim.map.size, p = ctl.pointed, on = p && p.x >= 0 && p.z >= 0 && p.x < world && p.z < world, at = on ? p : scene.cam, mine = ctl.selection.filter((u) => u.owner === ctl.side);
@@ -103,8 +103,7 @@ export class StaffPanel {
   update(): void {
     const { staff, sim } = this, { generals } = staff;
     if (sim.over) this.over = true;
-    if (performance.now() < this.still) return;
-    if (this.box.style.height) this.box.style.flex = this.box.style.height = "";
+    if (this.held) return;
     if (this.over && !this.slowly.hidden) this.slowly.hidden = true;
     if (this.over && !this.form.hidden && !this.writing) this.form.hidden = true;
     for (const { g, row } of this.rows) row.show({ state: g.state, plan: g.plan, bad: !!g.error || g.spent, on: this.to === g.role && !this.over }, g.orders, this.over ? undefined : (n) => g.callOff(n));
