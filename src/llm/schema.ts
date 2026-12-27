@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { numbers, requests } from "./loose.ts";
 
 /** What the model sends back each turn. Flat on purpose: fewer tokens and fewer ways to get it wrong. */
 export const ORDER_KINDS = [
@@ -22,8 +23,15 @@ export const ReplySchema = z.object({
   orders: z.array(OrderSchema),
 });
 
+/** What a general can say besides: `done` and `re` are numbers of orders from its commander, those that are over and the one that `say` is about. */
+export const GeneralSchema = ReplySchema.extend({
+  ask: z.array(z.object({ to: z.string(), text: z.string() })).optional(),
+  done: z.array(z.number()).optional(),
+  re: z.number().optional(),
+});
+
 export type LlmOrder = z.infer<typeof OrderSchema>;
-export type LlmReply = z.infer<typeof ReplySchema>;
+export type LlmReply = z.infer<typeof GeneralSchema> & { /** what is in `ask` and cannot be read */ lost?: unknown[] };
 
 /** What is known of a turn besides the orders in it. A failed turn has whatever part of this there was. */
 export interface TurnInfo {
@@ -50,5 +58,7 @@ export function parseReply(text: string, unread: Unread[] = []): LlmReply {
     unread.push({ at, order: o ?? null, why: r.error.issues.map((i) => [...i.path, i.message].join(": ")).join("; ") });
     return [];
   });
-  return ReplySchema.parse({ ...raw, plan: String(raw.plan ?? ""), notes: raw.notes == null ? undefined : String(raw.notes), say: raw.say == null ? undefined : String(raw.say), orders: good });
+  const list = <T,>(l: T[]) => (l.length ? l : undefined), lost: unknown[] = [], ask = requests(raw.ask, lost);
+  const reply = GeneralSchema.parse({ ...raw, plan: String(raw.plan ?? ""), notes: raw.notes == null ? undefined : String(raw.notes), say: raw.say == null ? undefined : String(raw.say), ask: list(ask), done: list(numbers(raw.done)), re: numbers(raw.re)[0], orders: good });
+  return lost.length ? { ...reply, lost } : reply;
 }

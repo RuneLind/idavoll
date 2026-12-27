@@ -62,7 +62,7 @@
     <button id="slower" title="Slower (J)">−</button><button id="pause" title="Pause (K)">Pause</button><button id="faster" title="Faster (L)">+</button><span id="speed">1×</span>
     <button id="help" title="Controls (?)">Controls</button><button id="show-tree" title="Tech tree (U)">Tech tree</button><button id="quit">Quit</button>
   </nav>
-  <aside id="right"><div id="llms"></div><section id="graphs" class="graphs" aria-label="How each side does" hidden></section></aside>
+  <aside id="right"><section id="staff" class="llm" aria-label="Your generals" hidden></section><div id="llms"></div><section id="graphs" class="graphs" aria-label="How each side does" hidden></section></aside>
   <div id="toasts" aria-live="polite"></div>
   <nav id="view" aria-label="Whose eyes you look through"></nav>
   <nav id="touch" class="for-touch" aria-label="Commands"></nav>
@@ -117,6 +117,7 @@
       <dt>T</dt><dd>graphs, when you watch or the match is over</dd>
       <dt>O</dt><dd>fog of war, likewise, with both sides on show</dd>
       <dt>U</dt><dd>tech tree: what makes what</dd>
+      <dt id="enter" hidden>Enter</dt><dd id="enter-does" hidden>write to your generals. Esc leaves the field and keeps the text</dd>
       <dt>Esc</dt><dd>cancel, deselect</dd>
       <dt>F</dt><dd>full screen, on and off</dd>
     </dl>

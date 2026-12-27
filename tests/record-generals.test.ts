@@ -62,6 +62,10 @@ describe("a log with several models on a side", () => {
     expect(filterTurns(T, { side: 0, role: null }).map((t) => t.role)).toEqual([undefined, undefined]);
   });
   test("a mark in the line of time names the general who was refused", () => { expect(marksOf(S).map((m) => m.text)).toEqual(["Njord of Fjord was refused “build castle at home”: no structure called \"castle\""]); });
+  test("a mark for an order by a rule names whom the game gave it for", () => {
+    const s = stage([PERSON, MODEL]), { tank } = s.units[0]; s.sim.issue(0, { c: "order", units: [tank.id], order: { t: "guard", target: tank.id } }, { rule: "stay", role: "war" }); s.rec.close();
+    expect(marksOf(read(s.log())).map((m) => m.text.split(" “")[0])).toEqual(["The game, for Tyr of Fjord, was refused"]);
+  });
   test("a side is called by who leads it, or by its own name when nobody does", () => {
     expect([PERSON, MODEL, LED, UNLED, { ...LED, generals: [] }].map(called)).toEqual(["You with generals", "Opus 5.6", "Opus 5.6 with generals", "Three generals", "Opus 5.6"]);
     expect(glance(STAFFS)!.players.map(called)).toEqual(["Opus 5.6 with generals", "Three generals"]);
@@ -86,7 +90,11 @@ test("what an answer asks and says is over is read as far as it can be, whatever
   expect(said({ ask: { to: "Tyr", text: "a scout" }, done: 3 })).toEqual([[{ to: "Tyr", text: "a scout" }], [3]]);
   expect(said({ ask: "a scout", done: "#4" })).toEqual([[{ to: undefined, text: "a scout" }], [4]]);
   expect(said({ ask: [{ to: 7, text: ["x"] }, { please: 1 }, null, ""], done: [{ n: 1 }, "all", null, true] })).toEqual([[{ to: "7", text: '["x"]' }, { to: undefined, text: '{"please":1}' }], ['{"n":1}', "all", "true"]]);
+  for (const ask of ['[{"to":"Tyr","text":"a"},{"x":1}]', [[{ to: "Tyr", text: "a" }, { x: 1 }]]]) expect(said({ ask })[0]).toEqual([{ to: "Tyr", text: "a" }, { to: undefined, text: '{"x":1}' }]);
+  for (const ask of ["none", "[]", {}, [{ to: "", text: "" }], [{ to: "none", text: "Nothing." }]]) expect(said({ ask })[0] ?? []).toEqual([]);
   expect(said({ ask: [], done: null })).toEqual([undefined, undefined]);
+  expect(said({ ask: "Tyr: a scout", done: "1, 2" })).toEqual([[{ to: "Tyr", text: "a scout" }], [1, 2]]);
+  expect(said({ ask: '{"to":"Tyr","text":"a scout"}', done: ["order 3", 1.5] })).toEqual([[{ to: "Tyr", text: "a scout" }], [3, 1.5]]);
 });
 
 describe("a role that the match did not begin with", () => {
@@ -220,8 +228,8 @@ describe("the page of a match with generals", () => {
   });
   test("an answer says whom the general speaks to and asks, and which orders it says are over", async () => {
     const p = await page(PLAYED);
-    p.open(0, "economy", 1); expect(p.answer()).toEqual([["Plan", "power first"], ["Says to you", "On my way north."], ["Asks Tyr", "one engineer, please"], ["Asks Heimdall", "watch the gate"]]);
-    p.open(0, "economy", 2); expect(p.answer().at(-1)).toEqual(["Orders that it says are over", "1: “take the north”", "7"]);
+    p.open(0, "economy", 1); expect(p.answer()).toEqual([["Plan", "power first"], ["Says to you", "On my way north.", "(the game did not show it to you)"], ["Asks Tyr", "one engineer, please"], ["Asks Heimdall", "watch the gate"]]);
+    p.open(0, "economy", 2); expect(p.answer().at(-1)).toEqual(["Orders that it says are over", "1: “take the north”", "7, which is no order of its own"]);
     p.open(0, "scouting", 1); expect(p.answer()).toEqual([["Plan", "look around"], ["Asks Tyr", "a scout"], ["Orders that it says are over", "none yet"]]);
     p.open(1, undefined, 1); expect(p.answer().at(-1)).toEqual(["Says to the opponent", "Hello there."]);
   });
@@ -258,7 +266,17 @@ describe("the page of a match with generals", () => {
     s.rec.said({ side: 0, role: "war" }, `\n${order} \n`, { by: "lead", n: 1 }); tyr.report(); tyr.answers({ say: `${say}\n`, plan: `\n${plan}`, notes: ` ${notes} `, ask: [{ to: "Njord", text: `${ask}\n\n` }], done: [1], orders: [] }); tyr.obeys(); s.rec.close();
     const p = await page(s.log()); p.open(0, "war", 1);
     expect(p.said()).toEqual([`Order 1 from you at 0:00: “${order}”`]);
-    expect(p.answer()).toEqual([["Plan", plan], ["Notes to itself", notes], ["Says to you", say], ["Asks Njord", ask], ["Orders that it says are over", `1: “${order}”`]]);
+    expect(p.answer()).toEqual([["Plan", plan], ["Notes to itself", notes], ["Says to you", say, "(the game did not show it to you)"], ["Asks Njord", ask], ["Orders that it says are over", `1: “${order}”`]]);
+  });
+  test("what the game kept back from the person says so, and what it showed does not", async () => {
+    const s = stage([PERSON, MODEL]), at = { side: 0, role: "war" }, tyr = s.model(at), turn = (say: string) => { tyr.report(); tyr.answers({ plan: "x", say, orders: [] }); tyr.obeys(); };
+    turn("A missile_tower is up. "); s.rec.said({ side: 0 }, "A missile tower is up.", { by: "war" }); s.until(10); turn("Still here."); s.rec.said({ side: 0 }, "Tyr, more tanks", { by: "war" }); s.until(20); s.rec.close();
+    const p = await page(s.log()), says = (n: number) => { p.open(0, "war", n); return p.answer().at(-1); };
+    expect([says(1), says(2)]).toEqual([["Says to you", "A missile_tower is up."], ["Says to you", "Still here.", "(the game did not show it to you)"]]);
+  });
+  test("the story of a unit says for whom the game gave an order", async () => {
+    const p = await page(PLAYED), { v } = p, { orders, units } = v["s"], jarl = [...units.values()].find((u) => u.id === orders[7]!.units[0])!; v["units"]["tell"](jarl);
+    expect(p.texts(v["units"]["story"], "button")).toContain("The game, for Njord: Order");
   });
   test("a top general hears from its generals and from the opponent, and generals that nobody leads have no commander", async () => {
     const p = await page(STAFFS);

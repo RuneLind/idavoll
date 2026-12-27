@@ -25,3 +25,17 @@ test("other websites cannot spend LLM turns", async () => {
   expect((await post("/api/llm/open", { Origin: `http://${host}` }, { model: "gpt", effort: "low", system: "x" })).status).toBe(400);
   expect((await post("/api/llm/turn", { Origin: `http://${host}` }, { id: "nope", report: "x" })).status).toBe(410);
 });
+
+test("with an API key a general may say what a general can, and an LLM player only what a player can", async () => {
+  const forms: string[][] = [], api = Bun.serve({ port: 0, async fetch(req) {
+    forms.push(Object.keys(((await req.json()) as any).output_config.format.schema.properties).sort());
+    return Response.json({ id: "m", type: "message", role: "assistant", model: "x", stop_reason: "end_turn", stop_sequence: null, content: [{ type: "text", text: '{"plan":"","orders":[]}' }], usage: { input_tokens: 1, output_tokens: 1 } });
+  } });
+  const s = Bun.spawn(["bun", "server/index.ts"], { cwd: import.meta.dir + "/..", env: { ...process.env, PORT: "0", LLM_PROVIDER: "api", ANTHROPIC_API_KEY: "test", ANTHROPIC_BASE_URL: api.url.origin }, stdin: "ignore", stdout: "pipe", stderr: "inherit" });
+  try {
+    const { value } = await s.stdout.getReader().read(), at = /http:\/\/[^ ]+/.exec(new TextDecoder().decode(value))![0];
+    const call = async (path: string, body: object) => (await fetch(`${at}/api/llm/${path}`, { method: "POST", headers: { "content-type": "application/json", Origin: at }, body: JSON.stringify(body) })).json() as Promise<any>;
+    for (const general of [true, undefined]) { const { id } = await call("open", { model: "claude-haiku-5-5", effort: "low", system: "x", general }); expect((await call("turn", { id, report: "x" })).reply).toEqual({ plan: "", orders: [] }); }
+  } finally { s.kill(); void api.stop(true); }
+  expect(forms).toEqual([["ask", "done", "notes", "orders", "plan", "re", "say"], ["notes", "orders", "plan", "say"]]);
+});

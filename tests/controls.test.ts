@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { Scene3D } from "../src/render/scene.ts";
 import { DRAWN, StrategicCamera } from "../src/render/camera.ts";
 import { ALL, BOTH } from "../src/render/sight.ts";
@@ -25,7 +25,7 @@ async function hands(s: Sim, sel: Unit[], side = 0, seen?: StrategicCamera) {
   const press = (e: object) => { canvas.emit("pointerdown", e); win.emit("pointerdown", e); }; // as on a page, the window hears it too, after the map
   const at = (p: { x: number; z: number }, more = {}) => ({ clientX: p.x, clientY: p.z, shiftKey: true, altKey: false, target: canvas, pointerId: 1, ...more });
   return {
-    c,
+    c, canvas,
     /** the sounds since the last time somebody asked */
     heard: () => heard.splice(0),
     /** what the preview shows with Shift held and the cursor there */
@@ -1165,6 +1165,33 @@ describe("fingers", () => {
     }
     const t = await field(({ e }) => [e]); // it can still move the map, from where it is
     t.f.hold(t.free); t.f.move(by(t.free, 50)); t.h.c.army(); t.f.move(by(t.free, 70)); expect([t.h.went(), t.h.c.box]).toEqual([["pan -20 0"], null]);
+  });
+
+  describe("while one writes to a general or to an LLM opponent", () => {
+    /** The field has the focus until the map takes it, as a browser does. */
+    const writing = async (sel: (t: { e: Unit; a: Unit; b: Unit }) => Unit[], what = "#staff input[type=text], #hud input[type=text]") => { const t = await field(sel), doc = page as { activeElement?: object | null }, write = () => { doc.activeElement = { closest: (w: string) => (what.split(", ").includes(w) ? {} : null) }; }; t.h.canvas.focus = () => { doc.activeElement = null; }; write(); return { ...t, doc, write }; };
+    afterEach(() => { delete (page as { activeElement?: object }).activeElement; });
+    test("the first touch on the map only leaves the field, and the next one counts", async () => {
+      for (const what of [undefined, "#llms input[type=text], #hud input[type=text]"]) for (const slow of [false, true]) {
+        const t = await writing(({ a }) => [a], what), { f, h, a, b } = t, touch = (p: { x: number; z: number }) => { if (slow) f.hold(p); else f.down(p); f.up(p); };
+        touch(t.free); expect([slow, told(a), t.picked(), t.doc.activeElement]).toEqual([slow, [], [a.id], null]); touch(t.free); expect([slow, ...told(a)]).toEqual([slow, "move"]);
+        t.write(); touch(b); expect(t.picked()).toEqual([a.id]); touch(b); expect(t.picked()).toEqual([b.id]);
+      }
+    });
+    test("that touch leaves no mode and places nothing", async () => {
+      const t = await writing(({ e }) => [e]), { f, h, e } = t, at = t.s.findPlacement("solar", 1024, 1200)!;
+      h.c.setMode("attackMove"); f.tap(t.free); expect([h.c.mode, told(e)]).toEqual(["attackMove", []]); f.tap(t.free); expect([h.c.mode, told(e)]).toEqual([null, ["attackMove"]]);
+      t.s.issue(0, { c: "stop", units: [e.id] }); h.c.startPlace("solar"); t.write(); f.tap(at); expect([h.c.overlay.place?.def, told(e)]).toEqual(["solar", []]); f.tap(at); expect([h.c.overlay.place, told(e)]).toEqual([null, ["build"]]);
+    });
+    test("with a second finger it zooms, and nothing is left of it", async () => {
+      const t = await writing(({ a }) => [a]), { f, h, a } = t, to = by(t.free, 100);
+      f.down(t.free, 1); f.down(to, 2); f.move(by(t.free, 200), 2); expect(h.went().map((w) => w.split(" ")[0]!)).toEqual(["pan", "zoom"]); f.up(by(t.free, 200), 2); f.up(t.free, 1); expect([told(a), t.picked()]).toEqual([[], [a.id]]);
+      f.tap(t.free); expect(told(a)).toEqual(["move"]);
+    });
+    test("a mouse does what it always does, and so does a finger when something else has the focus", async () => {
+      const t = await writing(({ a }) => [a]); t.h.click(t.free, { shiftKey: false }); expect(told(t.a)).toEqual(["move"]);
+      const u = await writing(({ a }) => [a], "#staff label"); u.f.tap(u.free); expect(told(u.a)).toEqual(["move"]);
+    });
   });
 
   test("a real Shift counts for a finger too: it adds to the orders, the row and the selection", async () => {

@@ -49,7 +49,7 @@ const server = Bun.serve({
     "/api/llm/open": post((b) => {
       if (!provider) return Response.json({ error: "no LLM available: log in to Claude Code or set ANTHROPIC_API_KEY" }, { status: 503 });
       if (!MODELS.includes(b.model) || !EFFORTS.includes(b.effort) || typeof b.system !== "string" || b.system.length > 40_000) return Response.json({ error: "bad request" }, { status: 400 });
-      const id = sessions.open(() => provider.open({ model: b.model as Model, effort: b.effort as Effort, system: b.system }));
+      const id = sessions.open(() => provider.open({ model: b.model as Model, effort: b.effort as Effort, system: b.system, general: b.general === true }));
       return id === null ? Response.json({ error: FULL }, { status: 429 }) : Response.json({ id });
     }),
     "/api/llm/turn": post(async (b) => {

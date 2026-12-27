@@ -576,3 +576,8 @@ test("an Andvari has a button to hold an area, says when it does, and a Brokk ha
   h.ctl.mode = null; s.issue(0, { c: "order", units: [u.id], order: { t: "hold", x: b.x, z: b.z } }); h.draw(); expect($("info").textContent).toContain("Holding an area");
   h.ctl.selection = [small]; h.draw(); expect(h.button("Hold area")).toBeUndefined();
 });
+
+test("the panel of one unit says who leads it, and for one that no general would lead it says nothing", async () => {
+  const { s, f } = setup(), h = await panel(s, [f]), says = (who: string) => { h.hud.leader = () => who; h.draw(); return $("info").textContent; }, plain = says("");
+  expect(plain).not.toMatch(/leads it|Follows you/); expect(says("Tyr")).toEndWith("Tyr leads it"); expect(says("you")).toEndWith("Follows you"); expect(says("")).toBe(plain);
+});

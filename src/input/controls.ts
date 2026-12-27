@@ -142,6 +142,8 @@ export class Controls {
     o.viewer = viewer; o.plans = viewer >= 0 && viewer !== this.side;
   }
 
+  /** The place under the pointer. None when it is not over the map, or it is a finger. */
+  get pointed(): { x: number; z: number } | null { return this.onMap && !this.finger ? this.scene.cam.pick(this.mx, this.my) : null; }
   get selection(): Unit[] { return [...this.overlay.selected].map((id) => this.sim.get(id)).filter((u): u is Unit => !!u); }
   select(ids: Iterable<number>, add = false): void {
     if (!add) this.overlay.selected.clear();
@@ -225,10 +227,11 @@ export class Controls {
   // ------------------------------------------------------------------ pointer
 
   private press(e: PointerEvent): void {
+    const wrote = !!document.activeElement?.closest("#hud input[type=text]");
     this.canvas.focus();
     getSelection()?.removeAllRanges(); // the browser keeps text marked when the click is on a picture
     this.finger = isFinger(e);
-    if (this.finger) { this.onMap = true; return this.fingers.down(e.pointerId, e.clientX, e.clientY); }
+    if (this.finger) { this.onMap = true; this.fingers.down(e.pointerId, e.clientX, e.clientY); if (wrote) this.fingers.spend(); return; } // that touch puts the keyboard away. It can still move the map
     const b = e.button === 0 && e.ctrlKey ? 2 : e.button;
     this.down = { b, x: e.clientX, y: e.clientY, world: this.scene.cam.pick(e.clientX, e.clientY), moved: false };
     this.canvas.setPointerCapture(e.pointerId);

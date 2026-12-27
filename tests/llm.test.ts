@@ -114,6 +114,13 @@ describe("report", () => {
     expect(a).toContain("rush");
   });
 
+  test("the brief has its parts in this order, with a blank line between two", () => {
+    const parts = (style: string) => buildBrief(duel(), 0, style).split("\n\n").map((p) => p.trim().split(/[\n:]| \(| \d| in /)[0]);
+    expect(parts("")).toEqual(["You command one side", "ECONOMY", "UNITS AND STRUCTURES", "MAP", "HOW TO ORDER", "ADVICE"]);
+    expect(parts("rush")).toEqual(["You command one side", "How to play this match", "ECONOMY", "UNITS AND STRUCTURES", "MAP", "HOW TO ORDER", "ADVICE"]);
+    expect(buildBrief(duel(), 0, "").split("\n\n")[4]).toMatch(/^HOW TO ORDER\nReply with one JSON object [^\n]*\n\{"plan":[^\n]*\nEach order: /);
+  });
+
   test("the brief says what each factory makes, and how one is upgraded", () => {
     const a = buildBrief(duel(), 0, "");
     expect(a).toContain("land_factory_2 makes: engineer, scout, raider, tank, artillery, flak, heavy_tank, sniper, engineer_2, heavy_flak, armed_engineer.");
@@ -944,6 +951,23 @@ describe("orders", () => {
     const r = parseReply('Sure:\n```json\n{"plan":"go","say":null,"orders":[{"do":"attack","who":["#4","#5"],"where":"F7"},{"do":"dance"},{"do":"build","who":3,"what":"mex","where":"m1","count":null}]}\n```');
     expect(r.orders).toEqual([{ do: "attack", who: "#4,#5", where: "F7" }, { do: "build", who: "3", what: "mex", where: "m1" }]);
     expect(() => parseReply("I cannot do that")).toThrow();
+  });
+  test("what a general asks, and which orders are over, is read in the forms that models write it in", () => {
+    const read = (o: object) => parseReply(JSON.stringify({ plan: "", orders: [], ...o })), ask = (v: unknown) => read({ ask: v }).ask, one = { to: "Tyr", text: "one scout, please" };
+    for (const v of [[one], one, "Tyr: one scout, please", "to Tyr, one scout, please", JSON.stringify(one), JSON.stringify([one]), ["Tyr: one scout, please"], JSON.stringify("Tyr: one scout, please"), { text: "Tyr: one scout, please" }]) expect(ask(v)).toEqual([one]);
+    expect(ask("scout master: look at F7")).toEqual([{ to: "scout master", text: "look at F7" }]);
+    for (const text of ["one scout, please", "Please, one scout", "Enemy: nine tanks at F7", "[now] one scout"]) expect(ask(text)).toEqual([{ to: "", text }]);
+    for (const v of [undefined, null, "", " ", [], {}, "[]", "null"]) expect(read({ ask: v })).toEqual({ plan: "", orders: [] });
+    for (const v of ["none", "None.", "NOTHING", "no", "nobody", "N/A", "-", " none ", '"none"', ["none"], [""], [[], {}], { to: "", text: "" }, { to: null, text: null }, { to: "nobody", text: "none" }, { text: "none" }, [{ to: "", text: "" }, "no."], '{"to":"","text":""}']) expect([v, read({ ask: v })]).toEqual([v, { plan: "", orders: [] }]);
+    for (const text of ["No, one scout", "nothing at F7", "none left"]) expect(ask(text)).toEqual([{ to: "", text }]);
+    expect(ask("Tyr: one scout, please\nand two tanks\nto F7")).toEqual([{ to: "Tyr", text: "one scout, please\nand two tanks\nto F7" }]);
+    expect(ask("tyr: two tanks to F7")).toEqual([{ to: "tyr", text: "two tanks to F7" }]);
+    expect(ask([{ to: 3, text: "one scout" }, { to: "Tyr", text: 2 }])).toEqual([{ to: "3", text: "one scout" }, { to: "Tyr", text: "2" }]);
+    for (const v of [5, { to: "Tyr" }, { to: "Tyr", text: "" }, { to: "Tyr", text: { do: "produce" } }, { Tyr: "one scout" }, '{"to":"Tyr","text":"one sc', "Tyr:", "Tyr: none", { to: "Tyr", text: "none" }]) expect(read({ ask: [v, one] })).toEqual({ plan: "", orders: [], ask: [one], lost: [v] });
+    const done = (v: unknown) => read({ done: v }).done;
+    for (const v of [[1, 2], "1, 2", "1 and 2", "#1, #2", ["order 1", "Order 2"], "orders 1, 2", ["1, 2"]]) expect(done(v)).toEqual([1, 2]);
+    expect([done(3), done("order 3"), read({ re: "order 3" }).re]).toEqual([[3], [3], 3]);
+    for (const v of ["none yet", "", null, [], "order 3 in 20 seconds", 1.5]) expect(done(v)).toBeUndefined();
   });
 });
 
