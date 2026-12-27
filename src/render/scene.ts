@@ -413,7 +413,7 @@ export class Scene3D {
     if (d.cls === "ground" && this.cam.dist < 620) this.traces.dust(u, x, y, z, h);
     const t = this.part(d.id, "turret");
     if (t) {
-      const spin = d.id === "radar" ? this.time * 0.9 : lerpA(u.pturret, u.turret, alpha) - (d.cls === "building" ? 0 : h);
+      const spin = d.radar ? this.time * 0.9 : lerpA(u.pturret, u.turret, alpha) - (d.cls === "building" ? 0 : h);
       seat(this.m2, md0, spin).premultiply(o.matrix);
       t.put(this.m2, col, p, flash, this.guns.kick(u), solid(d.id, "turret", p), y);
       this.guns.aim(u, o.matrix, d.cls === "building" ? 0 : h);
@@ -426,12 +426,12 @@ export class Scene3D {
       if (md.from) this.part(md.id, "extra")!.put(o.matrix, col, pr, flash, 0, solid(md.id, "extra", pr), y);
       else { o.position.set(x, y + floor, z + 6); o.rotation.set(0, 0, 0); o.updateMatrix(); this.part(md.id, "body")!.put(o.matrix, col, pr, 0, 0, solid(md.id, "body", pr)); }
       if (model(md.id).legs) this.drawLegs(null, md, o.matrix, alpha, y + floor, col, pr, 0);
-      const mt = this.part(md.id, "turret");
+      const mt = md.from ? null : this.part(md.id, "turret"); // a radar keeps its own dish while it is upgraded
       if (mt) { seat(this.m2, model(md.id)).premultiply(o.matrix); mt.put(this.m2, col, pr, 0, 0, solid(md.id, "turret", pr)); }
       if (building(this.sim, u) && this.cam.dist < 700) for (const s of [-1, 1]) {
         const a = this.time * 3 + s;
         const [tx, ty, tz] = md.from ? seam(md.id, pr, s * (18 + Math.sin(a * 0.7) * 14), Math.sin(a * 0.4) * 34) : [Math.sin(a * 1.7) * md.radius * 0.6, 6 + pr * md.height, 6 + Math.cos(a * 1.3) * md.radius * 0.6];
-        // under the cranes of a factory, or from the two lamps behind an extractor
+        // under the cranes of a factory, or from the two lamps behind an extractor or a radar
         this.beams.put(x + s * d.radius * 0.6, y + (d.build ? 20 : 7), z + (d.build ? Math.sin(a) * 16 : -9.6), x + tx, y + ty, z + tz, 0.5, NANO, 0.55);
       }
     }
