@@ -958,7 +958,12 @@ describe("orders", () => {
     expect(ask("scout master: look at F7")).toEqual([{ to: "scout master", text: "look at F7" }]);
     for (const text of ["one scout, please", "Please, one scout", "Enemy: nine tanks at F7", "[now] one scout"]) expect(ask(text)).toEqual([{ to: "", text }]);
     for (const v of [undefined, null, "", " ", [], {}, "[]", "null"]) expect(read({ ask: v })).toEqual({ plan: "", orders: [] });
-    for (const v of [5, { to: "Tyr" }, { to: "Tyr", text: "" }, { to: "Tyr", text: { do: "produce" } }, { Tyr: "one scout" }, '{"to":"Tyr","text":"one sc', "Tyr:"]) expect(read({ ask: [v, one] })).toEqual({ plan: "", orders: [], ask: [one], lost: [v] });
+    for (const v of ["none", "None.", "NOTHING", "no", "nobody", "N/A", "-", " none ", '"none"', ["none"], [""], [[], {}], { to: "", text: "" }, { to: null, text: null }, { to: "nobody", text: "none" }, { text: "none" }, [{ to: "", text: "" }, "no."], '{"to":"","text":""}']) expect([v, read({ ask: v })]).toEqual([v, { plan: "", orders: [] }]);
+    for (const text of ["No, one scout", "nothing at F7", "none left"]) expect(ask(text)).toEqual([{ to: "", text }]);
+    expect(ask("Tyr: one scout, please\nand two tanks\nto F7")).toEqual([{ to: "Tyr", text: "one scout, please\nand two tanks\nto F7" }]);
+    expect(ask("tyr: two tanks to F7")).toEqual([{ to: "tyr", text: "two tanks to F7" }]);
+    expect(ask([{ to: 3, text: "one scout" }, { to: "Tyr", text: 2 }])).toEqual([{ to: "3", text: "one scout" }, { to: "Tyr", text: "2" }]);
+    for (const v of [5, { to: "Tyr" }, { to: "Tyr", text: "" }, { to: "Tyr", text: { do: "produce" } }, { Tyr: "one scout" }, '{"to":"Tyr","text":"one sc', "Tyr:", "Tyr: none", { to: "Tyr", text: "none" }]) expect(read({ ask: [v, one] })).toEqual({ plan: "", orders: [], ask: [one], lost: [v] });
     const done = (v: unknown) => read({ done: v }).done;
     for (const v of [[1, 2], "1, 2", "1 and 2", "#1, #2", ["order 1", "Order 2"], "orders 1, 2", ["1, 2"]]) expect(done(v)).toEqual([1, 2]);
     expect([done(3), done("order 3"), read({ re: "order 3" }).re]).toEqual([[3], [3], 3]);

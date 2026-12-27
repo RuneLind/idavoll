@@ -15,7 +15,7 @@ import { camp, settle, THEM, trouble } from "./staff.ts";
 const lines = <E extends Line["e"]>(c: { log(): string }, e: E) => readLog(c.log()).lines.filter((l): l is Extract<Line, { e: E }> => l.e === e);
 const settled = (c: { log(): string }) => lines(c, "settled").map((l) => `${l.role} ${l.n} ${l.how}`);
 /** The numbers in the list of orders of a report. */
-const listed = (report: string) => (report.split("ORDERS FROM YOUR COMMANDER, newest last\n")[1] ?? "").split("\n").filter(Boolean).map((l) => l.replace(/ "[^]*/, ""));
+const listed = (report: string) => (report.split(/^ORDERS FROM YOUR COMMANDER, .*\n/m)[1] ?? "").split("\n").filter(Boolean).map((l) => l.replace(/ "[^]*/, ""));
 
 describe("1: the game keeps the orders", () => {
   test("an order stands word for word in every report until the general says that it is done, and each general counts its own", async () => {
@@ -37,6 +37,10 @@ describe("1: the game keeps the orders", () => {
     const c = camp(["war"]); await c.quiet(); c.models.war.hold = true; c.staff.tell("war", "one"); await c.on(1);
     c.staff.tell("war", "two"); c.models.war.next.push({ done: [1, 2] }); await c.let("war"); await c.on(2);
     expect(settled(c)).toEqual(["war 1 done"]); expect(listed(c.last("war"))).toEqual(["2 NEW"]);
+  });
+  test("every report says at the orders that one that is to last is never done", async () => {
+    const c = camp(["war"]); c.staff.tell("war", "no more engineers"); await c.on(130); expect(c.models.war.reports.length).toBeGreaterThan(1);
+    for (const r of c.models.war.reports) expect(r.text).toMatch(/\nORDERS FROM YOUR COMMANDER, newest last \(one that is to last, like "no more…", "always…" or "tell me when…", is never done\)\n1 (NEW|\(\d+ s ago\)) "no more engineers"$/);
   });
   test("the brief says that an order is done when it has been carried out, and a question with its answer", () => {
     const { sim } = camp();
@@ -224,14 +228,21 @@ describe("6: how much they say", () => {
     const c = camp(["economy"]), please = async () => { c.models.economy.next.push({ ask: [{ to: "commander", text: "Shall I build a radar?" }] }); c.staff.tell("economy", "go"); await c.on(2); };
     await please(); await please(); expect(c.talk("say").length).toBe(1); await c.on(200); await please(); expect(c.talk("say").length).toBe(2);
   });
+  test("two questions are the same when most of the words of the longer one are in the other", async () => {
+    const shown = async (...two: string[]) => (await says(two.map((say, i) => [10 + 50 * i, { say }]))).length;
+    for (const [a, b] of [["Shall I go?", "Shall I build a radar?"], ["What now?", "What should the new factory make now?"], ["Shall I attack?", "Shall I retreat?"], ["Shall I attack A7?", "Shall I guard A7?"], ["Shall I go to A1?", "Shall I go to A12?"]] as const) expect([a, b, await shown(a, b), await shown(b, a)]).toEqual([a, b, 2, 2]);
+    for (const [a, b] of [["Shall I go?", "Shall I go now?"], ["6 tanks at A7, shall I go?", "7 tanks at A7, shall I go?"]] as const) expect([a, b, await shown(a, b), await shown(b, a)]).toEqual([a, b, 1, 1]);
+  });
   test("two lines about different places are not alike", async () => {
     const at = async (...places: string[]) => (await says(places.map((p, i) => [210 * (i + 1), { say: `Enemy tanks at ${p}` }]))).map((l) => l.slice(15));
     expect(await at("F7", "C3", "F7", "f7", "C3 and F7", "F7 and C3")).toEqual(["F7", "C3", "C3 and F7"]);
     expect(await at("m12", "m13", "m12", "m21", "m22", "M21")).toEqual(["m12", "m13", "m21", "m22"]);
+    expect(await at("A1", "A12", "A13", "A1")).toEqual(["A1", "A12", "A13"]);
     expect(await at("m7", "M7", "m7")).toEqual(["m7", "M7"]); // a metal spot, and a sector
   });
   test("nothing like one of the last five lines", async () => {
     expect(await says([[210, { say: "The enemy has nine tanks at F7" }], [420, { say: "At F7 the enemy has nine tanks" }], [440, { say: "The enemy has nine tanks at F7, shall I go?" }], [650, { say: "Our own army stands ready" }]])).toEqual(["The enemy has nine tanks at F7", "The enemy has nine tanks at F7, shall I go?", "Our own army stands ready"]);
+    expect(await says([[210, { say: "Enemy tanks" }], [420, { say: "Enemy tanks are coming over the northern hills" }]])).toEqual(["Enemy tanks"]);
   });
   test("an answer to a new order without any order that was taken says so", async () => {
     const c = camp(["war"]), order = { do: "move", who: `#${c.mine.tank.id}`, where: "H8" }; await c.on(2);
@@ -247,6 +258,10 @@ describe("7: they ask each other", () => {
     expect(c.talk("ask")).toEqual(["Njord to Tyr: one engineer please", "Njord to Tyr: four heavy tanks", "Njord to Tyr: one engineer please"]);
     expect(lines(c, "said").filter((l) => l.by === "economy")).toMatchObject(["one engineer please", "four heavy tanks", "one engineer please"].map((text) => ({ to: 0, role: "war", text })));
     expect(c.models.war.reports.filter((r) => r.text.includes("REQUEST")).length).toBe(3); // each in one report only
+  });
+  test("a short one is like a longer one with the same words", async () => {
+    const c = camp(["economy", "war"]); for (const text of ["one engineer", "one engineer for the metal in the north, please"]) { c.models.economy.next.push({ ask: [{ to: "Tyr", text }] }); c.staff.tell("economy", "ask"); await c.on(2); }
+    expect(c.talk("ask")).toEqual(["Njord to Tyr: one engineer"]);
   });
   test("one for another place is another request", async () => {
     const c = camp(["economy", "war"]); for (const at of ["F7", "C3", "F7"]) { c.models.war.next.push({ ask: [{ to: "Njord", text: `a laser tower at ${at}, please` }] }); c.staff.tell("war", "ask"); await c.on(2); }
@@ -265,6 +280,16 @@ describe("7: they ask each other", () => {
     const c = camp(), scout = { to: "Tyr", text: "one scout, please" };
     for (const ask of ["Tyr: one scout, please", JSON.stringify(scout), JSON.stringify([scout])]) { c.models.war.reports.length = 0; c.models.scouting.next.push({ ask }); c.staff.tell("scouting", "go"); await c.on(302); expect(c.models.war.reports.filter((r) => r.text.includes('REQUEST FROM ANOTHER GENERAL Bragi: "one scout, please"')).length).toBe(1); }
     c.models.scouting.next.push({ ask: "one scout, please" }); c.staff.tell("scouting", "go"); await c.on(2); expect(c.talk("say")).toEqual(["Bragi: one scout, please"]);
+  });
+  test("a word for nothing is no request: nobody hears of it", async () => {
+    for (const ask of ["none", [{ to: "", text: "" }], [{ to: "none", text: "Nothing." }]]) {
+      const c = camp(); c.models.scouting.next.push({ ask }); await c.on(130);
+      expect([ask, c.talk()]).toEqual([ask, []]); expect(c.models.scouting.reports.length).toBeGreaterThan(1); for (const m of Object.values(c.models)) for (const r of m.reports) expect(r.text).not.toMatch(/cannot be read|REQUEST FROM/);
+    }
+  });
+  test("what cannot be read is told with its first 120 characters", async () => {
+    const c = camp(["scouting", "war"]), long = { please: "x".repeat(200) }; c.models.scouting.next.push({ ask: long }); await c.on(130);
+    expect(c.models.scouting.reports[1]!.text).toContain(`ask ${JSON.stringify(long).slice(0, 120)}: cannot be read`);
   });
   test("one that cannot be read is told to the general, with how to write it", async () => {
     const c = camp(["scouting", "war"]), { scouting } = c.models;

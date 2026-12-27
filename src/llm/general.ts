@@ -34,6 +34,8 @@ const asks = (o: Kept) => /\?\s*$/.test(o.words);
 const words = (s: string) => new Set(s.toLowerCase().match(/\p{L}{3,}/gu) ?? []);
 /** Do two lines say about the same, and of the same places? */
 const alike = (a: string, b: string) => { if (placesIn(a) !== placesIn(b)) return false; const x = words(a), y = words(b); let n = 0; for (const w of x) n += +y.has(w); return a === b || n / Math.max(1, Math.min(x.size, y.size)) > 0.6; };
+/** Are they the same question? Here short words count too, as "go" can be all that it is about, and one that is part of a longer one is another. */
+const sameQuestion = (a: string, b: string) => { if (placesIn(a) !== placesIn(b)) return false; const [x, y] = [a, b].map((s) => new Set((s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !/\p{N}/u.test(w)))) as [Set<string>, Set<string>]; let n = 0; for (const w of x) n += +y.has(w); return a === b || n / Math.max(1, x.size, y.size) > 2 / 3; };
 /** What comes after a name when the sentence is about that general, and not for it. */
 const ABOUT_ONE = /^\s*(&|(['’]s|and|or|needs|wants|has|had|is|was|asks|asked|says|said|got|lost)(?![\p{L}\p{N}]))/iu;
 /** Types as a player reads them. */
@@ -128,7 +130,7 @@ export class General extends Conversation {
       ...(others.length ? [`THE OTHER GENERALS ${others.map((g) => `${g.duty.name} (${g.duty.title}): ${g.plan.slice(0, 160)}`).join(" | ")}`] : []),
       ...(requests.length ? [`REQUEST FROM ANOTHER GENERAL ${requests.map((r) => `${r.from.duty.name}: ${JSON.stringify(r.text)}`).join(" ")}`] : []),
       ...(calledOff.length ? [`CALLED OFF BY ${from}, so stop what is done for it\n${calledOff.map((o) => `${o.n} ${JSON.stringify(o.text)}`).join("\n")}`] : []),
-      ...(orders.length ? [`ORDERS FROM ${from}, newest last\n${orders.map((o) => `${o.n} ${o.fresh ? "NEW" : `(${Math.round((sim.tick - o.tick) / 10)} s ago)`} ${JSON.stringify(o.text)}`).join("\n")}`] : []),
+      ...(orders.length ? [`ORDERS FROM ${from}, newest last (one that is to last, like "no more…", "always…" or "tell me when…", is never done)\n${orders.map((o) => `${o.n} ${o.fresh ? "NEW" : `(${Math.round((sim.tick - o.tick) / 10)} s ago)`} ${JSON.stringify(o.text)}`).join("\n")}`] : []),
     ];
   }
 
@@ -170,7 +172,7 @@ export class General extends Conversation {
     for (const { from, text } of this.requests.splice(0)) from.tell(text);
   }
   /** A question waits only for the same one, and not for long: it may still need its answer. */
-  private isNew(line: string): boolean { return line.includes("?") ? ![...this.questions].some(([q, at]) => this.sim.tick - at < QUIET && alike(q, line)) : !this.lately.some((l) => alike(l, line)); }
+  private isNew(line: string): boolean { return line.includes("?") ? ![...this.questions].some(([q, at]) => this.sim.tick - at < QUIET && sameQuestion(q, line)) : !this.lately.some((l) => alike(l, line)); }
   private say(line: string, idle = false): void {
     this.lately = [...this.lately.slice(-4), line];
     if (line.includes("?")) this.questions.set(line, this.sim.tick);
