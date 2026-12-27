@@ -488,6 +488,12 @@ describe("the size of the map", () => {
     expect(said(p)).toEqual(["Map 7", "Map 7 (large)", "Map 7", ""]);
   });
 
+  test("with its date in the same words in every browser", async () => {
+    const p = await page();
+    await p.reply({ left: 0, matches: [{ name: "2026-12-05_21-14-03_map7_opus-5-6_vs_hard", state: "unreadable" }] });
+    expect(said(p, ".date")).toEqual(["5 Dec 2026, 21:14"]);
+  });
+
   test("also when a size has more than small letters in its name", async () => {
     const p = await page();
     await p.reply({ left: 0, matches: ["nosuch2", "no-such", "noSuch"].map((size) => ({ name: `2026-12-05_21-14-03_map7-${size}_opus-5-6_vs_hard`, state: "unreadable" })) });

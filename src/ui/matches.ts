@@ -11,8 +11,9 @@ import { el } from "./hud.ts";
 import { MatchView, at, price, spent } from "./match.ts";
 import { Rows } from "./rows.ts";
 
-const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const when = (iso?: string) => { const d = new Date(iso ?? NaN); return Number.isNaN(+d) ? "" : DAY.format(d); };
+/** Apart, because as one text it has a comma between them in Chrome and "at" in Safari, which is too wide for the list. */
+const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }), CLOCK = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+const when = (iso?: string) => { const d = new Date(iso ?? NaN); return Number.isNaN(+d) ? "" : `${DAY.format(d)}, ${CLOCK.format(d)}`; };
 const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const button = (text: string, onclick: () => void, props: object = {}) => el("button", { type: "button", textContent: text, onclick, ...props }) as HTMLButtonElement;
 type Ending = Pick<Glance, "how" | "winner" | "length">;

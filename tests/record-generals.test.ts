@@ -187,7 +187,7 @@ async function page(log: string) {
   const rows = (of: "turns" | "orders") => { const r = view(of).rows; r.box.clientHeight = 5000; r.paint(); return texts(r.box, "div").slice(1); };
   return {
     v, one, pick, rows, texts, options: (of: "turns" | "orders") => view(of).sidePick.children.map((o) => o.textContent),
-    open: (side: number, role: string | undefined, n: number) => { v["over"]("Turns", () => turns.open(turn(v.s, side, role, n))); },
+    open: (side: number, role: string | undefined, n: number, place?: number) => { v["over"]("Turns", () => turns.open(turn(v.s, side, role, n), place)); },
     /** The page of what a model was told at the start. */
     start: (side: number, role?: string) => { turns["draw"](turns["items"].find((t) => "start" in t && t.side === side && t.role === role)); return [one.querySelector("h3")!.textContent, ...texts(one, ".facts"), one.querySelector("pre")!.textContent]; },
     head: () => one.querySelector("h3")!.textContent, said: () => texts(one, ".said"),
@@ -301,6 +301,12 @@ describe("the page of a match with generals", () => {
   test("read again, the list of turns stays where one has scrolled to, away from the open one", async () => {
     const p = await page(upTo(PLAYED, 40)), box = p.v["turns"]["rows"].box as unknown as El; box.clientHeight = 60;
     p.open(0, "war", 2); expect(box.scrollTop).toBeGreaterThan(200); box.scrollTop = 30; p.v.renew(S); expect(box.scrollTop).toBe(30);
+  });
+  test("read again, the order that was chosen is not looked for in the turn that comes instead of the open one", async () => {
+    const p = await page(PLAYED), chosen = () => p.one.querySelector(".asked .on .text")?.textContent;
+    p.pick("turns", "Answered", "statePick"); p.open(0, "war", 1, 0); expect([p.head(), chosen()]).toEqual(["Turn 1 of Tyr, Fjord (Opus 5.6)", "produce 2 tank by #3"]);
+    p.v.renew(read(PLAYED.replace(/.*"e":"answer","side":0,"role":"war","turn":1,.*\n/, "")));
+    expect([p.head(), chosen()]).toEqual(["Turn 1 of Njord, Fjord (Sonnet 5.6)", undefined]);
   });
   test("the start of a general stays open when the match is read again", async () => {
     const p = await page(upTo(PLAYED, 40)); p.start(0, "scouting"); p.v.renew(S);

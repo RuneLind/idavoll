@@ -219,7 +219,7 @@ class TurnsView implements View {
   private settle(place?: number, there = false): void {
     const { items, on } = this, has = items.includes(on!), t = has ? on : items[0];
     if (t && !(has && there)) this.rows.show(items.indexOf(t));
-    this.draw(t, place);
+    this.draw(t, has ? place : undefined);
   }
   open(t: Turn, place?: number): void {
     if (!this.items.includes(t)) {
