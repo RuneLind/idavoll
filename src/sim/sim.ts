@@ -840,7 +840,8 @@ export class Sim {
       if (v && this.detects(u.owner, v)) {
         if (!shootsGround(this.get(u.target))) u.target = v.id;
         this.engage(u, v);
-      } else this.go(u, want.foe.x, want.foe.z, REACH.look(u));
+      } else if (!v && this.players[u.owner]!.visible[this.nav.cell(want.foe.x, want.foe.z)]) u.hasGoal = false; // it is gone, and at its next look around its side learns that
+      else this.go(u, want.foe.x, want.foe.z, REACH.look(u));
     }
     if (u.hasGoal && u.arrived) { (o.shut ??= {})[s.id] = this.tick + SHUT; o.at = undefined; u.hasGoal = false; } // it cannot get that near
   }

@@ -113,6 +113,38 @@ describe("an Andvari that holds an area", () => {
     expect([t.until(() => foe.dead, 300), t.until(() => m.dead), t.until(() => t.own().includes(p.id))]).toEqual([true, true, true]);
   });
 
+  test("builds at once where it has shot one down close by", () => {
+    for (let k = 0; k < 4; k++) { // the side learns only every fourth tick that a building is gone
+      const t = field(), p = t.at, [x, z] = near(t.s, p.x + 40, p.z); for (const q of t.spots) if (q !== p) t.mex(q, 0);
+      Object.assign(t.u, { x, z }); const m = t.mex(p, 1); t.hold();
+      expect(t.until(() => m.hp < m.def.hp && t.s.tick % 4 === k)).toBe(true); expect(d2(t.u, p)).toBeLessThan(96); t.s["hurt"](m, 1e9, 0);
+      t.run(10); expect([k, t.s.units.some((v) => !v.dead && v.owner === 0 && v.def.id === "mex" && d2(v, p) < 2)]).toEqual([k, true]);
+    }
+  });
+
+  test("puts nothing on a spot that somebody was quicker to take, and says when it begins on one", () => {
+    const t = field(), p = t.at, [x, z] = near(t.s, p.x + 40, p.z), begun: string[] = []; for (const q of t.spots) if (q !== p) t.mex(q, 0);
+    t.s.watch = (e) => { if (e.e === "started") begun.push(e.u.def.id); };
+    Object.assign(t.u, { x, z }); t.s.players[0]!.ghosts.clear(); const m = t.mex(p, 1); t.hold(); t.run(1); // it does not know of that one yet
+    expect([t.s.units.filter((v) => d2(v, p) < 2).length, begun]).toEqual([1, []]);
+    expect(t.until(() => m.dead && t.own().includes(p.id))).toBe(true); expect(begun).toEqual(["mex"]);
+  });
+
+  test("repairs what stands near while it waits", () => {
+    const t = field(); for (const p of t.spots) t.mex(p, 0);
+    t.hold(); t.run(60); const q = t.s.findPlacement("solar", t.u.x + 40, t.u.z)!, solar = t.s["raise"]("solar", 0, q.x, q.z, 1); solar.hp = 100;
+    expect(t.until(() => solar.hp >= solar.def.hp - 1, 600)).toBe(true); expect(t.u.orders[0]!.t).toBe("hold");
+  });
+
+  test("looks around in each area it comes to, also when they lie so close that it goes round them in a second", () => {
+    for (let k = 0; k < 5; k++) { // only one of the five reaches as far as the extractor that needs repair, and each comes up at its own tick
+      const t = field(), all = t.spots.map((p) => t.mex(p, 0)), m = [...all].sort((a, b) => d2(b, t.at) - d2(a, t.at))[0]!, a = Math.atan2(t.at.x - m.x, t.at.z - m.z), out = (r: number) => ({ x: m.x + Math.sin(a) * r, z: m.z + Math.cos(a) * r });
+      const [x, z] = near(t.s, out(R).x, out(R).z); Object.assign(t.u, { x, z }); m.hp = 100;
+      for (let i = 0; i < 5; i++) expect(t.hold(out(i === k ? R - 1 : R + 2), t.us, i > 0)).toBeNull();
+      expect([k, t.until(() => busy(t.u) !== undefined, 100)]).toEqual([k, true]);
+    }
+  });
+
   test("two of them share the work, and both help with what is left", () => {
     const t = field(2); t.hold(); t.run(20);
     expect(busy(t.us[0]!)).toBeDefined(); expect(busy(t.us[1]!)).toBeDefined(); expect(busy(t.us[0]!)).not.toBe(busy(t.us[1]!));
