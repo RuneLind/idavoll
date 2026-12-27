@@ -156,7 +156,7 @@ Up to three Claude models can each lead a part of your side and take orders in p
 Press **Enter** in the match, write "take the metal in the north" or "scout their base", and press Enter again. Click a name to choose whom you write to, or begin with it: "Tyr, hold here". "Here" is where your pointer is, or the middle of the view, and "these" is what you have selected. The match runs at a fifth of its speed while you write, unless you turn that off, and you can also write in a pause. A click on a place in what they say takes you there.
 
 - An order stands in the list until the general says that it is done, or you call it off with ×. Each general keeps eight, and a ninth pushes out the oldest. A question is over when it has been answered.
-- A unit that you give an order yourself is yours: its panel says "Follows you". Builders and factories go back to their general after ten seconds with nothing to do, the army and the scouts when you press "Give back".
+- A unit that you give an order yourself is yours: its panel says "Follows you". Builders and buildings go back to their general after ten seconds with nothing to do, the army and the scouts when you press "Give back".
 - The Jarl stays within two sectors of home while Njord leads it. Take it further yourself, and it stays yours.
 - They ask each other for what they need, and what is asked of a general you do not have is said to you.
 - Each has as many turns as an LLM player. After the last one its units are yours. "Stop the clock" does not wait for them.
