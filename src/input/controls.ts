@@ -227,10 +227,11 @@ export class Controls {
   // ------------------------------------------------------------------ pointer
 
   private press(e: PointerEvent): void {
+    const wrote = !!document.activeElement?.closest("#staff input[type=text]");
     this.canvas.focus();
     getSelection()?.removeAllRanges(); // the browser keeps text marked when the click is on a picture
     this.finger = isFinger(e);
-    if (this.finger) { this.onMap = true; return this.fingers.down(e.pointerId, e.clientX, e.clientY); }
+    if (this.finger) { this.onMap = true; this.fingers.down(e.pointerId, e.clientX, e.clientY); if (wrote) this.fingers.spend(); return; } // that touch puts the keyboard away. It can still move the map
     const b = e.button === 0 && e.ctrlKey ? 2 : e.button;
     this.down = { b, x: e.clientX, y: e.clientY, world: this.scene.cam.pick(e.clientX, e.clientY), moved: false };
     this.canvas.setPointerCapture(e.pointerId);

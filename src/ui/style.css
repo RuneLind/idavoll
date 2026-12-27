@@ -186,8 +186,9 @@ dialog { background: #10171b; color: var(--text); border: 1px solid var(--line2)
   #staff { min-height: 360px; } #staff.folded .gens { margin-right: 50px; } #staff .place { min-height: 0; } #staff li button { min-width: 44px; }
   #right:has(#staff:not([hidden], .folded)) { z-index: 1; max-height: calc(100% - 66px) !important; } /* over the buttons, until it is folded again */
 }
-/* no room for the card of a model below the panel, so it goes beside it */
+/* no room for the card of a model below the panel, so it goes beside it. There the two reach under metal and energy, so they begin below */
 @media (pointer: coarse) and (max-height: 1000px) {
-  #right:has(#staff:not([hidden])):has(#llms > *) { width: 468px; flex-direction: row-reverse; align-items: flex-start; pointer-events: none; } #right:has(#staff:not([hidden])):has(#llms > *) > * { width: 230px; max-height: calc(100dvh - 66px); pointer-events: auto; }
+  #right:has(#staff:not([hidden])):has(#llms > *) { top: 58px; width: 468px; flex-direction: row-reverse; align-items: flex-start; pointer-events: none; } #right:has(#staff:not([hidden])):has(#llms > *) > * { width: 230px; max-height: calc(100dvh - 66px); pointer-events: auto; }
   #hud:has(#staff:not([hidden])):has(#llms > *) #toasts { max-width: calc(100% - var(--clock) - 508px); }
+  #hud:has(#staff:not([hidden])):has(#llms > *) #stall { left: max(0px, calc(50% - 50vw + var(--clock) + 10px)); transform: none; } /* between the clock and the card */
 }

@@ -29,7 +29,7 @@ export const PERSON: Leader = {
 /** The panel of a match in which a person has generals: who they are, what they are at, which orders are in force, what is said, and a field to write to them. */
 export class StaffPanel {
   private box = $("staff");
-  private rows: { g: General; row: HTMLElement; st: HTMLElement; plan: HTMLElement; list: HTMLElement; sig: string }[];
+  private rows: { g: General; row: HTMLElement; st: HTMLElement; plan: HTMLElement; list: HTMLElement; sig: string; has: string }[];
   private all = el("button", { type: "button", className: "gen all", title: "Talk to all of them" }, el("b", { textContent: "All" }));
   private talk = el("div");
   private input = el("input", { type: "text", maxLength: 300, autocomplete: "off" }) as HTMLInputElement;
@@ -57,7 +57,7 @@ export class StaffPanel {
     const chooses = (b: HTMLElement, to: string) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = (e) => { e.stopPropagation(); this.to = to; this.input.focus(); }; return b; };
     this.rows = generals.map((g) => {
       const st = el("span", { className: "st" }), plan = el("span", { className: "plan" }), { name, title } = g.duty;
-      return { g, st, plan, list: el("ul"), sig: "", row: chooses(el("button", { type: "button", className: "gen", title: `Talk to ${name}` }, el("b", { textContent: name }), el("span", { textContent: ` ${title}` }), st, plan), g.role!) };
+      return { g, st, plan, list: el("ul"), sig: "", has: "", row: chooses(el("button", { type: "button", className: "gen", title: `Talk to ${name}` }, el("b", { textContent: name }), el("span", { textContent: ` ${title}` }), st, plan), g.role!) };
     });
     chooses(this.all, "").hidden = generals.length < 2;
     this.form = el("form", {}, this.input, el("button", { textContent: "Send" })) as HTMLFormElement;
@@ -106,13 +106,16 @@ export class StaffPanel {
     const { staff, sim } = this, { generals } = staff;
     if (sim.over && !this.over) { this.over = true; this.input.blur(); this.form.hidden = this.slowly.hidden = true; }
     for (const r of this.rows) {
-      const { g } = r, sig = JSON.stringify([g.state, g.plan, this.to === g.role, this.over, g.orders.map((o) => o.n)]);
+      const { g } = r, sig = JSON.stringify([g.state, g.plan, this.to === g.role, this.over]), has = JSON.stringify([this.over, g.orders.map((o) => o.n)]);
+      if (has !== r.has) { // only then, or a click on × is lost when the button goes while it is down
+        r.has = has;
+        r.list.replaceChildren(...g.orders.map((o) => el("li", {}, el("span", { textContent: o.words, title: o.words }), ...(this.over ? [] : [el("button", { type: "button", textContent: "×", title: "Call this order off", onclick: () => g.callOff(o.n) })]))));
+      }
       if (sig === r.sig) continue;
       r.sig = sig;
       r.st.textContent = g.state; r.st.classList.toggle("err", !!g.error || g.spent); r.st.classList.toggle("busy", g.state === "thinking");
       r.plan.textContent = g.plan || "Getting ready";
       r.row.classList.toggle("on", this.to === g.role && !this.over);
-      r.list.replaceChildren(...g.orders.map((o) => el("li", {}, el("span", { textContent: o.words, title: o.words }), ...(this.over ? [] : [el("button", { type: "button", textContent: "×", title: "Call this order off", onclick: () => g.callOff(o.n) })]))));
     }
     const n = this.over ? 0 : staff.taken, sum = (f: (g: General) => number) => generals.reduce((s, g) => s + f(g), 0), turns = sum((g) => g.turns), cost = sum((g) => g.cost), sig = [this.to, n, turns, this.over].join();
     if (sig !== this.sig) {

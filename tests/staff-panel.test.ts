@@ -59,6 +59,13 @@ describe("the panel", () => {
   test("calls an order off with its ×", async () => {
     const p = await open(["war"]); p.write("one"); p.write("two"); p.box.querySelector("li button")!.click(); p.draw(); expect(p.text("li span")).toEqual(["two"]); expect(p.g("war").orders.map((o) => o.n)).toEqual([2]);
   });
+  test("keeps the × under the pointer while a general thinks, plans or is chosen", async () => {
+    const p = await open(["economy", "war"]); p.write("one"); p.write("two"); const buttons = () => p.box.querySelectorAll("li").map((li) => li.querySelector("button")!), was = buttons(), same = () => buttons().map((b, i) => b === was[i]);
+    p.models.economy.hold = true; await p.on(2); p.draw(); expect([p.rows()[0]!.querySelector(".st")!.textContent, ...same()]).toEqual(["thinking", true, true]);
+    p.models.economy.next.push({ plan: "metal first" }); await p.let("economy"); await p.on(1); p.draw(); expect([p.rows()[0]!.querySelector(".plan")!.textContent, ...same()]).toEqual(["metal first", true, true]);
+    p.choose(1); expect([p.rows()[1]!.className.includes("on"), ...same()]).toEqual([true, true, true]);
+    was[0]!.click(); p.draw(); expect(p.text("li span")).toEqual(["two"]); p.sim.over = { winner: 0 }; p.draw(); expect([p.text("li span"), p.text("li button")]).toEqual([["two"], []]);
+  });
   test("sends what the pointer is at and what is selected, as it was when the field got the focus", async () => {
     const p = await open(["war"]), at = (x: number, z: number) => sectorOf(x, z, p.sim.map.size), { x, z } = p.cam;
     p.write("hold"); p.ctl.pointed = { x: 900, z: 900 }; p.ctl.selection = [p.mine.tank, p.units[1].jarl]; p.field.focus(); p.ctl.pointed = { x: 5, z: 5 }; p.ctl.selection = []; p.field.value = "go here"; (p.box.querySelector("form") as unknown as { onsubmit(e: object): void }).onsubmit({ preventDefault() {} });
@@ -138,4 +145,8 @@ test("2: a general is told when what is in brackets after an order counts", asyn
 test("11: a match that stops while an LLM thinks does not stop for a general", async () => {
   const c = camp(["war"]); c.models.war.hold = true; await c.on(2); const [tyr] = c.staff.generals;
   expect([tyr!.busy, waitsFor(c.staff.generals), waitsFor([{ busy: true }, tyr!]), waitsFor([{ busy: false }, tyr!])]).toEqual([true, false, true, false]);
+});
+test("where the card of a model stands beside the panel, both begin below metal and energy, as they do in a narrow window", async () => {
+  const css = await Bun.file(new URL("../src/ui/style.css", import.meta.url)).text(), top = (rule: RegExp) => /[{ ]top: (\w+)/.exec(rule.exec(css)?.[1] ?? "")?.[1];
+  expect([top(/max-width: 1100px\) \{ #top .*?#right (\{[^}]*\})/), top(/#right[^{}]*#llms > \*\) (\{[^}]*width: 468px[^}]*\})/)]).toEqual(["58px", "58px"]);
 });
