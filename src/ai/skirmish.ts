@@ -1,4 +1,4 @@
-import { BIG_WORKS, DEFS, starts, wasOnce, worth, type DefId, type UnitDef } from "../sim/defs.ts";
+import { BIG_WORKS, DEFS, isCommander, starts, wasOnce, worth, type DefId, type UnitDef } from "../sim/defs.ts";
 import { gap, onOrder, type Ghost, type Order, type Player, type Sim, type Unit } from "../sim/sim.ts";
 import { Rng } from "../sim/rng.ts";
 
@@ -116,7 +116,7 @@ export class SkirmishAI {
     const plant = ready.some((u) => u.def.id === "fusion"), rich = p.incM > BIG.income && (p.metal > BIG.metal || p.incM > BIG.flow);
     for (const b of idle) {
       const has = (id: DefId) => n(id) + planned(id);
-      const boss = b.def.id === "commander" || b.def.id === "engineer_2"; // these two take no far metal spots
+      const boss = isCommander(b.def) || b.def.id === "engineer_2"; // these two take no far metal spots
       const order = (id: DefId, x: number, z: number, room?: number) => {
         const at = sim.findPlacement(id, x, z, room);
         return !!at && !(BIG_WORKS.includes(id) && unsafe(at)) && sim.issue(me, { c: "order", units: [b.id], order: { t: "build", def: id, x: at.x, z: at.z } }) === null;
@@ -241,7 +241,7 @@ export class SkirmishAI {
     if (m) sim.issue(me, { c: "produce", factory: m.id, def: "mex_2", count: 1 });
   }
 
-  private army(ready: Unit[]): Unit[] { return ready.filter((u) => u.def.weapon && u.def.cls !== "building" && u.def.id !== "commander" && u.def.id !== "scout" && u.def.id !== "heavy_bomber"); }
+  private army(ready: Unit[]): Unit[] { return ready.filter((u) => u.def.weapon && u.def.cls !== "building" && !isCommander(u.def) && u.def.id !== "scout" && u.def.id !== "heavy_bomber"); }
 
   private produce(ready: Unit[], n: (id: DefId) => number, foes: Unit[]): void {
     const { sim, me } = this, p = sim.players[me]!;

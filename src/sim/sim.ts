@@ -1,4 +1,4 @@
-import { BARE, CELL, DEFS, OUTSETS, OVERCHARGE, TICK, UNIT_CAP, USUAL, WRECK_SHARE, offers, wasOnce, oneOf, worth, type DefId, type OutsetName, type SizeName, type UnitDef, type WeaponKind } from "./defs.ts";
+import { BARE, CELL, DEFS, OUTSETS, OVERCHARGE, TICK, UNIT_CAP, USUAL, WRECK_SHARE, isCommander, offers, wasOnce, oneOf, worth, type DefId, type OutsetName, type SizeName, type UnitDef, type WeaponKind } from "./defs.ts";
 import { generateMap, heightAt, SEA, type GameMap, type MetalSpot } from "./map.ts";
 import { INF, Nav } from "./nav.ts";
 import { Rng } from "./rng.ts";
@@ -216,7 +216,7 @@ export class Sim {
   get time(): number { return this.tick * TICK; }
   height(x: number, z: number): number { return Math.max(SEA, heightAt(this.map, x, z)); }
   get(id: number): Unit | undefined { const u = this.byId.get(id); return u && !u.dead ? u : undefined; }
-  commander(player: number): Unit | undefined { return this.units.find((u) => u.owner === player && u.def.id === "commander" && !u.dead); }
+  commander(player: number): Unit | undefined { return this.units.find((u) => u.owner === player && isCommander(u.def) && !u.dead); }
 
   // ---------------------------------------------------------------- visibility
 
@@ -359,7 +359,7 @@ export class Sim {
     if (over) return over;
     if (cmd.c === "produce" || cmd.c === "repeat" || cmd.c === "rally") {
       const f = this.get(cmd.factory);
-      if (!f || f.owner !== player || f.def.cls !== "building") return "not your factory"; // the same words for all of these, so that an id gives nothing away
+      if (!f || f.owner !== player || (f.def.cls !== "building" && !(cmd.c === "produce" && DEFS[cmd.def].from && wasOnce(DEFS[cmd.def], f.def.id)))) return "not your factory"; // the same words for all of these, so that an id gives nothing away
       if (cmd.c !== "produce" && !f.def.build) return `${f.def.id} makes no units`;
       if (cmd.c === "repeat") f.repeat = cmd.on;
       else if (cmd.c === "rally") f.rally = { x: cmd.x, z: cmd.z };
@@ -442,7 +442,7 @@ export class Sim {
         const v = this.get(o.target);
         const known = v && (this.detects(player, v) || this.players[player]!.ghosts.has(v.id));
         if (!v || !known || v.owner === player) return "no such enemy in sight";
-        const able = us.filter((u) => (u.def.weapon ? o.t === "attack" || u.def.id === "commander" : o.t === "attack" && unarmed(u)));
+        const able = us.filter((u) => (u.def.weapon ? o.t === "attack" || isCommander(u.def) : o.t === "attack" && unarmed(u)));
         const all = along(o.t, able.map((u) => give(u, u.def.weapon && canHit(u, v) ? { ...o } : { t: "attackMove", x: v.x, z: v.z })), mates);
         return all.length ? all : "those units cannot attack";
       }
@@ -522,8 +522,8 @@ export class Sim {
     this.findRings();
     for (const u of this.units) {
       if (u.dead || u.progress < 1) continue;
-      if (u.def.cls === "building") { if (u.def.build || u.def.grows) this.stepFactory(u); }
-      else this.think(u);
+      if (u.def.grows || (u.def.cls === "building" && u.def.build)) this.stepFactory(u);
+      if (u.def.cls !== "building") this.think(u);
     }
     for (const p of this.players) if (p.alive) this.stepEconomy(p);
     for (const u of this.units) if (!u.dead && u.progress >= 1) { if (u.def.weapon) this.stepWeapon(u); else if (u.def.build && u.def.cls === "ground") this.lookAhead(u); }
@@ -604,7 +604,7 @@ export class Sim {
       if (d.convert && p.energy > p.capE * 0.5) { useE += d.convert.energy; incM += d.convert.metal; }
       if (u.making) {
         const m = u.making;
-        work((d.build ?? d.grows)!.power, DEFS[m.def], (f) => { m.progress += f; });
+        work((d.grows ?? d.build)!.power, DEFS[m.def], (f) => { m.progress += f; });
       }
       if (u.job) {
         const j = u.job, pw = d.build!.power;
@@ -936,10 +936,10 @@ export class Sim {
     u.job = { kind: "site", id: o.site };
   }
 
-  /** Put a builder to work on whatever this friendly unit needs. False when it needs nothing. */
+  /** Put a builder to work on whatever this friendly unit needs. False when it needs nothing, or when that would be the builder itself: a Jarl who follows one that helps his upgrade. */
   private assist(u: Unit, v: Unit): boolean {
     const need = this.need(v);
-    if (!need) return false;
+    if (!need || need.on === u) return false;
     const { kind, on } = need;
     if (dist(u.x - on.x, u.z - on.z) > REACH.help(u, on.def.radius)) {
       const stop = u.def.build!.range * 0.85 + on.def.radius * 0.7;
@@ -947,13 +947,14 @@ export class Sim {
     } else { u.hasGoal = false; u.job = { kind, id: on.id }; }
     return true;
   }
-  /** What a builder finds to do at a unit of its own side: on the unit itself, or on what that one is building. */
+  /** What a builder finds to do at a unit of its own side: on the unit itself, or on what that one is building. Only a Jarl can have a site and an upgrade at once. The site comes first, so that ordering the upgrade does not take his helpers off it. */
   need(v: Unit): { kind: "site" | "repair" | "factory"; on: Unit } | null {
     if (v.progress < 1) return { kind: "site", on: v };
     if (v.hp < v.def.hp - 1) return { kind: "repair", on: v };
+    const { job } = v, on = job && this.get(job.id);
+    if (on && job.kind === "site" && on.progress < 1) return { kind: "site", on }; // units that go round in a ring would keep each other at one that stands
     if (v.making) return { kind: "factory", on: v };
-    const on = v.job && (v.job.kind === "site" || v.job.kind === "factory") ? this.get(v.job.id) : undefined;
-    return on ? { kind: v.job!.kind as "site" | "factory", on } : null;
+    return on && job!.kind === "factory" ? { kind: "factory", on } : null;
   }
 
   private engage(u: Unit, v: Unit): void {
@@ -1152,7 +1153,7 @@ export class Sim {
 
   /** @param by the side it is to the credit of, or -1. from: who fired, or what blew up */
   private hurt(v: Unit, dmg: number, by: number, from?: Unit): void {
-    if (v.dead || (this.over && v.def.id === "commander")) return;
+    if (v.dead || (this.over && isCommander(v.def))) return;
     v.hp -= dmg;
     if (this.tick - v.lastHit > 80) this.tell(v.owner, "attacked", v, `${v.def.id} under attack`);
     v.lastHit = this.tick;
@@ -1177,12 +1178,12 @@ export class Sim {
       if (this.detects(by, v)) this.tell(by, "killed", v, `destroyed enemy ${v.def.id}`);
     }
     const metal = worth(v.def) * WRECK_SHARE * v.progress;
-    if (v.def.cls !== "air" && v.def.id !== "commander" && metal >= 12) {
+    if (v.def.cls !== "air" && !isCommander(v.def) && metal >= 12) {
       const id = this.nextId++;
       this.wrecks.set(id, { id, def: v.def, x: v.x, z: v.z, heading: v.heading, metal, full: metal });
     }
     if (v.def.id === "fusion" && v.progress >= 1) this.blast(v, 130, 1600);
-    if (v.def.id === "commander") {
+    if (isCommander(v.def)) {
       this.fx.push({ k: "boom", x: v.x, y: v.y + 10, z: v.z, big: 7, owner: v.owner });
       this.blast(v, 120, 1500);
       p.alive = false;
@@ -1200,7 +1201,7 @@ export class Sim {
   /** Hurts both sides. Commanders are spared, so one explosion cannot decide the match twice. */
   private blast(what: Unit, r: number, dmg: number): void {
     const { x, z } = what, hit: Unit[] = [];
-    this.near(x, z, r + 45, (v) => { if (v.def.cls !== "air" && v.def.id !== "commander" && dist(v.x - x, v.z - z) - v.def.radius < r) hit.push(v); });
+    this.near(x, z, r + 45, (v) => { if (v.def.cls !== "air" && !isCommander(v.def) && dist(v.x - x, v.z - z) - v.def.radius < r) hit.push(v); });
     for (const v of hit) this.hurt(v, dmg, -1, what);
   }
 

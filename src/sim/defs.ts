@@ -48,7 +48,7 @@ export const BARE: OutsetName = "bare";
 export const isOutset = (name: unknown): name is OutsetName => typeof name === "string" && Object.hasOwn(OUTSETS, name);
 
 export type DefId =
-  | "commander" | "engineer" | "scout" | "raider" | "tank" | "artillery" | "flak" | "mobile_radar" | "heavy_tank" | "sniper" | "engineer_2" | "armed_engineer" | "heavy_flak" | "jotun" | "fenrir"
+  | "commander" | "commander_2" | "engineer" | "scout" | "raider" | "tank" | "artillery" | "flak" | "mobile_radar" | "heavy_tank" | "sniper" | "engineer_2" | "armed_engineer" | "heavy_flak" | "jotun" | "fenrir"
   | "fighter" | "bomber" | "heavy_fighter" | "heavy_bomber"
   | "mex" | "mex_2" | "solar" | "fusion" | "fabricator" | "silo" | "radar" | "radar_2"
   | "land_factory" | "land_factory_2" | "air_factory" | "air_factory_2" | "forge"
@@ -76,9 +76,9 @@ export interface UnitDef {
   /** one line shown to the player and to the LLM */
   role: string;
   cls: "building" | "ground" | "air";
-  /** 1 from the start, 2 after an upgrade or by a Sindre, 3 for the Forge and what it makes */
+  /** 1 from the start, 2 after an upgrade or by a Sindre or a High Jarl, 3 for the Forge and what it makes */
   level: 1 | 2 | 3;
-  /** the building this one is an upgrade of. Its price comes on top of that one's */
+  /** what this one is an upgrade of. Its price comes on top of that one's */
   from?: DefId;
   metal: number;
   energy: number;
@@ -98,7 +98,7 @@ export interface UnitDef {
   build?: { power: number; range: number; options: DefId[] };
   /** how far from the middle of an area it keeps extractors, when it is told to hold one */
   holds?: number;
-  /** what a building that makes nothing else can turn into, and how fast it works on that by itself */
+  /** what something other than a factory can turn into, and how fast it works on that by itself. It goes on with all else it does */
   grows?: { to: DefId; power: number };
   makes?: { metal: number; energy: number };
   /** burns energy to make metal while energy is plentiful */
@@ -112,18 +112,28 @@ export const STRUCTURES: DefId[] = [
   "laser_tower", "aa_tower", "bastion", "radar",
   "silo", "fabricator", "fusion", "forge",
 ];
-/** What is above level 1. Only a Sindre can start it. */
+/** What is above level 1. Only a Sindre can start all of it, and a High Jarl what is of level 2. */
 export const BIG_WORKS: DefId[] = ["bastion", "fusion", "forge"];
 const SMALL_WORKS = STRUCTURES.filter((id) => !BIG_WORKS.includes(id));
+
+/** What the commander is before its upgrade and after it. */
+const JARL = {
+  cls: "ground", radius: 9, height: 20, speed: 27, turn: 3, vision: 230,
+  weapon: { kind: "laser", range: 130, damage: 55, reload: 0.5, speed: 0, splash: 0, hits: "ground" },
+  makes: { metal: 2, energy: 30 }, store: { metal: 1000, energy: 1000 },
+} satisfies Partial<UnitDef>;
 
 type Spec = Partial<UnitDef> & Pick<UnitDef, "name" | "role" | "cls" | "metal" | "energy" | "work" | "hp" | "radius">;
 
 const spec: Record<DefId, Spec> = {
   commander: {
     name: "Jarl", role: "commander: builds, fights, has the overcharge gun. Lose it and you lose the war",
-    cls: "ground", metal: 2500, energy: 25000, work: 2500, hp: 4200, radius: 9, height: 20, speed: 27, turn: 3,
-    vision: 230, weapon: { kind: "laser", range: 130, damage: 55, reload: 0.5, speed: 0, splash: 0, hits: "ground" },
-    build: { power: 10, range: 90, options: SMALL_WORKS }, makes: { metal: 2, energy: 30 }, store: { metal: 1000, energy: 1000 },
+    ...JARL, metal: 2500, energy: 25000, work: 2500, hp: 4200, build: { power: 10, range: 90, options: SMALL_WORKS }, grows: { to: "commander_2", power: 20 },
+  },
+  // repair goes by hit points and work, so with as much work as a Jarl it takes a builder as long to mend all of it, and less work would make that faster
+  commander_2: {
+    name: "High Jarl", role: "commander with almost twice the hit points, that can also start a bastion and a fusion plant. Lose it and you lose the war",
+    ...JARL, level: 2, from: "commander", metal: 900, energy: 9000, work: 2500, hp: 8000, build: { power: 10, range: 90, options: STRUCTURES.filter((id) => id !== "forge") },
   },
   engineer: {
     name: "Brokk", role: "builder: constructs, repairs, assists factories, reclaims wrecks",
@@ -171,7 +181,7 @@ const spec: Record<DefId, Spec> = {
     weapon: { kind: "laser", range: 270, damage: 1250, reload: 4, speed: 0, splash: 0, hits: "ground" },
   },
   engineer_2: {
-    name: "Sindre", role: "heavy builder: builds three times as fast as the small builder, and is the only one that can start a bastion, a fusion plant or a Forge. Unarmed",
+    name: "Sindre", role: "heavy builder: builds three times as fast as the small builder, can start a bastion and a fusion plant, and is the only one that can start a Forge. Unarmed",
     cls: "ground", level: 2, metal: 300, energy: 2500, work: 240, hp: 900, radius: 7.5, height: 12, speed: 34, turn: 2.6, vision: 180,
     build: { power: 15, range: 90, options: STRUCTURES },
   },
@@ -314,13 +324,15 @@ export const worth = (d: UnitDef): number => d.metal + (d.from ? worth(DEFS[d.fr
 /** Whether something is `id`, or has been upgraded from it. */
 export const wasOnce = (d: UnitDef, id: DefId): boolean => d.id === id || (!!d.from && wasOnce(DEFS[d.from], id));
 
+/** The one a side must not lose, upgraded or not. */
+export const isCommander = (d: UnitDef): boolean => wasOnce(d, "commander");
 /** Any builder but the commander. */
-export const isEngineer = (d: UnitDef): boolean => !!d.build && d.cls === "ground" && d.id !== "commander";
+export const isEngineer = (d: UnitDef): boolean => !!d.build && d.cls === "ground" && !isCommander(d);
 /** Whether something that moves can start this building. Any builder can help with one that has begun. */
 export const starts = (d: UnitDef, id: DefId): boolean => d.cls !== "building" && !!d.build?.options.includes(id);
 
-/** All that can be ordered in a building: what it makes, and what it can be upgraded to. */
-export const offers = (d: UnitDef): DefId[] => (d.cls !== "building" ? [] : d.build?.options ?? (d.grows ? [d.grows.to] : []));
+/** All that goes through a queue: what a building makes, and what something can be upgraded to. */
+export const offers = (d: UnitDef): DefId[] => (d.grows ? [d.grows.to] : d.cls === "building" ? d.build?.options ?? [] : []);
 
 /** Overcharge: the commander's manual one-shot weapon. */
 export const OVERCHARGE = { energy: 500, damage: 1800, splash: 22, range: 135, cooldown: 5 };

@@ -422,6 +422,7 @@ export class Scene3D {
       this.guns.aim(u, o.matrix, d.cls === "building" ? 0 : h);
       const tool = md0.turret!.userData.tool as [number, number, number] | null;
       if (tool && u.job) this.tool = this.tip.set(...tool).applyMatrix4(this.m2);
+      if (up && d.cls !== "building") this.part(u.making!.def, "extra")!.put(this.m2, col, Math.min(0.999, up), flash, 0, solid(u.making!.def, "extra", up), y); // what the upgrade adds turns with it
     }
     if (u.making && d.cls === "building") {
       const md = DEFS[u.making.def], pr = Math.min(0.999, u.making.progress), floor = berth(md.id);
