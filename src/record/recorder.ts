@@ -4,13 +4,16 @@ import { DEFS, type UnitDef } from "../sim/defs.ts";
 import type { Happening, Sim, Unit } from "../sim/sim.ts";
 import { Trail } from "./bytes.ts";
 import { DrawingWriter, EVERY, FORMAT } from "./drawing.ts";
-import type { Fate, Line, MatchInfo } from "./log.ts";
+import type { Fate, Line, MatchInfo, Seat, Settled } from "./log.ts";
 
 type Entry<L = Line> = L extends Line ? Omit<L, "tick"> : never;
 const r1 = (v: number) => Math.round(v * 10) / 10, r3 = (v: number) => Math.round(v * 1000) / 1000;
 const thing = (u: { id: number; def: UnitDef; owner: number }) => ({ id: u.id, type: u.def.id, side: u.owner });
 const at = (u: { x: number; z: number }) => ({ x: r1(u.x), z: r1(u.z) });
 const within = (f: Unit) => f.making && { making: { type: f.making.def, built: r3(f.making.progress) } };
+
+/** What tells one model of a match from the others. */
+const key = ({ side, role }: Seat) => JSON.stringify([side, role]);
 
 /** What a person has before them. */
 export interface View { selected: ReadonlySet<number>; cam: { x: number; z: number; dist: number }; viewer: number; paused: boolean; speed: number }
@@ -27,10 +30,10 @@ export class Recorder {
   private pen: DrawingWriter;
   private text = new TextEncoder();
   private from: number;
-  private briefed = new Set<number>();
-  /** the report each model is thinking about, and the answer it has given that is not carried out yet, by side */
-  private asked = new Map<number, number>();
-  private open = new Map<number, number>();
+  private briefed = new Set<string>();
+  /** the report each model is thinking about, and the answer it has given that is not carried out yet, by its `key` */
+  private asked = new Map<string, Seat & { turn: number }>();
+  private open = new Map<string, Seat & { turn: number }>();
   /** what models have answered before the match has come to the tick it takes effect at, in order of tick */
   private due: { tick: number; write: () => void }[] = [];
   private decided = false;
@@ -100,7 +103,7 @@ export class Recorder {
     if (this.ended) return;
     this.pen.events(true);
     if (sim.tick % EVERY) this.pen.sample();
-    for (const [side, turn] of this.open) this.write({ e: "unused", side, turn, why: "the match ended first" });
+    for (const o of this.open.values()) this.write({ e: "unused", ...o, why: "the match ended first" });
     this.open.clear();
     this.write({ e: "end", ms: this.ms, how: sim.over ? "over" : how, ...(sim.over && { winner: sim.over.winner }), stats: sim.players.map((p) => this.stats(p.id)) });
     this.ended = true;
@@ -110,7 +113,7 @@ export class Recorder {
   /** Nobody waits for the models any more. */
   close(): void {
     const { tick } = this.sim;
-    this.due.unshift(...[...this.asked].map(([side, turn]) => ({ tick, write: () => this.write({ e: "failed", side, turn, why: "the match was closed before it answered" }) })));
+    this.due.unshift(...[...this.asked.values()].map((o) => ({ tick, write: () => this.write({ e: "failed", ...o, why: "the match was closed before it answered" }) })));
     this.asked.clear();
     this.end("left");
     this.arrive(); // when it had ended before
@@ -118,38 +121,44 @@ export class Recorder {
 
   // ------------------------------------------------------------------- models
 
+  // `who`: the side, and the role when it is one of its generals
+
   /** What a model starts with. It is the same for the whole match, also in a new conversation. */
-  brief(side: number, text: string): void { if (!this.briefed.has(side)) { this.briefed.add(side); this.write({ e: "brief", side, text }); } }
-  report(side: number, turn: number, text: string): void { this.asked.set(side, turn); this.write({ e: "report", side, turn, text }); }
-  conversation(side: number, turn: number, why: string, tick?: number): void { this.write({ e: "conversation", side, turn, why }, tick); }
+  brief({ side, role }: Seat, text: string): void { const k = key({ side, role }); if (!this.briefed.has(k)) { this.briefed.add(k); this.write({ e: "brief", side, role, text }); } }
+  report({ side, role }: Seat, turn: number, text: string): void { this.asked.set(key({ side, role }), { side, role, turn }); this.write({ e: "report", side, role, turn, text }); }
+  conversation({ side, role }: Seat, turn: number, why: string, tick?: number): void { this.write({ e: "conversation", side, role, turn, why }, tick); }
   /** @param tick when it came, if the match has yet to get there: the script lets the match stand still while a model thinks, and counts the time afterwards */
-  answer(side: number, turn: number, { text, ms, inTokens, outTokens, costUsd, fresh }: TurnInfo, tick = this.sim.tick): void {
-    if (this.asked.get(side) !== turn) return; // closed
-    this.asked.delete(side);
+  answer({ side, role }: Seat, turn: number, { text, ms, inTokens, outTokens, costUsd, fresh }: TurnInfo, tick = this.sim.tick): void {
+    const who = { side, role }, k = key(who);
+    if (this.asked.get(k)?.turn !== turn) return; // closed
+    this.asked.delete(k);
     this.when(tick, () => {
-      if (fresh) this.conversation(side, turn, fresh, tick);
-      this.write({ e: "answer", side, turn, text, ms, inTokens, outTokens, costUsd }, tick);
-      if (this.ended) this.write({ e: "unused", side, turn, why: "the match ended first" }, tick); else this.open.set(side, turn);
+      if (fresh) this.conversation(who, turn, fresh, tick);
+      this.write({ e: "answer", ...who, turn, text, ms, inTokens, outTokens, costUsd }, tick);
+      if (this.ended) this.write({ e: "unused", ...who, turn, why: "the match ended first" }, tick); else this.open.set(k, { ...who, turn });
     });
   }
   /** @param turn none when it did not even get a report. tick: as for an answer */
-  failed(side: number, turn: number | undefined, why: string, { fresh, ...info }: Partial<TurnInfo> = {}, tick = this.sim.tick): void {
-    if (turn === undefined ? this.ended : this.asked.get(side) !== turn) return;
-    this.asked.delete(side);
+  failed({ side, role }: Seat, turn: number | undefined, why: string, { fresh, ...info }: Partial<TurnInfo> = {}, tick = this.sim.tick): void {
+    const who = { side, role }, k = key(who);
+    if (turn === undefined ? this.ended : this.asked.get(k)?.turn !== turn) return;
+    this.asked.delete(k);
     this.when(tick, () => {
-      if (fresh && turn !== undefined) this.conversation(side, turn, fresh, tick);
-      this.write({ e: "failed", side, turn, why, ...info }, tick);
+      if (fresh && turn !== undefined) this.conversation(who, turn, fresh, tick);
+      this.write({ e: "failed", ...who, turn, why, ...info }, tick);
     });
   }
   /** An answer has been carried out. `unread`: the orders in it that could not be read, the same as `execute` got. */
-  orders(side: number, turn: number, outcomes: Outcome[], unread: Unread[]): void {
+  orders({ side, role }: Seat, turn: number, outcomes: Outcome[], unread: Unread[]): void {
     const all: Fate[] = [...outcomes];
     for (const { at, order, why } of unread) all.splice(at, 0, { order, got: "unreadable", why }); // in rising order, so each lands where it stood
-    this.open.delete(side);
-    this.write({ e: "orders", side, turn, orders: all });
+    this.open.delete(key({ side, role }));
+    this.write({ e: "orders", side, role, turn, orders: all });
   }
-  /** Somebody says something to a model. */
-  said(to: number, text: string): void { if (!this.ended) this.write({ e: "said", to, text }); }
+  /** Somebody says something to a model. `by`: none for the other side, "lead" for whoever leads the generals of its side, and else the role of another general. `n`: the number of an order from the leader. */
+  said({ side, role }: Seat, text: string, { by, n }: { by?: string; n?: number } = {}): void { if (!this.ended) this.write({ e: "said", to: side, role, by, n, text }); }
+  /** The order with that number, which `said` had, is no longer in force. */
+  settled({ side, role }: Required<Seat>, n: number, how: Settled): void { if (!this.ended) this.write({ e: "settled", side, role, n, how }); }
 
   // ------------------------------------------------------------------- person
 

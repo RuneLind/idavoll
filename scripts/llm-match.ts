@@ -39,7 +39,7 @@ const script = sides.map((s, i) => (isModel(s) ? null : new SkirmishAI(sim, i, s
 const llm = sides.map((s, i) => {
   if (!isModel(s)) return null;
   const c = new LlmCommander(sim, i), system = buildBrief(sim, i, "");
-  rec.brief(i, system);
+  rec.brief({ side: i }, system);
   return { c, session: provider.open({ model: s, effort, system }), readyAt: 0, next: 0, apply: null as (() => void) | null };
 });
 
@@ -54,16 +54,16 @@ try { while (!sim.over && sim.tick < limit) {
     if (sim.tick < l.next) return;
     const st = stats[i]!;
     const report = l.c.report(), { turn } = l.c;
-    rec.report(i, turn, report);
+    rec.report({ side: i }, turn, report);
     try {
       const r = await l.session.turn(report);
       st.turns++; st.ms += r.ms; st.out += r.outTokens; st.cost += r.costUsd ?? 0;
       const answered = sim.tick + Math.round(r.ms / 100);
-      rec.answer(i, turn, r, answered);
+      rec.answer({ side: i }, turn, r, answered);
       l.next = Math.max(answered, sim.tick + gap);
       l.readyAt = answered;
-      l.apply = () => { const ok = l.c.execute(r.reply, r.unread); rec.orders(i, turn, l.c.outcomes, r.unread); if (verbose && l.c.failed.length) console.log(`    REJECTED ${l.c.failed.join(" | ")}`); st.orders += r.reply.orders.length; st.rejected += r.reply.orders.length - ok.length; if (verbose) console.log(`${(sim.time / 60).toFixed(1)}m ${sides[i]} ${r.ms}ms | ${r.reply.plan}\n    ${ok.join(" | ")}${r.reply.say ? `\n    says: ${r.reply.say}` : ""}`); };
-    } catch (e) { st.fails++; l.c.fail(String(e)); l.readyAt = sim.tick + 30; rec.failed(i, turn, String(e), (e as { turn?: Partial<TurnInfo> }).turn, st.fails > 12 ? sim.tick : l.readyAt); if (verbose || st.fails < 4) console.log("turn failed:", String(e).slice(0, 200)); if (st.fails > 12) throw e; }
+      l.apply = () => { const ok = l.c.execute(r.reply, r.unread); rec.orders({ side: i }, turn, l.c.outcomes, r.unread); if (verbose && l.c.failed.length) console.log(`    REJECTED ${l.c.failed.join(" | ")}`); st.orders += r.reply.orders.length; st.rejected += r.reply.orders.length - ok.length; if (verbose) console.log(`${(sim.time / 60).toFixed(1)}m ${sides[i]} ${r.ms}ms | ${r.reply.plan}\n    ${ok.join(" | ")}${r.reply.say ? `\n    says: ${r.reply.say}` : ""}`); };
+    } catch (e) { st.fails++; l.c.fail(String(e)); l.readyAt = sim.tick + 30; rec.failed({ side: i }, turn, String(e), (e as { turn?: Partial<TurnInfo> }).turn, st.fails > 12 ? sim.tick : l.readyAt); if (verbose || st.fails < 4) console.log("turn failed:", String(e).slice(0, 200)); if (st.fails > 12) throw e; }
   }));
   for (const s of script) s?.tick();
   sim.step();

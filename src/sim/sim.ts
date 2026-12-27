@@ -68,7 +68,8 @@ export type Happening =
   | { e: "saw"; player: number; g: Ghost; /** what it was taken for until now */ was?: UnitDef }
   | { e: "foundGone"; player: number; g: Ghost }
   | { e: "fired"; p: Projectile; at: Unit };
-export interface From { turn: number; order: number }
+/** An order in an answer of a model, or one that the game gave for it by a rule of its own, with why in words. `role`: which general of the side. */
+export type From = { turn: number; order: number; role?: string } | { rule: string; role?: string };
 
 export type NewsKind = "lost" | "built" | "killed" | "attacked" | "stall" | "end";
 export interface News { tick: number; kind: NewsKind; def?: DefId; x: number; z: number; text: string }

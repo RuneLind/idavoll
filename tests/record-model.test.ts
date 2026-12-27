@@ -9,11 +9,13 @@ import { LlmDriver } from "../src/llm/driver.ts";
 import { ReplySchema, parseReply, type TurnInfo, type Unread } from "../src/llm/schema.ts";
 import { readLog, type Line, type MatchInfo } from "../src/record/log.ts";
 import { Recorder } from "../src/record/recorder.ts";
-import { Sim } from "../src/sim/sim.ts";
+import { Sim, type From } from "../src/sim/sim.ts";
 
 const real = globalThis.fetch, kind = <E extends Line["e"]>(lines: Line[], e: E) => lines.filter((l): l is Extract<Line, { e: E }> => l.e === e);
 afterEach(() => { globalThis.fetch = real; });
 const PLAYERS: MatchInfo["players"] = ["A", "B"].map((name) => ({ name, who: "script", incomeMul: 1 }));
+/** Where a command of a model comes from. None here was given by a rule. */
+const asked = (from?: From) => from as Extract<From, { turn: number }>;
 const read = (r: Recorder) => readLog(new TextDecoder().decode(r.log.from())).lines;
 
 // a stand-in for the claude command that gives the answers in a folder, one after the other. "!text" is an error it reports, and "!!text" one that it knows nothing more of
@@ -76,7 +78,7 @@ describe("a model's side of the log", () => {
     const [first] = kind(lines, "orders");
     expect(first!.orders.map((o) => o.got)).toEqual(["unreadable", ...Array(24).fill("taken"), ...Array(5).fill("too many")]);
     expect(first!.orders[0]!.order).toEqual({ do: "dance", who: "#1" });
-    expect(kind(lines, "command").filter((l) => l.from!.turn === 1).map((l) => l.from!.order)).toEqual(Array.from({ length: 24 }, (_, i) => i + 1)); // the first is the one it could not read
+    expect(kind(lines, "command").filter((l) => asked(l.from).turn === 1).map((l) => asked(l.from).order)).toEqual(Array.from({ length: 24 }, (_, i) => i + 1)); // the first is the one it could not read
   }, 30_000);
 
   test("a turn that claude reports as an error has its tokens and its price, as far as they are known", async () => {
@@ -151,9 +153,9 @@ describe("a model's side of the log", () => {
 
   test("one that comes between the last step and the end is noted too, and one that never comes", () => {
     const sim = new Sim(7, [{ name: "A" }, { name: "B" }]), rec = new Recorder(sim, { version: "", seed: 7, wait: false, players: PLAYERS }), info: TurnInfo = { text: "x", ms: 1, inTokens: 1, outTokens: 1, costUsd: 0 };
-    rec.report(0, 1, "r"); rec.report(1, 1, "r"); rec.answer(0, 1, info);
+    rec.report({ side: 0 }, 1, "r"); rec.report({ side: 1 }, 1, "r"); rec.answer({ side: 0 }, 1, info);
     rec.close();
-    rec.answer(1, 1, info); // too late for that
+    rec.answer({ side: 1 }, 1, info); // too late for that
     expect(read(rec).slice(-3)).toMatchObject([{ e: "unused", side: 0, turn: 1 }, { e: "end", how: "left" }, { e: "failed", side: 1, turn: 1 }]);
     expect(rec.done).toBe(true);
   });
@@ -163,12 +165,12 @@ describe("a model's side of the log", () => {
     for (const ended of [false, true]) {
       const sim = new Sim(7, [{ name: "A" }, { name: "B" }]), rec = new Recorder(sim, { version: "", seed: 7, wait: false, players: PLAYERS }), step = () => { sim.step(); rec.note(); };
       const mine = (): unknown[][] => read(rec).flatMap((l) => (["answer", "failed", "unused", "end"].includes(l.e) ? [[l.tick, l.e, (l as { side?: number }).side]] : []));
-      rec.report(0, 1, "r"); rec.report(1, 1, "r");
-      rec.failed(0, 1, "no", {}, 3); rec.answer(1, 1, info, 2);
+      rec.report({ side: 0 }, 1, "r"); rec.report({ side: 1 }, 1, "r");
+      rec.failed({ side: 0 }, 1, "no", {}, 3); rec.answer({ side: 1 }, 1, info, 2);
       step(); expect(mine()).toEqual([]);
       step(); step(); expect(mine()).toEqual([[2, "answer", 1], [3, "failed", 0]]);
-      rec.orders(1, 1, [], []);
-      rec.report(0, 2, "r"); rec.report(1, 2, "r"); rec.answer(1, 2, info, 9);
+      rec.orders({ side: 1 }, 1, [], []);
+      rec.report({ side: 0 }, 2, "r"); rec.report({ side: 1 }, 2, "r"); rec.answer({ side: 1 }, 2, info, 9);
       if (ended) { rec.end("limit"); expect(mine().slice(2)).toEqual([[3, "end", undefined], [9, "answer", 1], [9, "unused", 1]]); expect(rec.done).toBe(false); }
       rec.close();
       const none = [3, "failed", 0], late = [[9, "answer", 1], [9, "unused", 1]];
@@ -238,8 +240,8 @@ describe("with an API key, a line at each turn that starts with nothing, and onl
     const s = apiProvider(new Anthropic({ apiKey: "test", baseURL: stub.url.href, maxRetries: 0 })).open({ model: "claude-haiku-5-5", effort: "low", system: "" });
     try {
       for (let turn = 1; turn <= turns.length; turn++) {
-        rec.report(0, turn, "");
-        await s.turn("r").then((r) => rec.answer(0, turn, r), (e) => rec.failed(0, turn, String(e), e.turn));
+        rec.report({ side: 0 }, turn, "");
+        await s.turn("r").then((r) => rec.answer({ side: 0 }, turn, r), (e) => rec.failed({ side: 0 }, turn, String(e), e.turn));
       }
     } finally { s.close(); void stub.stop(true); }
     return { sent, fresh: kind(read(rec), "conversation").map((l) => [l.turn, l.why]) };

@@ -52,7 +52,8 @@ export class LlmCommander {
   private place = 0;
   private told = untold();
 
-  constructor(private sim: Sim, readonly me: number) {}
+  /** @param role which general of the side it is, for the recording */
+  constructor(private sim: Sim, readonly me: number, readonly role?: string) {}
 
   private sector(x: number, z: number): string { return sectorOf(x, z, this.sim.map.size); }
   private mine(): Unit[] { return this.sim.units.filter((u) => u.owner === this.me && !u.dead); }
@@ -240,7 +241,7 @@ export class LlmCommander {
     const picked = (ids: number[]) => remarks.push(`the game picked ${ids.map((id) => `#${id}`).join(", ")}`);
     let through = 0;
     const give = (c: Command) => {
-      const took: number[] = [], err = sim.issue(me, c, { turn: this.turn, order: this.place }, took);
+      const took: number[] = [], err = sim.issue(me, c, { turn: this.turn, order: this.place, role: this.role }, took);
       if (took.length) through++;
       if ("units" in c) for (const id of c.units) {
         if (took.includes(id)) did.add(id);

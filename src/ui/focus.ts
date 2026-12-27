@@ -12,6 +12,6 @@ export function onward(act: () => void, now: (was: HTMLElement) => HTMLElement |
 }
 /** The same thing as `was`, in a page that was drawn anew. A text that is folded away there has its summary. */
 export function same(page: HTMLElement, was: HTMLElement): HTMLElement | undefined {
-  const all = [...page.querySelectorAll<HTMLElement>("button, summary, pre, .answer, ol")].filter(usable);
+  const all = [...page.querySelectorAll<HTMLElement>("button, summary, pre, .answer, ol, .heard")].filter(usable);
   return all.find((e) => e.tagName === was.tagName && e.className === was.className && (e.tagName !== "BUTTON" || e.textContent === was.textContent)) ?? (was.className === "raw" ? all.find((e) => e.tagName === "SUMMARY") : undefined);
 }

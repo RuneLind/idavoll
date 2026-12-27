@@ -1,0 +1,222 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { glance } from "../src/record/glance.ts";
+import { readLog, type Line } from "../src/record/log.ts";
+import { Recorder } from "../src/record/recorder.ts";
+import { called, filterOrders, filterTurns, marksOf, memberName, saidIn, seatName, tell, turnKey, type Story } from "../src/record/story.ts";
+import { Sim } from "../src/sim/sim.ts";
+import { LED, MODEL, PERSON, UNLED, person, staffs } from "./generals.ts";
+import { Doc, El } from "./page.ts";
+
+const browser = { devicePixelRatio: 1, CSS: { escape: (t: string) => t }, HTMLInputElement: class {}, document: new Doc(), ResizeObserver: class { observe() {} } };
+beforeAll(() => { Object.assign(globalThis, browser); });
+afterAll(() => { for (const k of Object.keys(browser)) delete (globalThis as Record<string, unknown>)[k]; }); // other test files share this process
+
+const PLAYED = person().log(), STAFFS = staffs().log(), read = (log: string) => tell(readLog(log)), S = read(PLAYED), T = read(STAFFS);
+/** The log up to the last line of a tick, as it was while the match was played. */
+const upTo = (log: string, tick: number) => log.split("\n").filter((l) => l && (JSON.parse(l) as Line).tick <= tick).join("\n") + "\n";
+const turn = (s: Story, side: number, role: string | undefined, n: number) => s.turns.find((t) => t.side === side && t.role === role && t.turn === n)!;
+
+describe("a log with several models on a side", () => {
+  test("the same turn number of each stays its own, with its own answer and orders", () => {
+    const plan = (t: Story["turns"][number]) => saidIn(t.text).plan;
+    expect(S.turns.filter((t) => t.turn === 1).map((t) => [seatName(S, t), plan(t), t.asked.map((a) => `${a.text}: ${a.got}`)])).toEqual([
+      ["Njord, Fjord (Sonnet 5.6)", "power first", ["build solar by #4 at home: taken", "build castle at home: refused"]], ["Bragi, Fjord (Haiku 5.5)", "look around", ["move by #5 at H8: taken"]],
+      ["Tyr, Fjord (Opus 5.6)", "tanks", ["produce 2 tank by #3: taken", "attack by #6 at H8: taken"]], ["Ember (Opus 5.6)", "build up", ["build solar by #2 at home: taken"]],
+    ]);
+  });
+  test("two turns of the same number and tick have keys of their own", () => { expect(S.turns.filter((t) => t.turn === 1).map(turnKey)).toEqual(["0 economy 1 10", "0 scouting 1 10", "0 war 1 10", "1 1 10"]); });
+  test("each order has the one who gave it, and a general's is one of a model also on the side of a person", () => {
+    expect(S.orders.map((r) => [memberName(S, r), r.who, r.what, r.turn?.turn])).toEqual([
+      ["Njord", "model", "Build Solar array", 1], ["Njord", "model", "build castle at home", 1], ["Bragi", "model", "Move to", 1], ["Tyr", "model", "Make 2 Huskarl", 1], ["Tyr", "model", "Attack towards", 1],
+      ["Opus 5.6", "model", "Build Solar array", 1], ["You", "person", "Stop", undefined], ["Njord", "model", "Move to", undefined],
+    ]);
+  });
+  test("an order by a rule of the game has the reason", () => { expect(S.orders.filter((r) => r.rule !== undefined).map((r) => [r.role, r.rule, r.turn])).toEqual([["economy", "the Jarl may not go far from home", undefined]]); });
+  test("what was said to a general stands with the report after it, with who said it and what became of an order", () => {
+    expect(turn(S, 0, "war", 2).heard).toEqual([
+      { tick: 20, by: "economy", text: "one engineer, please" }, { tick: 30, by: "lead", n: 1, text: "hold the line", over: { tick: 60, how: "calledOff" } }, { tick: 30, by: "lead", n: 2, text: "how many tanks have we?", over: { tick: 60, how: "answered" } },
+    ]);
+    expect([turn(S, 0, "economy", 1).heard, turn(S, 0, "scouting", 2).heard].flat().map((h) => [h.text, h.over])).toEqual([["take the north", { tick: 55, how: "done" }], ["find their base", { tick: 60, how: "pushedOut" }]]);
+    expect(turn(S, 1, undefined, 2).heard).toEqual([{ tick: 30, text: "give up" }]);
+    expect(S.models.find((m) => m.role === "economy")!.unheard.map((h) => h.text)).toEqual(["well done"]);
+  });
+  test("at the end each has what it was thinking about, or had answered too late", () => {
+    expect(S.turns.filter((t) => t.why || t.unused).map((t) => [t.role, t.turn, t.why ?? t.unused])).toEqual([["scouting", 2, "the match was closed before it answered"], ["war", 2, "no answer within 90 s"], ["war", 3, "the match ended first"]]);
+    expect(T.turns.filter((t) => t.why).map((t) => `${t.side} ${t.role}`)).toEqual(["0 undefined", "0 economy", "0 scouting", "0 war", "1 economy", "1 scouting", "1 war"]);
+  });
+  test("a new conversation is that of the general it was written for", () => {
+    const at = PLAYED.split("\n").findIndex((l) => l.includes('"tick":40,"e":"report"')), lines = PLAYED.trim().split("\n"), s = read([...lines.slice(0, at), JSON.stringify({ tick: 40, e: "conversation", side: 0, role: "scouting", turn: 2, why: "it was long" }), ...lines.slice(at)].join("\n") + "\n");
+    expect(s.turns.map((t) => t.fresh).filter(Boolean)).toEqual([]); // the report after it is that of Njord
+    expect(read(PLAYED.replace('{"tick":40,"e":"report","side":0,"role":"war"', '{"tick":40,"e":"conversation","side":0,"role":"war","turn":2,"why":"it was long"}\n$&')).turns.filter((t) => t.fresh).map((t) => [t.role, t.turn, t.fresh])).toEqual([["war", 2, "it was long"]]);
+  });
+  test("the cost is for each model, and for a side the sum of its models", () => {
+    const usd = (n: number | null) => n?.toFixed(3);
+    expect(S.models.map((m) => [m.side, m.role, usd(m.cost), m.tokens!.in])).toEqual([[0, "economy", "0.020", 2000], [0, "scouting", "0.010", 1000], [0, "war", "0.022", 2000], [1, undefined, "0.020", 2000]]);
+    expect(S.sides.map((p) => usd(p.cost))).toEqual(["0.052", "0.020"]);
+    expect(usd(glance(PLAYED)!.cost)).toBe("0.072");
+  });
+  test("one can look for the orders of a side, of one general, or of the person alone, and for turns with something said before them", () => {
+    const n = (role?: string | null) => filterOrders(S, { side: 0, role }).length;
+    expect([n(), n("economy"), n("scouting"), n("war"), n(null)]).toEqual([7, 3, 1, 2, 1]);
+    expect(filterTurns(S, { state: "told" }).map((t) => [t.side, t.role, t.turn])).toEqual([[0, "economy", 1], [0, "scouting", 2], [0, "war", 2], [1, undefined, 2]]);
+    expect(filterTurns(T, { side: 0, role: null }).map((t) => t.role)).toEqual([undefined, undefined]);
+  });
+  test("a mark in the line of time names the general who was refused", () => { expect(marksOf(S).map((m) => m.text)).toEqual(["Njord of Fjord was refused “build castle at home”: no structure called \"castle\""]); });
+  test("a side is called by who leads it, or by its own name when nobody does", () => {
+    expect([PERSON, MODEL, LED, UNLED, { ...LED, generals: [] }].map(called)).toEqual(["You with generals", "Opus 5.6", "Opus 5.6 with generals", "Three generals", "Opus 5.6"]);
+    expect(glance(STAFFS)!.players.map(called)).toEqual(["Opus 5.6 with generals", "Three generals"]);
+  });
+});
+
+test("the lines of a model with no role are as they were before there were any", () => {
+  const sim = new Sim(7, [{ name: "A" }, { name: "B" }]), rec = new Recorder(sim, { version: "", seed: 7, wait: false, players: [MODEL, MODEL] }), from = rec.log.size, one = { side: 1 };
+  rec.brief(one, "b"); rec.said(one, "hi"); rec.report(one, 1, "r"); rec.answer(one, 1, { text: "{}", ms: 1, inTokens: 2, outTokens: 3, costUsd: null, fresh: "it was long" });
+  sim.issue(1, { c: "stop", units: [2] }, { turn: 1, order: 0 });
+  rec.orders(one, 1, [], []); rec.report(one, 2, "r"); rec.failed(one, 2, "no", { ms: 4 }); rec.failed(one, undefined, "no server");
+  expect(new TextDecoder().decode(rec.log.from(from)).trim().split("\n")).toEqual([
+    '{"tick":0,"e":"brief","side":1,"text":"b"}', '{"tick":0,"e":"said","to":1,"text":"hi"}', '{"tick":0,"e":"report","side":1,"turn":1,"text":"r"}', '{"tick":0,"e":"conversation","side":1,"turn":1,"why":"it was long"}',
+    '{"tick":0,"e":"answer","side":1,"turn":1,"text":"{}","ms":1,"inTokens":2,"outTokens":3,"costUsd":null}', '{"tick":0,"e":"command","side":1,"cmd":{"c":"stop","units":[2]},"from":{"turn":1,"order":0}}',
+    '{"tick":0,"e":"orders","side":1,"turn":1,"orders":[]}', '{"tick":0,"e":"report","side":1,"turn":2,"text":"r"}', '{"tick":0,"e":"failed","side":1,"turn":2,"why":"no","ms":4}', '{"tick":0,"e":"failed","side":1,"why":"no server"}',
+  ]);
+});
+
+test("what an answer asks and says is over is read as far as it can be, whatever the model wrote there", () => {
+  const said = (o: object) => { const { ask, done } = saidIn(JSON.stringify(o)); return [ask, done]; };
+  expect(said({ ask: [{ to: "Tyr", text: "a scout" }], done: [1, 2] })).toEqual([[{ to: "Tyr", text: "a scout" }], [1, 2]]);
+  expect(said({ ask: { to: "Tyr", text: "a scout" }, done: 3 })).toEqual([[{ to: "Tyr", text: "a scout" }], [3]]);
+  expect(said({ ask: "a scout", done: "#4" })).toEqual([[{ to: undefined, text: "a scout" }], [4]]);
+  expect(said({ ask: [{ to: 7, text: ["x"] }, { please: 1 }, null, ""], done: [{ n: 1 }, "all", null, true] })).toEqual([[{ to: "7", text: '["x"]' }, { to: undefined, text: '{"please":1}' }], ['{"n":1}', "all", "true"]]);
+  expect(said({ ask: [], done: null })).toEqual([undefined, undefined]);
+});
+
+describe("a role that the match did not begin with", () => {
+  const long = "the keeper of all the gates and walls", at = PLAYED.split("\n").findIndex((l) => l.includes('"tick":40,"e":"report"')), lines = PLAYED.trim().split("\n");
+  const odd = [{ e: "said", to: 0, role: long, by: "ghost", text: "boo" }, { e: "report", side: 0, role: long, turn: 1, text: "r" }, { e: "command", side: 0, cmd: { c: "stop", units: [1] }, from: { turn: 1, order: 0, role: long } }, { e: "settled", side: 0, role: "nobody", n: 1, how: "sung" }, { e: "settled", side: 0, role: "economy", n: 1, how: "sung to sleep, and then forgotten by all" }].map((l) => JSON.stringify({ tick: 40, ...l }));
+  const log = [...lines.slice(0, at), ...odd, ...lines.slice(at).filter((l) => !l.includes('"done"}'))].join("\n") + "\n", s = read(log);
+  test("neither ends the log nor loses its turn", () => {
+    expect([s.whole, s.turns.length, s.turns.filter((t) => t.role === long).map((t) => [t.state, t.heard.map((h) => h.text)])]).toEqual([true, S.turns.length + 1, [["none", ["boo"]]]]);
+    expect(s.orders.find((r) => r.role === long)).toMatchObject({ who: "model", what: "Stop" });
+  });
+  test("is called by its own text, cut short", async () => {
+    const v = await page(log);
+    expect(seatName(s, { side: 0, role: long })).toBe("the keeper of all the gates an, Fjord");
+    expect(v.options("turns")).toContain("Fjord: the keeper of all the gates an"); expect(v.options("orders")).toContain("Fjord: only the keeper of all the gates an");
+    v.open(0, long, 1); expect(v.said()).toEqual(["From ghost at 0:04: “boo”"]);
+    v.open(0, "economy", 1); expect(v.said()).toEqual(["Order 1 from its commander at 0:00: “take the north”. “sung to sleep, and then forgot” at 0:04"]);
+  });
+});
+
+/** The page of a match, what one does there and what one reads. */
+async function page(log: string) {
+  const { MatchView } = await import("../src/ui/match.ts"), v = new MatchView(read(log)), turns = v["turns"], orders = v["orders"], one = turns["page"] as unknown as El, view = (of: "turns" | "orders") => (of === "turns" ? turns : orders) as unknown as Record<"sidePick" | "statePick", El> & { rows: { box: El; paint(): void } }, texts = (e: unknown, what: string) => (e as El).querySelectorAll(what).map((k) => k.textContent);
+  /** Chooses by the text one reads. */
+  const pick = (of: "turns" | "orders", text: string, which: "sidePick" | "statePick" = "sidePick") => { const box = view(of)[which]; box.value = box.children.find((o) => o.textContent === text)!.value; box.onchange!(); };
+  const rows = (of: "turns" | "orders") => { const r = view(of).rows; r.box.clientHeight = 5000; r.paint(); return texts(r.box, "div").slice(1); };
+  return {
+    v, one, pick, rows, texts, options: (of: "turns" | "orders") => view(of).sidePick.children.map((o) => o.textContent),
+    open: (side: number, role: string | undefined, n: number) => { v["over"]("Turns", () => turns.open(turn(v.s, side, role, n))); },
+    /** The page of what a model was told at the start. */
+    start: (side: number, role?: string) => { turns["draw"](turns["items"].find((t) => "start" in t && t.side === side && t.role === role)); return [one.querySelector("h3")!.textContent, ...texts(one, ".facts"), one.querySelector("pre")!.textContent]; },
+    head: () => one.querySelector("h3")!.textContent, said: () => texts(one, ".said"),
+    /** The headings in an answer, and what stands under each. */
+    answer: () => { const all: string[][] = []; for (const k of one.querySelector(".answer")!.children) if (k.tag === "h5") all.push([k.textContent]); else if (k.tag === "p") all.at(-1)!.push(k.textContent); return all; },
+  };
+}
+
+describe("the page of a match with generals", () => {
+  test("the turns say whose they are, and each model has a start of its own", async () => {
+    const p = await page(PLAYED);
+    expect(p.options("turns")).toEqual(["Both sides", "Fjord: Njord", "Fjord: Bragi", "Fjord: Tyr", "Ember: Opus 5.6"]);
+    expect(p.rows("turns").slice(0, 8)).toEqual(["StartFjord: NjordWhat it was told", "StartFjord: BragiWhat it was told", "StartFjord: TyrWhat it was told", "StartEmberWhat it was told", "0:01Fjord: Njord11 refused", "0:01Fjord: Bragi11 order", "0:01Fjord: Tyr12 orders", "0:01Ember11 order"]);
+    p.pick("turns", "Fjord: Tyr"); expect(p.rows("turns")).toEqual(["StartFjord: TyrWhat it was told", "0:01Fjord: Tyr12 orders", "0:04Fjord: Tyr2failed", "0:07Fjord: Tyr3not used"]);
+    p.pick("turns", "With something said to it", "statePick"); expect(p.rows("turns")).toEqual(["0:04Fjord: Tyr2failed"]);
+  });
+  test("the start of a general has its effort, tokens and price, and nothing of what only a leader is told", async () => {
+    const p = await page(PLAYED);
+    expect(p.start(0, "war")).toEqual(["What Tyr, Fjord (Opus 5.6), was told at the start", "Effort: medium", "In the whole match: at least 2,000 tokens in, 100 out, $0.0220", "You are war."]);
+    expect(p.start(1)).toEqual(["What Ember (Opus 5.6) was told at the start", "Effort: low, reports every 5 seconds, with no orders about how to play", "In the whole match: 2,000 tokens in, 100 out, $0.0200", "You are the commander."]);
+    expect((await page(STAFFS)).start(0, "war")[1]).toBe("Effort: medium"); // how often the top general gets a report is not told of its generals
+  });
+  test("a turn says who told the general what, and what became of each order in words", async () => {
+    const p = await page(PLAYED);
+    p.open(0, "economy", 1); expect([p.head(), ...p.said()]).toEqual(["Turn 1 of Njord, Fjord (Sonnet 5.6)", "Order 1 from its commander at 0:00: “take the north”. Done at 0:05"]);
+    p.open(0, "war", 2); expect(p.said()).toEqual(["From Njord at 0:02: “one engineer, please”", "Order 1 from its commander at 0:03: “hold the line”. Called off at 0:06", "Order 2 from its commander at 0:03: “how many tanks have we?”. Answered at 0:06"]);
+    p.open(0, "scouting", 2); expect(p.said()).toEqual(["Order 1 from its commander at 0:03: “find their base”. Pushed out by newer orders at 0:06"]);
+    p.open(0, "economy", 2); expect(p.said()).toEqual(["Order 2 from its commander at 0:08, after its last report, so it never got it: “well done”"]);
+    p.open(1, undefined, 2); expect([p.head(), ...p.said()]).toEqual(["Turn 2 of Ember (Opus 5.6)", "Said to it at 0:03: “give up”"]);
+  });
+  test("an answer says whom the general speaks to and asks, and which orders it says are over", async () => {
+    const p = await page(PLAYED);
+    p.open(0, "economy", 1); expect(p.answer()).toEqual([["Plan", "power first"], ["Says to its commander", "On my way north."], ["Asks Tyr", "one engineer, please"], ["Asks Heimdall", "watch the gate"]]);
+    p.open(0, "economy", 2); expect(p.answer().at(-1)).toEqual(["Orders that it says are over", "1: “take the north”", "7"]);
+    p.open(0, "scouting", 1); expect(p.answer()).toEqual([["Plan", "look around"], ["Asks Tyr", "a scout"], ["Orders that it says are over", "none yet"]]);
+    p.open(1, undefined, 1); expect(p.answer().at(-1)).toEqual(["Says to the opponent", "Hello there."]);
+  });
+  test("a top general hears from its generals and from the opponent, and generals that nobody leads have no commander", async () => {
+    const p = await page(STAFFS);
+    expect(p.options("turns")).toEqual(["Both sides", "Fjord: Opus 5.6", "Fjord: Njord", "Fjord: Bragi", "Fjord: Tyr", "Ember: Njord", "Ember: Bragi", "Ember: Tyr"]);
+    p.pick("turns", "Fjord: Opus 5.6"); expect(p.rows("turns")).toEqual(["StartFjord: Opus 5.6What it was told", "0:01Fjord: Opus 5.61no orders", "0:03Fjord: Opus 5.62failed"]);
+    p.open(0, undefined, 2); expect(p.said()).toEqual(["From Tyr at 0:02: “All is well.”", "From the opponent at 0:02: “you will lose”"]);
+    p.open(1, "war", 2); expect(p.said()).toEqual(["From Bragi at 0:02: “cover me”"]);
+    p.open(1, "war", 1); expect(p.answer().at(-1)).toEqual(["Says", "All is well."]);
+    p.open(0, "war", 1); expect(p.answer().at(-1)).toEqual(["Says to its commander", "All is well."]);
+  });
+  test("the list of orders says who gave each, and can be narrowed to one of them", async () => {
+    const p = await page(PLAYED), by = () => { p.rows("orders"); return p.texts(p.v["orders"]["rows"].box, ".by"); };
+    expect(by()).toEqual(["Fjord: Njord", "Fjord: Njord", "Fjord: Bragi", "Fjord: Tyr", "Fjord: Tyr", "Ember: Opus 5.6", "Fjord: You", "Fjord: the game, for Njord"]);
+    expect(p.options("orders")).toEqual(["Both sides", "Fjord: You with generals", "Fjord: only You", "Fjord: only Njord", "Fjord: only Bragi", "Fjord: only Tyr", "Ember: Opus 5.6"]);
+    p.pick("orders", "Fjord: only You"); expect(by()).toEqual(["Fjord: You"]);
+    p.pick("orders", "Fjord: only Tyr"); expect(by()).toEqual(["Fjord: Tyr", "Fjord: Tyr"]);
+    p.pick("orders", "Ember: Opus 5.6"); expect(by()).toEqual(["Ember: Opus 5.6"]);
+    expect((await page(STAFFS)).options("orders")).toEqual(["Both sides", "Fjord: Opus 5.6 with generals", "Fjord: only Opus 5.6", "Fjord: only Njord", "Fjord: only Bragi", "Fjord: only Tyr", "Ember: Three generals", "Ember: only Njord", "Ember: only Bragi", "Ember: only Tyr"]);
+  });
+  test("an order by a rule of the game says so, for whom and why, and one of a general says who", async () => {
+    const p = await page(PLAYED), { orders } = p.v["s"], more = (r: number) => { p.v["orders"].open(orders[r]!); return p.texts(p.v["orders"]["more"], "p").slice(0, 2); };
+    expect(p.rows("orders").at(-1)).toEndWith("Taken. A rule of the game: the Jarl may not go far from home");
+    expect(more(7)).toEqual(["0:04 · Move to N3, from Fjord: the game, for Njord. Taken", "The game gave this order by a rule of its own: the Jarl may not go far from home"]);
+    expect(more(3)).toEqual(["0:02 · Make 2 Huskarl, from Fjord: Tyr. Taken", "The model wrote: produce 2 tank by #3"]);
+    expect(more(5)[0]).toBe("0:02 · Build Solar array in C14, from Ember. Taken");
+  });
+  test("a mark opens the turn of the right general, and a filter that hides it goes", async () => {
+    const p = await page(PLAYED);
+    p.pick("turns", "Fjord: Bragi"); p.v["open"](p.v["time"]["marks"][0]!);
+    expect([p.head(), p.one.querySelector(".asked .on .text")!.textContent, (p.v["turns"]["sidePick"] as unknown as El).value]).toEqual(["Turn 1 of Njord, Fjord (Sonnet 5.6)", "build castle at home", ""]);
+  });
+  test("read again with more of it, it keeps the general chosen, the open turn and the places, and tells what is new", async () => {
+    const p = await page(upTo(PLAYED, 40)), { v } = p, heard = () => p.one.querySelector(".heard")!;
+    p.pick("turns", "Fjord: Tyr"); p.pick("turns", "With something said to it", "statePick"); p.pick("orders", "Fjord: only Tyr"); p.open(0, "war", 2);
+    expect(p.said()[1]).toBe("Order 1 from its commander at 0:03: “hold the line”"); heard().scrollTop = 30; p.one.querySelector("pre")!.scrollTop = 50;
+    v.renew(S);
+    expect([p.head(), p.said()[1], heard().scrollTop, p.one.querySelector("pre")!.scrollTop]).toEqual(["Turn 2 of Tyr, Fjord (Opus 5.6)", "Order 1 from its commander at 0:03: “hold the line”. Called off at 0:06", 30, 50]);
+    expect([p.rows("turns"), v["turns"]["sidePick"].value, v["orders"]["sidePick"].value]).toEqual([["0:04Fjord: Tyr2failed"], "0 war", "0 war"]);
+  });
+  test("the start of a general stays open when the match is read again", async () => {
+    const p = await page(upTo(PLAYED, 40)); p.start(0, "scouting"); p.v.renew(S);
+    expect(p.head()).toBe("What Bragi, Fjord (Haiku 5.5), was told at the start");
+  });
+  test("a text keeps its place also when something is said to the model above it", async () => {
+    const p = await page(upTo(PLAYED, 79)); p.open(0, "economy", 2); p.one.querySelector("pre")!.scrollTop = 50;
+    expect(p.said()).toEqual([]); p.v.renew(S);
+    expect([p.said().length, p.one.querySelector("pre")!.scrollTop]).toEqual([1, 50]);
+  });
+  test("one who scrolls what was said with the keys is still there in the next turn", async () => {
+    const p = await page(PLAYED), { document: d } = browser; d.body.replaceChildren(p.v.box as unknown as El);
+    p.open(0, "economy", 2); p.one.querySelector(".heard")!.focus(); p.open(0, "war", 2);
+    expect(d.focused).toBe(p.one.querySelector(".heard")!);
+  });
+  test("a model that only a later line names can be chosen once the match is read again", async () => {
+    const plain = readLog(PLAYED).lines.map((l) => (l.e === "match" ? { ...l, players: [{ ...PERSON, generals: undefined }, { ...MODEL, who: "person" as const, model: undefined }] } : l)), write = (lines: object[]) => read(lines.map((l) => `${JSON.stringify(l)}\n`).join("")), none = write(plain.slice(0, 1));
+    const { MatchView } = await import("../src/ui/match.ts"), v = new MatchView(none), text = () => (v["turns"].box as unknown as El).textContent;
+    expect(text()).toContain("No model played in this match"); v.renew(write(plain));
+    expect(text()).not.toContain("No model played in this match"); expect((v["turns"]["sidePick"] as unknown as El).children.map((o) => o.textContent)).toContain("Fjord: war");
+  });
+  test("the header has what the models of each side cost together, and the list who played", async () => {
+    const { Matches } = await import("../src/ui/matches.ts"), root = new El("main"), m = new Matches(root as unknown as HTMLElement, () => false, () => undefined, () => {});
+    await m["open"]("a file", async () => ({ log: PLAYED }));
+    expect([(m["title"] as unknown as El).textContent, (m["facts"] as unknown as El).textContent.split(" · ").at(-1)]).toEqual(["Fjord: You with generals against Ember: Opus 5.6", "Fjord $0.0520, Ember $0.0200, $0.0720 together"]);
+    // a long name is cut in a narrow list, so it can be read by pointing at it
+    const names = (m["line"]({ name: "m", state: "ready", glance: glance(STAFFS)! }) as unknown as El[])[2]!;
+    expect([names.textContent, ...names.querySelectorAll("b").map((b) => b.title)]).toEqual(["Opus 5.6 with generals against Three generals", "Fjord: Opus 5.6 with generals", "Ember: Three generals"]);
+  });
+});
+

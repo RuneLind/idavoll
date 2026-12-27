@@ -8,9 +8,11 @@ import { readLog, type Line } from "../src/record/log.ts";
 import { Recorder } from "../src/record/recorder.ts";
 import { filterOrders, filterTurns, kindOf, lastAt, lifeOf, lostTo, saidIn, tell, typeName, type Story } from "../src/record/story.ts";
 import { DEFS } from "../src/sim/defs.ts";
-import { MAX_ORDERS, Sim } from "../src/sim/sim.ts";
+import { MAX_ORDERS, Sim, type From } from "../src/sim/sim.ts";
 import { History } from "../src/ui/graphs.ts";
 
+/** Where a command of a model comes from. None here was given by a rule. */
+const asked = (from?: From) => from as Extract<From, { turn: number }>;
 const text = (r: Recorder) => new TextDecoder().decode(r.log.from()), read = (r: Recorder) => tell(readLog(text(r)));
 /** What the last screen says must be what the units add up to. */
 function agrees(s: Story): void {
@@ -26,12 +28,12 @@ function talk() {
   const sim = new Sim(7, [{ name: "A" }, { name: "B" }]), rec = new Recorder(sim, { version: "test", seed: 7, wait: false, players: PLAYERS }), model = new LlmCommander(sim, 0);
   const step = (n = 1) => { while (n--) { sim.step(); rec.note(); sim.fx.length = 0; } };
   const turn = (answer: string) => {
-    rec.report(0, (model.report(), model.turn), `report ${model.turn}`);
+    rec.report({ side: 0 }, (model.report(), model.turn), `report ${model.turn}`);
     step(5);
     const unread: Unread[] = [], reply = parseReply(answer, unread);
-    rec.answer(0, model.turn, { text: answer, ms: 500, inTokens: 10, outTokens: 5, costUsd: 0.01 });
+    rec.answer({ side: 0 }, model.turn, { text: answer, ms: 500, inTokens: 10, outTokens: 5, costUsd: 0.01 });
     model.execute(reply, unread);
-    rec.orders(0, model.turn, model.outcomes, unread);
+    rec.orders({ side: 0 }, model.turn, model.outcomes, unread);
     step();
   };
   return { sim, rec, turn, step };
@@ -109,7 +111,7 @@ describe("an order and its turn", () => {
   });
 
   test("in a recording of the first version, which counted only the orders it could read", () => {
-    const lines = readLog(text(mixed())).lines.map((l): Line => (l.e === "command" && l.from?.turn === 2 ? { ...l, from: { turn: 2, order: l.from.order - 2 } }
+    const lines = readLog(text(mixed())).lines.map((l): Line => (l.e === "command" && asked(l.from)?.turn === 2 ? { ...l, from: { turn: 2, order: asked(l.from).order - 2 } }
       : l.e === "match" ? { ...l, types: Object.fromEntries(Object.entries(l.types).map(([k, { role: _, weapon, build: __, ...t }]) => [k, { ...t, range: weapon?.range }])) as unknown as typeof l.types } : l));
     expect(refused(tell({ lines, whole: true }))).toEqual(MUST);
   });
@@ -216,10 +218,10 @@ describe("one order, one verdict", () => {
       models.forEach((m, side) => {
         if (sim.tick % 40 !== side * 20) return;
         const answer = JSON.stringify({ plan: "", orders: Array.from({ length: 6 }, () => order(side)) }), unread: Unread[] = [], reply = parseReply(answer, unread);
-        rec.report(side, (m.report(), m.turn), "r");
-        rec.answer(side, m.turn, { text: answer, ms: 1, inTokens: 1, outTokens: 1, costUsd: null });
+        rec.report({ side }, (m.report(), m.turn), "r");
+        rec.answer({ side }, m.turn, { text: answer, ms: 1, inTokens: 1, outTokens: 1, costUsd: null });
         m.execute(reply, unread);
-        rec.orders(side, m.turn, m.outcomes, unread);
+        rec.orders({ side }, m.turn, m.outcomes, unread);
       });
     }
     rec.end("limit");
@@ -263,7 +265,7 @@ describe("the turns of a log", () => {
     const s = of({ tick: 0, e: "brief", side: 0, text: "the brief" }, { tick: 3, e: "said", to: 0, text: "hello" }, { tick: 4, e: "failed", side: 0, why: "no server" }, { tick: 5, e: "conversation", side: 0, turn: 1, why: "before the report" }, { tick: 5, e: "report", side: 0, turn: 1, text: "r1" }, { tick: 9, e: "failed", side: 0, turn: 1, why: "bad", text: "raw", ms: 2, costUsd: 0.1 },
       { tick: 20, e: "report", side: 0, turn: 2, text: "r2" }, { tick: 25, e: "conversation", side: 0, turn: 2, why: "with the answer" }, { tick: 25, e: "answer", side: 0, turn: 2, text: "{}", ms: 1, inTokens: 1, outTokens: 1, costUsd: null }, { tick: 26, e: "said", to: 0, text: "too late" }, { tick: 30, e: "report", side: 0, turn: 3, text: "r3 " });
     expect(s.turns.map((t) => [t.turn, t.state, t.why, t.fresh, t.text])).toEqual([[undefined, "failed", "no server", undefined, undefined], [1, "failed", "bad", "before the report", "raw"], [2, "answered", undefined, "with the answer", "{}"], [3, "none", undefined, undefined, undefined]]);
-    expect([s.sides[0]!.brief, s.turns[1]!.heard.map((h) => h.text), s.turns[3]!.heard.map((h) => h.text), s.sides[0]!.cost]).toEqual(["the brief", ["hello"], ["too late"], 0.1]);
+    expect([s.models[0]!.brief, s.turns[1]!.heard.map((h) => h.text), s.turns[3]!.heard.map((h) => h.text), s.sides[0]!.cost]).toEqual(["the brief", ["hello"], ["too late"], 0.1]);
     expect(filterTurns(s, { state: "failed" }).length).toBe(2);
     expect([0, 4, 19, 20, 99].map((t) => lastAt(s.turns, t))).toEqual([0, 0, 1, 2, 3]);
   });
