@@ -1193,3 +1193,8 @@ describe("fingers", () => {
     key("keyup", "Shift", false); expect(c.overlay.showOrders).toBe(false);
   });
 });
+
+test("the help says for the upgrade key what can be upgraded", async () => {
+  const line = /<dt>D<\/dt><dd>(.*?)<\/dd>/.exec(await Bun.file(new URL("../index.html", import.meta.url)).text())![1]!;
+  expect((Object.keys(DEFS) as DefId[]).filter((id) => DEFS[id].grows).map((id) => [id, line.includes(DEFS[id].name.toLowerCase())])).toEqual([["mex", true], ["radar", true]]);
+});

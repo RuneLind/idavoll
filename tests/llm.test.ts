@@ -131,7 +131,7 @@ describe("report", () => {
     expect(a).toContain("only as much as your storage has room for: usually most of the energy of an extractor's upgrade, and less than half of a factory's."); // what a cancelled upgrade gives back
     expect(a).toContain('who="#5,m17"'); expect(a).toContain("Without who, count is how many buildings");
     expect(a).toContain('A finished mex becomes a mex_2 with {"do":"produce","who":"#31","what":"mex_2"}.');
-    expect(a).toContain("The line EXTRACTORS in the report has both. A radar goes on scanning during its upgrade."); expect(a).toContain('A finished radar becomes a radar_2'); expect(a).toContain("It costs 700 M and 6000 E and stops that factory for 45 seconds, less if assisted."); expect(a).toContain("Upgrading extractors paid from an income of about 25 M/s,"); expect(a).toContain("an extractor goes on mining"); expect(a).toContain("An extractor upgrade costs 260 M and earns it back in about 87 seconds."); expect(a).not.toContain("mex makes:"); expect(a).not.toContain("mex_2 makes:");
+    expect(a).toContain("The line EXTRACTORS in the report has both. A radar goes on scanning during its upgrade; the line RADARS has the ids and sectors."); expect(a).toContain('For radars, who="#5,#8" or "all", or where="F7" for one in that sector.'); expect(a).not.toContain("no id for it"); expect(a).toContain('A finished radar becomes a radar_2'); expect(a).toContain("It costs 700 M and 6000 E and stops that factory for 45 seconds, less if assisted."); expect(a).toContain("Upgrading extractors paid from an income of about 25 M/s,"); expect(a).toContain("an extractor goes on mining"); expect(a).toContain("An extractor upgrade costs 260 M and earns it back in about 87 seconds."); expect(a).not.toContain("mex makes:"); expect(a).not.toContain("mex_2 makes:");
   });
 });
 
@@ -273,6 +273,46 @@ describe("orders", () => {
     const b = s.commander(0)!;
     c.report(); c.execute({ plan: "", orders: [{ do: "build", who: `#${b.id}`, what: "mex", where: "m1" }, { do: "build", who: `#${b.id}`, what: "mex_2", where: "m9" }] });
     expect(c.failed.map((m) => m.slice(m.indexOf(": ") + 2))).toEqual(["m1 already has your extractor", "mex_2 is an upgrade: tell a mex to produce it"]);
+  });
+
+  describe("upgrades of radars", () => {
+    /** Three radars of side 0, the nearest to home first, each in a sector of its own, and one of the enemy. */
+    const field = () => {
+      const s = duel(), c = new LlmCommander(s, 0), home = s.map.starts[0]!, k = home.x < 1024 ? 1 : -1, m = home.z < 1024 ? 1 : -1, all = [150, 450, 750].map((d) => s.spawn("radar", 0, home.x + d * k, home.z + d * m, 1)), theirs = s.spawn("radar", 1, home.x + 600 * k, home.z, 1);
+      const at = (i: number) => sectorOf(all[i]!.x, all[i]!.z, s.map.size), id = (i: number) => `#${all[i]!.id}`, line = () => c.report().split("\n").find((l) => l.startsWith("RADARS"));
+      const say = (o: "produce" | "cancel", more: Partial<Record<"who" | "where" | "count", unknown>> = {}) => { c.report(); const n = c.execute(parseReply(JSON.stringify({ plan: "", orders: [{ do: o, what: "radar_2", ...more }] }))).length; return [n, all.map((u) => u.queue.length + +!!u.making).join(""), ...c.failed.map((f) => f.slice(f.indexOf(": ") + 2))]; };
+      const set = (has: string) => all.forEach((u, i) => { u.making = null; u.queue = has[i] === "1" ? [{ def: "radar_2", n: 1 }] : []; });
+      return { s, c, all, theirs, at, id, line, say, set };
+    };
+
+    test("the report lists them with id, sector and how far an upgrade has come", () => {
+      const { s, all, at, id, line } = field();
+      expect(new LlmCommander(duel(), 0).report()).not.toContain("RADARS");
+      expect(line()).toBe(`RADARS ${id(0)} radar ${at(0)}, ${id(1)} radar ${at(1)}, ${id(2)} radar ${at(2)}`);
+      all[0]!.making = { def: "radar_2", progress: 0.5 }; all[1]!.queue = [{ def: "radar_2", n: 1 }]; all[2]!.def = DEFS.radar_2;
+      const site = s.spawn("radar", 0, all[0]!.x, all[0]!.z, 0.3);
+      expect(line()).toBe(`RADARS ${id(0)} radar ${at(0)} becoming radar_2 50%, ${id(1)} radar ${at(1)} with radar_2 on order, ${id(2)} radar_2 ${at(2)}, #${site.id} radar ${at(0)} under construction 30%`);
+    });
+
+    test("an order goes to the ids, to all, to those in a sector, or to as many as asked for from home on", () => {
+      const { say, set, at, id } = field();
+      for (const [more, has] of [
+        [{}, "100"], [{ count: 2 }, "110"], [{ where: "home" }, "100"], [{ who: id(1) }, "010"], [{ who: `${id(2)}, ${id(0)}` }, "101"], [{ who: `radar ${id(2)}` }, "001"], [{ where: id(2) }, "001"],
+        [{ who: "all" }, "111"], [{ who: "All radars" }, "111"], [{ who: "radars" }, "111"], [{ where: "all" }, "111"], [{ where: at(2) }, "001"], [{ where: at(1).toLowerCase() }, "010"], [{ who: "all", where: at(1) }, "010"], [{ who: `${id(1)} radar ${at(1)} becoming radar_2 50%` }, "010"],
+      ] as const) {
+        set("000"); expect([more, ...say("produce", more)]).toEqual([more, 1, has]);
+        set("111"); expect([more, ...say("cancel", more)]).toEqual([more, 1, [...has].map((x) => 1 - +x).join("")]);
+      }
+    });
+
+    test("an order for a place without a radar that can take it is refused, and goes to no other", () => {
+      const { s, say, set, at, id, all, theirs } = field(), empty = sectorOf(20, s.map.starts[0]!.z, s.map.size);
+      for (const where of [empty, sectorOf(theirs.x, theirs.z, s.map.size)]) { set("000"); expect(say("produce", { where })).toEqual([0, "000", `no finished radar to upgrade to radar_2 at ${where}`]); }
+      set("001"); expect(say("cancel", { where: at(1) })).toEqual([0, "001", `no finished radar has radar_2 on order at ${at(1)}`]);
+      expect(say("produce", { where: at(2) })).toEqual([0, "001", `refused by ${id(2)}: radar_2 is already on order there`]);
+      set("000"); all[2]!.def = DEFS.radar_2; expect(say("produce", { where: at(2) })).toEqual([0, "000", `no finished radar to upgrade to radar_2 at ${at(2)}`]);
+      expect(say("produce", { where: "#9999" })[0]).toBe(0); expect(say("produce", { where: "the hill" })[0]).toBe(0);
+    });
   });
 
   describe("upgrades of extractors", () => {

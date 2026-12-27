@@ -94,10 +94,11 @@ export class LlmCommander {
     const other = mine.filter((u) => u.def.cls === "building" && !u.def.build);
     out.push("STRUCTURES " + (list(count(other.filter((u) => u.progress >= 1), (u) => u.def.id)) || "none"));
     const mines = other.filter((u) => wasOnce(u.def, "mex"));
-    if (mines.length) out.push("EXTRACTORS " + mines.map((u) => {
-      const next = u.def.grows?.to, state = u.progress < 1 ? ` under construction ${Math.round(u.progress * 100)}%` : u.making ? ` becoming ${u.making.def} ${Math.round(u.making.progress * 100)}%` : next && onOrder(u, next) ? ` with ${next} on order` : "";
-      return `${sim.spotAt(u.x, u.z)?.id ?? this.sector(u.x, u.z)} #${u.id} ${u.def.id}${state}`;
-    }).join(", "));
+    /** How far a building that upgrades itself has come. */
+    const state = (u: Unit) => { const next = u.def.grows?.to; return u.progress < 1 ? ` under construction ${Math.round(u.progress * 100)}%` : u.making ? ` becoming ${u.making.def} ${Math.round(u.making.progress * 100)}%` : next && onOrder(u, next) ? ` with ${next} on order` : ""; };
+    if (mines.length) out.push("EXTRACTORS " + mines.map((u) => `${sim.spotAt(u.x, u.z)?.id ?? this.sector(u.x, u.z)} #${u.id} ${u.def.id}${state(u)}`).join(", "));
+    const radars = other.filter((u) => wasOnce(u.def, "radar"));
+    if (radars.length) out.push("RADARS " + radars.map((u) => `#${u.id} ${u.def.id} ${this.sector(u.x, u.z)}${state(u)}`).join(", "));
     const unfinished = mine.filter((u) => u.progress < 1 && !mine.some((b) => b.job?.id === u.id));
     if (unfinished.length) out.push("ABANDONED SITES " + unfinished.map((u) => `#${u.id} ${u.def.id} ${this.sector(u.x, u.z)} ${Math.round(u.progress * 100)}%`).join("; "));
 
@@ -201,6 +202,14 @@ export class LlmCommander {
     return [...new Set(named)].filter((u) => !!u);
   }
 
+  /** The radars an upgrade is for: all, or those named by id. None at all when no id was given: then `where` can be a place they have to be at. */
+  private radars(o: LlmOrder): { named: "all" | { name: string; id: number }[]; place: string } {
+    const who = o.who?.trim() ?? "", where = o.where?.trim().replace(/^home$/i, "") ?? "", all = (text: string) => /^(all|(all\s+)?radars)$/i.test(text), inWhere = !who && (all(where) || /^#?\d+$/.test(where)), text = inWhere ? where : who;
+    // the state in the report has a number too, "becoming radar_2 50%", which is no id
+    const named = all(text) ? "all" : this.items(text, (item) => item.match(/#\d+|^\d+$/g) ?? []).map((i) => ({ name: `#${Number(i.replace("#", ""))}`, id: Number(i.replace("#", "")) }));
+    return { named, place: inWhere || (named !== "all" && named.length) ? "" : where };
+  }
+
   private extractorAt(spot: { id: string }): Unit | undefined { return this.mine().find((u) => wasOnce(u.def, "mex") && this.sim.spotAt(u.x, u.z)?.id === spot.id); }
 
   /** The extractors an upgrade is for, each as it was named. One that is not there has a reason instead of an id. None at all when no name was given. */
@@ -298,14 +307,15 @@ export class LlmCommander {
       case "produce": case "cancel": {
         const def = tidyDef(o.what);
         if (!isDef(def)) return `no unit called "${o.what}"`;
-        const from = DEFS[def].from, off = o.do === "cancel", able = this.mine().filter((u) => u.progress >= 1 && offers(u.def).includes(def)), home = sim.map.starts[me]!, far = (u: Unit) => Math.hypot(u.x - home.x, u.z - home.z);
+        const from = DEFS[def].from, off = o.do === "cancel", radars = from && wasOnce(DEFS[def], "radar") ? this.radars(o) : null, there = radars?.place ? sectorOf(at().x, at().z, sim.map.size) : "", by = radars?.place ? ` at ${radars.place}` : "";
+        const able = this.mine().filter((u) => u.progress >= 1 && offers(u.def).includes(def) && (!there || this.sector(u.x, u.z) === there)), home = sim.map.starts[me]!, far = (u: Unit) => Math.hypot(u.x - home.x, u.z - home.z);
         // ids are the only ones meant, also those that cannot be used. A digit in a name is no id
-        const named = from && wasOnce(DEFS[def], "mex") ? this.extractors(o) : this.items(o.who ?? "", (item) => item.match(/(?<=#)\d+|\b\d+\b/g) ?? []).map((i) => ({ name: `#${Number(i)}`, id: Number(i), why: undefined }));
+        const named: "all" | { name: string; id?: number; why?: string }[] = radars ? radars.named : from && wasOnce(DEFS[def], "mex") ? this.extractors(o) : this.items(o.who ?? "", (item) => item.match(/(?<=#)\d+|\b\d+\b/g) ?? []).map((i) => ({ name: `#${Number(i)}`, id: Number(i), why: undefined }));
         // an upgrade goes to a building that does not have it on order, and is called off at one that has
         const right = from ? able.filter((f) => onOrder(f, def) === off).sort((a, b) => far(a) - far(b)) : able, any = !named.length;
         if (any || named === "all") {
-          if (!able.length) return from ? `no finished ${from} to upgrade to ${def}` : `no finished factory that makes ${def}`;
-          if (off && !right.length) return `no finished ${from} has ${def} on order`;
+          if (!able.length) return from ? `no finished ${from} to upgrade to ${def}${by}` : `no finished factory that makes ${def}`;
+          if (off && !right.length) return `no finished ${from} has ${def} on order${by}`;
         }
         const pick = named !== "all" && !any ? named : (right.length ? right : able).slice(0, any ? (from ? n : 1) : undefined).map((f) => ({ name: `#${f.id}`, id: f.id, why: undefined }));
         if (any) picked(pick.map((f) => f.id!));
