@@ -162,6 +162,9 @@ class TimeLine {
 
 // ---------------------------------------------------------------------- turns
 
+/** How many orders a top general gave or called off in an answer. */
+const inWords = ({ text }: Turn): number => { const { tell = [], callOff = [] } = saidIn(text); return tell.length + callOff.length; };
+
 /** What a model starts with, before its first turn. */
 interface Start extends Seat { start: true; tick: number }
 const keyOf = (t: Turn | Start) => ("start" in t ? seatKey(t) : turnKey(t));
@@ -237,7 +240,8 @@ class TurnsView implements View {
     const who = inStaff(this.s, t) ? span("house", `${HOUSE[t.side]}: ${memberName(this.s, t)}`) : house(t.side);
     if ("start" in t) return [teamed(span("time", "Start"), t.side), who, span("what", "What it was told")];
     const bad = t.asked.filter((a) => kindOf(a) === "refused").length, part = t.asked.filter((a) => a.got === "part").length;
-    const [cls, text] = t.state === "failed" ? ["bad", "failed"] : t.state === "none" ? ["quiet", "no answer"] : t.unused ? ["quiet", "not used"] : bad ? ["bad", `${bad} refused`] : part ? ["warn", `${part} in part`] : t.done === undefined ? ["quiet", "not carried out"] : t.asked.length ? ["", many(t.asked.length, "order")] : ["quiet", "no orders"];
+    const words = t.role === undefined && inStaff(this.s, t) ? inWords(t) : undefined;
+    const [cls, text] = t.state === "failed" ? ["bad", "failed"] : t.state === "none" ? ["quiet", "no answer"] : t.unused ? ["quiet", "not used"] : bad ? ["bad", `${bad} refused`] : part ? ["warn", `${part} in part`] : t.done === undefined ? ["quiet", "not carried out"] : t.asked.length ? ["", many(t.asked.length, "order")] : words ? ["", `${words} in words`] : ["quiet", "no orders"];
     return [teamed(span("time", at(t.tick)), t.side), who, span("nr", t.turn === undefined ? "–" : String(t.turn)), span(`what ${cls}`, text), ...(t.fresh ? [el("span", { className: "tag", textContent: "new", title: `A new conversation: ${t.fresh}` })] : [])];
   }
 
@@ -265,13 +269,14 @@ class TurnsView implements View {
     }
     const name = t.turn === undefined ? "No report" : `Turn ${t.turn}`, tokens = t.inTokens === undefined && t.outTokens === undefined ? [] : [`${whole(t.inTokens ?? 0)} tokens in, ${whole(t.outTokens ?? 0)} out`, price(t.costUsd)];
     const facts = [t.report === undefined ? `At ${at(t.tick)}` : `Report at ${at(t.tick)}`, t.back === undefined ? "no answer in the recording" : t.state === "failed" ? `failed at ${at(t.back)}` : `answered at ${at(t.back)}`, ...(t.ms === undefined ? [] : [`thought for ${(t.ms / 1000).toFixed(1)} s`]), ...tokens];
-    const { plan, notes, say, ask = [], done = [] } = saidIn(t.text), part = (h: string, ...all: (string | undefined)[]) => { const v = all.map((t) => t?.trim()).filter(Boolean); return v.length ? [el("h5", { textContent: h }), ...v.map((textContent) => el("p", { textContent }))] : []; };
+    const { plan, notes, say, ask = [], tell = [], callOff = [], done = [] } = saidIn(t.text), part = (h: string, ...all: (string | undefined)[]) => { const v = all.map((t) => t?.trim()).filter(Boolean); return v.length ? [el("h5", { textContent: h }), ...v.map((textContent) => el("p", { textContent }))] : []; };
     const order = (n: number | string) => { const o = typeof n === "number" ? orderedBy(m, n) : undefined; return `${n}${o ? `: “${o.text.trim()}”` : typeof n === "number" ? ", which is no order of its own" : ""}`; }, whom = (to?: string) => p.generals?.find((g) => [g.role, g.name].some((v) => v.toLowerCase() === to?.trim().toLowerCase()))?.name ?? to?.slice(0, 30) ?? "another general";
-    const told = [...part("Plan", plan), ...part("Notes to itself", notes), ...part(t.role === undefined ? "Says to the opponent" : lead === undefined ? "Says" : `Says to ${lead}`, say), ...(keptBack(s, t, say) ? [el("p", { className: "quiet", textContent: "(the game did not show it to you)" })] : []), ...(staff ? [...ask.flatMap((a) => part(`Asks ${whom(a.to)}`, a.text)), ...part("Orders that it says are over", ...done.map(order))] : [])];
+    const was = (to: string, n: number) => { const g = p.generals?.find((v) => v.name === whom(to)), o = g && orderedBy(s.models.find((v) => v.side === t.side && v.role === g.role), n); return o ? `: “${o.text.trim()}”` : ""; };
+    const told = [...part("Plan", plan), ...part("Notes to itself", notes), ...part(t.role === undefined || (lead === undefined && t.role === "war") ? "Says to the opponent" : lead === undefined ? "Says" : `Says to ${lead}`, say), ...(keptBack(s, t, say) ? [el("p", { className: "quiet", textContent: `(the game did not ${p.who === "person" ? "show it to you" : "pass it on"})` })] : []), ...(staff ? [...ask.flatMap((a) => part(`Asks ${whom(a.to)}`, a.text)), ...(t.role === undefined ? [...callOff.flatMap((c) => part("Calls off", typeof c === "string" ? c : `${whom(c.to)}, order ${c.n}${was(c.to, c.n)}`)), ...tell.flatMap((a) => part(`Tells ${a.to && /^\s*all\s*$/i.test(a.to) ? "all" : whom(a.to)}`, a.text))] : []), ...part("Orders that it says are over", ...done.map(order))] : [])];
     const raw = t.text === undefined ? [] : told.length ? [el("details", { open: this.unfolded }, el("summary", { textContent: "The whole answer, word for word" }), text("raw", t.text))] : [text("raw", t.text)];
     const never = t.unused === undefined ? undefined : ordersIn(t.text), head = never?.length ? `Its orders were never given: ${t.unused}` : `What became of its orders${t.done === undefined ? "" : `, at ${at(t.done)}`}`;
     const orders = never?.map((text, n) => el("li", {}, el("span", { className: "nr", textContent: String(n + 1) }), el("span", { className: "text", textContent: text }), el("b", { className: "quiet", textContent: "Not given" }))) ?? t.asked.map((a, n) => this.order(t, a, n, n === place));
-    const none = t.state !== "answered" ? "Nothing was ordered." : t.unused !== undefined && !never ? `If there were orders in it, they were never given: ${t.unused}.` : t.unused === undefined && t.done === undefined ? "They had not been carried out yet, as far as the recording goes." : "It gave no orders.";
+    const none = t.state !== "answered" ? "Nothing was ordered." : t.unused !== undefined && !never ? `If there were orders in it, they were never given: ${t.unused}.` : t.unused === undefined && t.done === undefined ? "They had not been carried out yet, as far as the recording goes." : staff && t.role === undefined && inWords(t) ? "Its orders are in words, to its generals. What it answered has them." : "It gave no orders.";
     this.page.replaceChildren(
       teamed(el("header", {}, el("h3", { textContent: `${name} of ${seatName(s, t)}` }), steps, el("p", { className: "facts", textContent: facts.join(" · ") }),
         ...(t.fresh ? [el("p", { className: "fresh", textContent: `A new conversation began here: ${t.fresh}. It remembers only what is in the report.` })] : []), ...heard(...said(t.heard), ...unheard),

@@ -284,8 +284,15 @@ describe("the page of a match with generals", () => {
     p.pick("turns", "Fjord: Opus 5.6"); expect(p.rows("turns")).toEqual(["StartFjord: Opus 5.6What it was told", "0:01Fjord: Opus 5.61no orders", "0:03Fjord: Opus 5.62failed"]);
     p.open(0, undefined, 2); expect(p.said()).toEqual(["From Tyr at 0:02: “All is well.”", "From the opponent at 0:02: “you will lose”"]);
     p.open(1, "war", 2); expect(p.said()).toEqual(["From Bragi at 0:02: “cover me”"]);
-    p.open(1, "war", 1); expect(p.answer().at(-1)).toEqual(["Says", "All is well."]);
+    p.open(1, "war", 1); expect(p.answer().at(-1)).toEqual(["Says to the opponent", "All is well."]); p.open(1, "economy", 1); expect(p.answer().at(-1)).toEqual(["Says", "All is well."]);
     p.open(0, "war", 1); expect(p.answer().at(-1)).toEqual(["Says to Opus 5.6", "All is well."]);
+  });
+  test("what a top general tells and calls off is read as its orders, with whom they are for", async () => {
+    const lines = STAFFS.trim().split("\n").map((l) => JSON.parse(l)), one = lines.find((l) => l.e === "answer" && l.side === 0 && l.role === undefined);
+    one.text = JSON.stringify({ plan: "two ways", tell: [{ to: "Tyr", text: "hold F7" }, { to: "all", text: "be quick" }], callOff: [{ to: "Njord", n: 9 }] });
+    const p = await page(lines.map((l) => JSON.stringify(l)).join("\n") + "\n"); p.pick("turns", "Fjord: Opus 5.6"); expect(p.rows("turns")[1]).toBe("0:01Fjord: Opus 5.613 in words");
+    p.open(0, undefined, 1); expect(p.answer()).toEqual([["Plan", "two ways"], ["Calls off", "Njord, order 9"], ["Tells Tyr", "hold F7"], ["Tells all", "be quick"]]);
+    expect(p.texts(p.v["turns"]["page"], ".quiet")).toEqual(["Its orders are in words, to its generals. What it answered has them."]);
   });
   test("the list of orders says who gave each, and can be narrowed to one of them", async () => {
     const p = await page(PLAYED), by = () => { p.rows("orders"); return p.texts(p.v["orders"]["rows"].box, ".by"); };

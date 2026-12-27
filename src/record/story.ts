@@ -1,6 +1,6 @@
 /** From the lines of a log to what the match page shows: turns, orders, units, totals and graphs. No browser here. */
 import { modelName } from "../llm/choices.ts";
-import { numbers, requests } from "../llm/loose.ts";
+import { callings, numbers, requests } from "../llm/loose.ts";
 import { sectorOf } from "../llm/places.ts";
 import type { LlmOrder } from "../llm/schema.ts";
 import type { DefId, Size } from "../sim/defs.ts";
@@ -384,17 +384,18 @@ export function ordersIn(text = ""): string[] | undefined {
   } catch { return undefined; }
 }
 /** What an answer says besides its orders, as far as it can be read. */
-export function saidIn(text = ""): { plan?: string; notes?: string; say?: string; /** what it asks of others. No `to`: it does not say whom */ ask?: { to?: string; text: string }[]; /** the numbers of the orders that it says are over, or whatever it wrote in place of one */ done?: (number | string)[] } {
+export function saidIn(text = ""): { plan?: string; notes?: string; say?: string; /** what it asks of others. No `to`: it does not say whom */ ask?: { to?: string; text: string }[]; /** the orders in words that a top general gives */ tell?: { to?: string; text: string }[]; /** the numbers of those that it calls off, and whose they are, or whatever it wrote in place of one */ callOff?: ({ to: string; n: number } | string)[]; /** the numbers of the orders that it says are over, or whatever it wrote in place of one */ done?: (number | string)[] } {
   try {
     const o = answerIn(text), read = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : typeof v === "string" ? v : JSON.stringify(v)), get = (k: string) => read(o[k]);
     const all = (k: string) => { const v = o[k] ?? [], items = (Array.isArray(v) ? v : [v]).filter((i) => read(i) !== undefined); return items.length ? items as unknown[] : undefined; };
-    const ask = all("ask")?.flatMap((i) => { const lost: unknown[] = [], got = requests(i, lost); return [...got.map((a) => ({ to: a.to || undefined, text: a.text })), ...lost.map((l) => { const { to, text } = Object(l) as Record<string, unknown>; return { to: read(to), text: read(text) ?? read(l)! }; })]; });
-    return { plan: get("plan"), notes: get("notes"), say: get("say"), ask, done: all("done")?.flatMap((i): (number | string)[] => { const got = numbers(i); return got.length ? got : [typeof i === "number" ? i : read(i)!]; }) };
+    const inWords = (k: string) => all(k)?.flatMap((i) => { const lost: unknown[] = [], got = requests(i, lost); return [...got.map((a) => ({ to: a.to || undefined, text: a.text })), ...lost.map((l) => { const { to, text } = Object(l) as Record<string, unknown>; return { to: read(to), text: read(text) ?? read(l)! }; })]; });
+    const callOff = all("callOff")?.flatMap((i): ({ to: string; n: number } | string)[] => { const lost: unknown[] = [], got = callings(i, lost); return [...got, ...lost.map((l) => read(l)!)]; });
+    return { plan: get("plan"), notes: get("notes"), say: get("say"), ask: inWords("ask"), tell: inWords("tell"), callOff, done: all("done")?.flatMap((i): (number | string)[] => { const got = numbers(i); return got.length ? got : [typeof i === "number" ? i : read(i)!]; }) };
   } catch { return {}; }
 }
 
-/** Did the game keep back what a general said in this turn to the person who leads it? It writes down what it shows, tidied up and cut. */
-export const keptBack = (s: Story, t: Turn, say?: string): boolean => !!say && t.role !== undefined && t.done !== undefined && s.sides[t.side]!.who === "person" && !s.lines.some((l) => l.e === "said" && l.tick === t.done && l.to === t.side && l.role === undefined && l.by === t.role && say.replaceAll("_", " ").trim().startsWith(l.text));
+/** Did the game keep back what a general said in this turn to whoever leads it? It writes down what it shows, tidied up and cut. */
+export const keptBack = (s: Story, t: Turn, say?: string): boolean => !!say && t.role !== undefined && t.done !== undefined && hasLeader(s.sides[t.side]!) && !s.lines.some((l) => l.e === "said" && l.tick === t.done && l.to === t.side && l.role === undefined && l.by === t.role && say.replaceAll("_", " ").trim().startsWith(l.text));
 
 /** What tells a turn or an order from the others, also in a log that was read again when there was more of it. */
 export const turnKey = (t: Pick<Turn, "side" | "role" | "turn" | "tick">): string => `${seatKey(t)} ${t.turn} ${t.tick}`;
