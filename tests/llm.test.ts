@@ -313,12 +313,14 @@ describe("orders", () => {
         ...[n(1), `(${n(1)})`, `${n(1)}.`, `id:${n(1)}`, `id=${n(1)}`, `radar-${n(1)}`, `radar${id(1)}`, at(1), at(1).toLowerCase(), `radar ${at(1)}`, `radar in ${at(1)}`, `radars in ${at(1)}`, `all in ${at(1)}`, `${id(1)} at ${at(1)}`].flatMap((t) => [[{ who: t }, "010"], [{ where: t }, "010"]] as const),
         [{ who: copied }, "101"], [{ who: id(1), where: at(1) }, "010"], [{ who: id(1), where: id(1) }, "010"], [{ who: id(1), where: "home" }, "010"], [{ who: at(1), where: at(1) }, "010"],
         ...["all", "all radar", "all of them", "every radar", "all my radars"].map((who) => [{ who }, "111"] as const), [{ who: "all", where: "all" }, "111"], [{ who: "radars", where: "radars" }, "111"],
-        ...["radar", "home", "a radar", " "].map((who) => [{ who }, "100"] as const), [{ who: "all", where: "home" }, all.map((u) => +(sectorOf(u.x, u.z, s.map.size) === sectorOf(home.x, home.z, s.map.size))).join("")],
+        ...["radar", "home", "a radar", " "].map((who) => [{ who }, "100"] as const), [{ where: `${Math.round(all[1]!.x)},${Math.round(all[1]!.z)}` }, "010"],
       ] as const) {
-        if (!has.includes("1")) continue;
         set("000"); expect([more, ...say("produce", more)]).toEqual([more, 1, has]);
         set("111"); expect([more, ...say("cancel", more)]).toEqual([more, 1, [...has].map((x) => 1 - +x).join("")]);
       }
+      // all at home are those in the sector of the start
+      expect(say("produce", { who: "all", where: "home" })[0]).toBe(0);
+      const was = { x: all[2]!.x, z: all[2]!.z }; Object.assign(all[2]!, home); set("000"); expect(say("produce", { who: "all", where: "home" })).toEqual([1, "001"]); Object.assign(all[2]!, was);
       // two in one sector: the id decides, and not what is nearest
       const [a, b] = [all[1]!, all[2]!]; b.x = a.x; b.z = a.z;
       for (const more of [{ who: id(2) }, { where: id(2) }, { where: n(2) }]) { set("000"); expect([more, ...say("produce", more)]).toEqual([more, 1, "001"]); }

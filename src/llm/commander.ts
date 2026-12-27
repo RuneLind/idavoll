@@ -222,7 +222,7 @@ export class LlmCommander {
         else if (/^[a-pm]\d+$/i.test(t) && parsePlace(sim, me, t)) put(t);
         else if (!/^(a|the|my|of|them|and|in|at|ids?)$/i.test(t)) throw no();
       }
-      if (/%/.test(text.replace(/(becoming radar_2|under construction) \d+%/gi, "")) || (all && ids.size)) throw no();
+      if (/%/.test(text.replace(/(becoming radar_2|under construction) \d+%/gi, ""))) throw no();
       return { all: all || (many && !ids.size), home, ids, places };
     };
     const w = read(o.who ?? ""), p = read(o.where ?? "", true), ids = [...(w.ids.size ? w.ids : p.ids)], all = w.all || p.all, places = new Map([...w.places, ...p.places]);
