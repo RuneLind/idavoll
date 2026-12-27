@@ -31,10 +31,10 @@ const pickOf = ({ side, role }: Whose) => (side === undefined ? "" : role === nu
 class WhoPick {
   private all: [Whose, string][] = [];
   readonly box: HTMLSelectElement;
-  constructor(set: (of: Whose) => void) { this.box = select("Side", [], (v) => set(this.all.find(([of]) => pickOf(of) === v)?.[0] ?? {})); }
+  constructor(label: string, set: (of: Whose) => void) { this.box = select(label, [], (v) => set(this.all.find(([of]) => pickOf(of) === v)?.[0] ?? {})); }
   /** Gives back what is chosen: all, when what was is not there any more. */
   offer(all: [Whose, string][], { side, role }: Whose): Whose {
-    const same = all.length === this.all.length && all.every(([of], i) => pickOf(of) === pickOf(this.all[i]![0])), [of] = all.find(([o]) => pickOf(o) === pickOf({ side, role })) ?? [{}];
+    const same = all.length === this.all.length && all.every(([of, text], i) => pickOf(of) === pickOf(this.all[i]![0]) && text === this.all[i]![1]), [of] = all.find(([o]) => pickOf(o) === pickOf({ side, role })) ?? [{}];
     if (!same) { this.all = all; this.box.replaceChildren(...all.map(([o, textContent]) => el("option", { value: pickOf(o), textContent }))); this.show(of); }
     return of;
   }
@@ -176,7 +176,7 @@ class TurnsView implements View {
   /** the whole answer is unfolded, and stays so from turn to turn */
   private unfolded = false;
   private count = el("span", { className: "count" });
-  private who = new WhoPick((of) => { this.filter = { ...of, state: this.filter.state }; this.narrow(); }); private sidePick = this.who.box; private statePick: HTMLSelectElement;
+  private who = new WhoPick("Which model", (of) => { this.filter = { ...of, state: this.filter.state }; this.narrow(); }); private sidePick = this.who.box; private statePick: HTMLSelectElement;
   private side = el("div", { className: "side-list" });
 
   constructor(private s: Story, private seen: (tick: number) => void, private toOrders: (f: Filter) => void) {
@@ -186,14 +186,15 @@ class TurnsView implements View {
     this.box = el("section", { className: "view turns", ariaLabel: "Turns" }, el("p", { className: "none", textContent: "No model played in this match, so there are no reports and answers. What the sides ordered is under Orders." }));
     this.offer();
     this.list();
+    new ResizeObserver(() => this.reach()).observe(this.page);
     this.draw(this.items.find((t) => !("start" in t)) ?? this.items[0]);
   }
   /** The models there are to choose from. */
   private offer(): void {
-    const { s, box, side, page } = this, { models } = s;
+    const { s, box, side, page } = this, { models } = s, led = s.sides.some((p) => p.roles.length);
     if (models.length && !box.contains(side)) box.replaceChildren(side, page);
-    box.classList.toggle("led", s.sides.some((p) => p.roles.length));
-    const of = this.who.offer([BOTH, ...models.map((m): [Whose, string] => [{ side: m.side, role: m.role ?? null }, `${HOUSE[m.side]}: ${memberName(s, m)}`])], this.filter); // null also for the only model of a side: it stays the same choice when a general turns up
+    box.classList.toggle("led", led);
+    const of = this.who.offer([led ? [{}, "All models"] : BOTH, ...models.map((m): [Whose, string] => [{ side: m.side, role: m.role ?? null }, `${HOUSE[m.side]}: ${memberName(s, m)}`])], this.filter); // null also for the only model of a side: it stays the same choice when a general turns up
     this.filter = { ...of, state: this.filter.state };
     this.sidePick.hidden = models.length < 2;
   }
@@ -240,7 +241,9 @@ class TurnsView implements View {
     return [teamed(span("time", at(t.tick)), t.side), who, span("nr", t.turn === undefined ? "–" : String(t.turn)), span(`what ${cls}`, text), ...(t.fresh ? [el("span", { className: "tag", textContent: "new", title: `A new conversation: ${t.fresh}` })] : [])];
   }
 
-  private draw(t: Turn | Start | undefined, place?: number): void { const here = this.page.contains(document.activeElement); onward(() => this.fill(t, place), (was) => (here ? same(this.page, was) ?? this.rows.box : null)); }
+  private draw(t: Turn | Start | undefined, place?: number): void { const here = this.page.contains(document.activeElement); onward(() => { this.fill(t, place); this.reach(); }, (was) => (here ? same(this.page, was) ?? this.rows.box : null)); }
+  /** What was said to it is a stop for the Tab key only when it scrolls. */
+  private reach(): void { const e = this.page.querySelector<HTMLElement>(".heard"); if (e) e.tabIndex = e.scrollHeight > e.clientHeight ? 0 : -1; }
   private fill(t: Turn | Start | undefined, place?: number): void {
     this.place = place;
     this.unfolded = this.page.querySelector("details")?.open ?? this.unfolded;
@@ -248,8 +251,10 @@ class TurnsView implements View {
     this.on = t;
     this.seen(t.tick);
     const { s } = this, p = s.sides[t.side]!, m = s.models.find((v) => v.side === t.side && v.role === t.role)!, staff = inStaff(s, t), i = this.items.indexOf(t), steps = el("span", { className: "steps" }, button("Previous turn", () => this.step(-1), { title: "Previous turn (left arrow)", disabled: i <= 0 }), button("Next turn", () => this.step(1), { title: "Next turn (right arrow)", disabled: i < 0 || i >= this.items.length - 1 }));
-    const by = ({ by, n }: Said) => (by === "lead" ? `${n === undefined ? "From" : `Order ${n} from`} its commander` : by !== undefined ? `From ${generalName(s, t.side, by)}` : staff ? "From the opponent" : "Said to it");
-    const said = (h: Said[], but = "") => h.map((v) => el("p", { className: "said", textContent: `${by(v)} at ${at(v.tick)}${but}: “${v.text}”${v.over ? `. ${over(v)}` : ""}` })), heard = (...all: Node[]) => (all.length ? [el("div", { className: "heard", tabIndex: 0 }, ...all)] : []), text = (cls: string, v: string) => el("pre", { className: cls, textContent: v, tabIndex: 0 });
+    // never "its commander", which is the unit that a side must not lose
+    const lead = hasLeader(p) ? memberName(s, { side: t.side }).replace(/^You$/, "you") : undefined;
+    const by = ({ by, n }: Said) => (by === "lead" ? (lead === undefined ? "Said to it" : `${n === undefined ? "From" : `Order ${n} from`} ${lead}`) : by !== undefined ? `From ${generalName(s, t.side, by)}` : staff ? "From the opponent" : "Said to it");
+    const said = (h: Said[], but = "") => h.map((v) => el("p", { className: "said", textContent: `${by(v)} at ${at(v.tick)}${but}: “${v.text.trim()}”${v.over ? `. ${over(v)}` : ""}` })), heard = (...all: Node[]) => (all.length ? [el("div", { className: "heard", role: "region", ariaLabel: "What was said to it" }, ...all)] : []), text = (cls: string, v: string) => el("pre", { className: cls, textContent: v, tabIndex: 0 });
     // what came after its last report stands with that one, or at the start when it had none
     const last = s.turns.findLast((u) => u.side === t.side && u.role === t.role && u.report !== undefined), unheard = last !== ("start" in t ? undefined : t) ? [] : said(m.unheard, !s.how ? ". It had not got it yet, as far as the recording goes" : last ? ", after its last report, so it never got it" : ", but it never got a report, so it never got it");
     if ("start" in t) {
@@ -260,10 +265,9 @@ class TurnsView implements View {
     }
     const name = t.turn === undefined ? "No report" : `Turn ${t.turn}`, tokens = t.inTokens === undefined && t.outTokens === undefined ? [] : [`${whole(t.inTokens ?? 0)} tokens in, ${whole(t.outTokens ?? 0)} out`, price(t.costUsd)];
     const facts = [t.report === undefined ? `At ${at(t.tick)}` : `Report at ${at(t.tick)}`, t.back === undefined ? "no answer in the recording" : t.state === "failed" ? `failed at ${at(t.back)}` : `answered at ${at(t.back)}`, ...(t.ms === undefined ? [] : [`thought for ${(t.ms / 1000).toFixed(1)} s`]), ...tokens];
-    const { plan, notes, say, ask = [], done = [] } = saidIn(t.text), part = (h: string, ...all: (string | undefined)[]) => { const v = all.filter(Boolean); return v.length ? [el("h5", { textContent: h }), ...v.map((textContent) => el("p", { textContent }))] : []; };
-    const order = (n: number | string) => { const o = typeof n === "number" ? orderedBy(m, n) : undefined; return `${n}${o ? `: “${o.text}”` : ""}`; }, whom = (to?: string) => p.generals?.find((g) => [g.role, g.name].some((v) => v.toLowerCase() === to?.trim().toLowerCase()))?.name ?? to?.slice(0, 30) ?? "another general";
-    // generals that nobody leads have no commander to speak to
-    const told = [...part("Plan", plan), ...part("Notes to itself", notes), ...part(t.role === undefined ? "Says to the opponent" : hasLeader(p) ? "Says to its commander" : "Says", say), ...(staff ? [...ask.flatMap((a) => part(`Asks ${whom(a.to)}`, a.text)), ...part("Orders that it says are over", ...done.map(order))] : [])];
+    const { plan, notes, say, ask = [], done = [] } = saidIn(t.text), part = (h: string, ...all: (string | undefined)[]) => { const v = all.map((t) => t?.trim()).filter(Boolean); return v.length ? [el("h5", { textContent: h }), ...v.map((textContent) => el("p", { textContent }))] : []; };
+    const order = (n: number | string) => { const o = typeof n === "number" ? orderedBy(m, n) : undefined; return `${n}${o ? `: “${o.text.trim()}”` : ""}`; }, whom = (to?: string) => p.generals?.find((g) => [g.role, g.name].some((v) => v.toLowerCase() === to?.trim().toLowerCase()))?.name ?? to?.slice(0, 30) ?? "another general";
+    const told = [...part("Plan", plan), ...part("Notes to itself", notes), ...part(t.role === undefined ? "Says to the opponent" : lead === undefined ? "Says" : `Says to ${lead}`, say), ...(staff ? [...ask.flatMap((a) => part(`Asks ${whom(a.to)}`, a.text)), ...part("Orders that it says are over", ...done.map(order))] : [])];
     const raw = t.text === undefined ? [] : told.length ? [el("details", { open: this.unfolded }, el("summary", { textContent: "The whole answer, word for word" }), text("raw", t.text))] : [text("raw", t.text)];
     const never = t.unused === undefined ? undefined : ordersIn(t.text), head = never?.length ? `Its orders were never given: ${t.unused}` : `What became of its orders${t.done === undefined ? "" : `, at ${at(t.done)}`}`;
     const orders = never?.map((text, n) => el("li", {}, el("span", { className: "nr", textContent: String(n + 1) }), el("span", { className: "text", textContent: text }), el("b", { className: "quiet", textContent: "Not given" }))) ?? t.asked.map((a, n) => this.order(t, a, n, n === place));
@@ -296,7 +300,7 @@ class OrdersView implements View {
   private count = el("span", { className: "count" });
   private more = el("div", { className: "more" });
   private chip = button("", () => onward(() => { this.filter.turn = this.filter.place = undefined; this.update(); }, () => this.home()));
-  private who = new WhoPick((of) => { this.filter = { ...this.filter, side: of.side, role: of.role }; this.update(); }); private sidePick = this.who.box; private kindPick: HTMLSelectElement; private unitPick: HTMLInputElement;
+  private who = new WhoPick("Who gave the order", (of) => { this.filter = { ...this.filter, side: of.side, role: of.role }; this.update(); }); private sidePick = this.who.box; private kindPick: HTMLSelectElement; private unitPick: HTMLInputElement;
 
   constructor(private s: Story, private seen: (tick: number) => void, private toTurn: (t: Turn, place?: number) => void, private toUnit: (id: number) => void) {
     this.rows = new Rows("Orders", 28, (r) => this.line(r), (r, go) => (go && r.turn ? toTurn(r.turn, r.place) : this.detail(r)), "No such orders");
