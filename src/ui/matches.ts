@@ -11,8 +11,9 @@ import { el } from "./hud.ts";
 import { MatchView, at, price, spent } from "./match.ts";
 import { Rows } from "./rows.ts";
 
-const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const when = (iso?: string) => { const d = new Date(iso ?? NaN); return Number.isNaN(+d) ? "" : DAY.format(d); };
+/** Apart, because as one text it has a comma between them in Chrome and "at" in Safari, which is too wide for the list. */
+const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }), CLOCK = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+const when = (iso?: string) => { const d = new Date(iso ?? NaN); return Number.isNaN(+d) ? "" : `${DAY.format(d)}, ${CLOCK.format(d)}`; };
 const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const button = (text: string, onclick: () => void, props: object = {}) => el("button", { type: "button", textContent: text, onclick, ...props }) as HTMLButtonElement;
 type Ending = Pick<Glance, "how" | "winner" | "length">;
@@ -21,9 +22,9 @@ function ending({ how, winner, length }: Ending, names: string[], playing = fals
   if (winner !== undefined) return `${(names[0] === names[1] ? HOUSE[winner] : names[winner]) ?? "Nobody"} won`;
   return how === "limit" ? "No winner: the time was up" : how ? "No winner: the match was left" : playing ? "Still being played" : `No end yet: ${at(length)} so far`; // nothing tells the server whether it was cut off or is paused
 }
-/** What the models cost: each of two, and both together. */
+/** What the models of each side cost, and both sides together. */
 function bill(s: Story): string[] {
-  const models = s.sides.flatMap((p, i) => (p.who === "model" ? [{ p, i }] : [])), known = models.flatMap(({ p }) => p.cost ?? []), sum = price(known.reduce((a, b) => a + b, 0));
+  const models = s.sides.flatMap((p, i) => (s.models.some((m) => m.side === i) ? [{ p, i }] : [])), known = models.flatMap(({ p }) => p.cost ?? []), sum = price(known.reduce((a, b) => a + b, 0));
   if (models.length < 2) return models.flatMap(({ p }) => (p.cost === null && !p.unpriced ? [] : [spent(p)]));
   return [[...models.map(({ p, i }) => `${HOUSE[i]} ${spent(p)}`), ...(known.length ? [`${models.some(({ p }) => p.unpriced) ? "at least " : ""}${sum} together`] : [])].join(", ")];
 }
@@ -133,7 +134,7 @@ export class Matches {
   private line({ name, state, glance: g, playing }: Entry): Node[] {
     const cell = (className: string, text: string) => el("span", { className, textContent: text, title: text });
     if (!g) { const [, date, h, min, , seed, size] = /^(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)-(\d\d)_map(\d+)(?:-([^_]+))?_/.exec(name) ?? []; return [cell("date", date ? when(`${date}T${h}:${min}`) : ""), cell("map", seed ? upper(mapCalled(Number(seed), size)) : ""), cell("who", name), cell("won quiet", state === "reading" ? "Being read …" : "Nothing in this folder can be read")]; }
-    const names = g.players.map(called), who = el("span", { className: "who" }, ...names.flatMap((n, i) => { const e = el("b", { className: g.winner === i ? "won" : "", textContent: n, title: HOUSE[i] }); e.style.setProperty("--c", `var(--${i ? "b" : "a"})`); return i ? [" against ", e] : [e]; }));
+    const names = g.players.map(called), who = el("span", { className: "who", title: names.map((n, i) => `${HOUSE[i]}: ${n}`).join(" against ") }, ...names.flatMap((n, i) => { const e = el("b", { className: g.winner === i ? "won" : "", textContent: n, title: g.players[i]!.generals ? `${HOUSE[i]}: ${n}` : HOUSE[i] }); e.style.setProperty("--c", `var(--${i ? "b" : "a"})`); return i ? [" against ", e] : [e]; }));
     return [cell("date", when(g.started)), cell("map", upper(mapCalled(g.seed, g.size))), who, isSize(g.size ?? USUAL) ? cell(`won ${g.how ? "" : "warn"}`, ending(g, names, playing)) : cell("won warn", `Cannot be opened: ${notOurs(g.size!)}`), cell("long", at(g.length)), cell("cost", g.cost === null ? "" : price(g.cost)), el("span", { className: "link", textContent: "Open" })];
   }
 

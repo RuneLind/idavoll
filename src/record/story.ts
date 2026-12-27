@@ -5,7 +5,7 @@ import type { LlmOrder } from "../llm/schema.ts";
 import type { DefId, Size } from "../sim/defs.ts";
 import { shortOf } from "../sim/short.ts";
 import type { Command, Player } from "../sim/sim.ts";
-import { sizeOf, type Contestant, type Economy, type Fate, type Line, type MatchInfo, type TypeInfo, type readLog } from "./log.ts";
+import { sizeOf, type Contestant, type Economy, type Fate, type Line, type MatchInfo, type Seat, type TypeInfo, type readLog } from "./log.ts";
 
 type Of<E extends Line["e"]> = Extract<Line, { e: E }>;
 type Got = Fate["got"];
@@ -22,19 +22,22 @@ export interface OrderRow {
   what: string; where: string; /** after what they have to do already */ queued?: boolean; /** what it is aimed at, or helps */ target?: number;
   /** the types it is about: those who do it, what they make or build, and whom it is aimed at */ types: DefId[];
   cmd?: Command; /** the answer it comes from, and its place there */ turn?: Turn; place?: number;
+  /** the general who gave it, or whom the game gave it for */ role?: string; /** the game gave it by a rule of its own, and this is why */ rule?: string;
 }
 /** One order in an answer. */
 export interface Asked { text: string; got: Got; why?: string; rows: OrderRow[] }
-export interface Turn {
-  side: number; /** none: it got no report */ turn?: number;
+export interface Turn extends Seat {
+  /** none: it got no report */ turn?: number;
   /** of the report, or of the failure when there was none */ tick: number; report?: string;
   /** when the answer came, or the turn failed */ back?: number;
   /** no answer: it was still thinking where the log stops */ state: "answered" | "failed" | "none"; why?: string;
   text?: string; ms?: number; inTokens?: number; outTokens?: number; costUsd?: number | null;
   /** when the orders were carried out */ done?: number; asked: Asked[]; /** why they were not */ unused?: string;
   /** why this turn began a new conversation */ fresh?: string;
-  /** what was said to it since the report before */ heard: { tick: number; text: string }[];
+  /** what was said to it since the report before */ heard: Said[];
 }
+/** Something said to a model. `by`, `n`: as in the log. `over`: when that order stopped being in force, and how. */
+export interface Said { tick: number; text: string; by?: string; n?: number; over?: { tick: number; how: string } }
 interface Thing { id: number; type: DefId; side: number }
 export interface Life {
   id: number; side: number; /** what it was, and what it was upgraded to since */ types: { tick: number; type: DefId }[];
@@ -52,7 +55,12 @@ export interface Count {
   /** what they were lost to */ to: Map<string, { type?: DefId; blast: boolean; n: number }>;
 }
 export interface Tally { types: Map<DefId, Count>; sum: Count; /** the last numbers the match itself had */ stats?: Player["stats"] }
-export interface Side extends Contestant { called: string; brief?: string; /** said to it after its last report */ unheard: Turn["heard"]; /** of the answers whose price is known. None: null */ cost: number | null; /** answers without one, and turns that failed after the model was asked */ unpriced: number;
+export interface Spent { /** of the answers whose price is known. None: null */ cost: number | null; /** answers without one, and turns that failed after the model was asked */ unpriced: number }
+/** What it cost is for all its models together. */
+export interface Side extends Contestant, Spent { called: string; /** its generals, also one that only an order or a turn names */ roles: string[] }
+/** One model: the only one of its side, its top general, or one of its generals. */
+export interface Model extends Seat, Spent {
+  brief?: string; /** all that was said to it */ said: Said[]; /** the part of it that came after its last report */ unheard: Said[];
   tokens: { in: number; out: number; /** some answers do not say */ more: boolean } | null;
 }
 /** How long a side was short of one of the two, from when, and the lowest `eff` it had then. Ticks. */
@@ -68,7 +76,7 @@ export interface Story {
   info: MatchInfo & { started: string; outset?: string; types: Record<string, Partial<TypeInfo>> };
   /** of the map */ size: Size;
   lines: Line[]; /** it has an end, and could be read to the last line */ whole: boolean; /** in ticks */ length: number; /** none: it has no end */ how?: Of<"end">["how"]; winner?: number;
-  sides: Side[]; turns: Turn[]; orders: OrderRow[]; units: Map<number, Life>;
+  sides: Side[]; /** those of the first side come first */ models: Model[]; turns: Turn[]; orders: OrderRow[]; units: Map<number, Life>;
   /** in the order they went. Those that fell with their commander are not here */ losses: Life[];
   tallies: Tally[]; graphs: { times: number[]; values: number[][][]; /** the last numbers are those of the end of the match */ ended: boolean };
   /** `graphs`: metal in store, energy in store and building speed in per cent. NaN where there is no number */
@@ -238,56 +246,69 @@ export function tell({ lines, whole }: ReturnType<typeof readLog>): Story {
   const first = lines[0];
   if (first?.e !== "match") throw new Error("this is not the log of a match");
   const info = first, end = lines.find((l) => l.e === "end"), over = lines.find((l) => l.e === "over");
-  const sides: Side[] = first.players.map((p) => ({ ...p, called: called(p), unheard: [], cost: null, unpriced: 0, tokens: null })), units = new Map<number, Life>(), s = { info, size: sizeOf(first), units };
-  const turns: Turn[] = [], orders: OrderRow[] = [], losses: Life[] = [], open = new Map<string, Turn>(), turnOf = (side: number, turn: number) => open.get(`${side} ${turn}`);
+  const sides: Side[] = first.players.map((p) => ({ ...p, called: called(p), cost: null, unpriced: 0, roles: [] })), models: Model[] = [], units = new Map<number, Life>(), s = { info, size: sizeOf(first), units };
+  const turns: Turn[] = [], losses: Life[] = [], open = new Map<string, Turn>(), keyOf = (of: Seat, turn?: number) => `${seatKey(of)} ${turn}`, turnOf = (of: Seat, turn: number) => open.get(keyOf(of, turn));
+  /** `given`: the commands that came from an answer. Those of others can stand between them. `before`: what goes into the list in front of a row, once it is all there. */
+  const given = new Map<Turn, OrderRow[]>(), before = new Map<OrderRow, OrderRow[]>();
+  let orders: OrderRow[] = [];
+  /** The role of whoever did it. One that the match did not begin with counts as well. */
+  const roleOf = ({ side, role }: Seat) => { const { roles } = sides[side]!; if (role !== undefined && !roles.includes(role)) roles.push(role); return role; };
+  const modelOf = ({ side, role }: Seat): Model => { let m = models.find((v) => v.side === side && v.role === role); if (!m) models.push((m = { side, role: roleOf({ side, role }), said: [], unheard: [], cost: null, unpriced: 0, tokens: null })); return m; };
+  sides.forEach((p, side) => { if (p.who === "model" && hasLeader(p)) modelOf({ side }); for (const { role } of p.generals ?? []) modelOf({ side, role }); });
   const born = (l: Thing & { tick: number }) => { let u = units.get(l.id); if (!u) units.set(l.id, (u = { id: l.id, side: l.side, types: [{ tick: l.tick, type: l.type }] })); return u; };
   // The first recordings counted only the orders that could be read when they said which one a command came from. They also knew less of each type.
   const old = !Object.values(first.types).some((t) => t.role), after = (l: Of<"orders">, place: number) => (old ? l.orders.flatMap((o, i) => (o.got === "unreadable" ? [] : [i]))[place] : place);
 
   for (const [i, l] of lines.entries()) switch (l.e) {
-    case "brief": if (sides[l.side]) sides[l.side]!.brief = l.text; break;
-    case "said": sides[l.to]?.unheard.push({ tick: l.tick, text: l.text }); break;
-    case "report": {
-      const t: Turn = { side: l.side, turn: l.turn, tick: l.tick, report: l.text, state: "none", asked: [], heard: sides[l.side]?.unheard.splice(0) ?? [] };
-      turns.push(t); open.set(`${l.side} ${l.turn}`, t);
-      // the browser says it before the report, and otherwise it comes with the answer
-      const c = lines[i - 1]; if (c?.e === "conversation" && c.side === l.side && c.turn === l.turn) t.fresh = c.why;
+    case "brief": modelOf(l).brief = l.text; break;
+    case "said": {
+      const m = l.role === undefined ? models.find((v) => v.side === l.to && v.role === undefined) : modelOf({ side: l.to, role: l.role }), said: Said = { tick: l.tick, text: l.text, by: l.by, n: l.n };
+      m?.said.push(said); m?.unheard.push(said); // none: a person leads the side, or a script, or nobody
       break;
     }
-    case "conversation": { const t = turnOf(l.side, l.turn); if (t) t.fresh = l.why; break; }
+    case "settled": { const said = orderedBy(models.find((m) => m.side === l.side && m.role === l.role), l.n); if (said) said.over ??= { tick: l.tick, how: l.how }; break; }
+    case "report": {
+      const t: Turn = { side: l.side, role: l.role, turn: l.turn, tick: l.tick, report: l.text, state: "none", asked: [], heard: modelOf(l).unheard.splice(0) };
+      turns.push(t); open.set(keyOf(l, l.turn), t);
+      // the browser says it before the report, and otherwise it comes with the answer
+      const c = lines[i - 1]; if (c?.e === "conversation" && c.side === l.side && c.role === l.role && c.turn === l.turn) t.fresh = c.why;
+      break;
+    }
+    case "conversation": { const t = turnOf(l, l.turn); if (t) t.fresh = l.why; break; }
     case "answer": case "failed": {
-      let t = l.turn === undefined ? undefined : turnOf(l.side, l.turn);
-      if (!t) turns.push((t = { side: l.side, turn: l.turn, tick: l.tick, state: "none", asked: [], heard: [] }));
-      const { text, ms, inTokens, outTokens, costUsd } = l, side = sides[l.side];
+      let t = l.turn === undefined ? undefined : turnOf(l, l.turn);
+      if (!t) turns.push((t = { side: l.side, role: l.role, turn: l.turn, tick: l.tick, state: "none", asked: [], heard: [] }));
+      const { text, ms, inTokens, outTokens, costUsd } = l, m = modelOf(l);
       Object.assign(t, { state: l.e === "answer" ? "answered" : "failed", back: l.tick, text, ms, inTokens, outTokens, costUsd }, l.e === "failed" && { why: l.why });
-      if (!side || (l.e === "failed" && text === undefined && inTokens == null && costUsd == null && ms == null)) break; // it never came to the model, or the match was closed while it was thinking, which is not counted. One with a time was asked, and may have cost something also when nothing came back
-      if (typeof costUsd === "number") side.cost = (side.cost ?? 0) + costUsd; else side.unpriced++;
-      const n = (side.tokens ??= { in: 0, out: 0, more: false });
+      if (l.e === "failed" && text === undefined && inTokens == null && costUsd == null && ms == null) break; // it never came to the model, or the match was closed while it was thinking, which is not counted. One with a time was asked, and may have cost something also when nothing came back
+      for (const sum of [m, sides[l.side]!]) if (typeof costUsd === "number") sum.cost = (sum.cost ?? 0) + costUsd; else sum.unpriced++;
+      const n = (m.tokens ??= { in: 0, out: 0, more: false });
       n.in += inTokens ?? 0; n.out += outTokens ?? 0; n.more ||= inTokens == null || outTokens == null;
       break;
     }
-    case "unused": { const t = turnOf(l.side, l.turn); if (t) t.unused = l.why; break; }
+    case "unused": { const t = turnOf(l, l.turn); if (t) t.unused = l.why; break; }
     case "command": {
-      const turn = l.from && turnOf(l.side, l.from.turn);
-      orders.push({ line: i, tick: l.tick, side: l.side, who: sides[l.side]?.who ?? "script", ...ruling(l, s), ...reading(s, l.cmd), cmd: l.cmd, turn, place: l.from?.order });
+      const { from } = l, role = roleOf({ side: l.side, role: from?.role }), answer = from && "turn" in from ? from : undefined;
+      const turn = answer && turnOf({ side: l.side, role }, answer.turn), row: OrderRow = { line: i, tick: l.tick, side: l.side, who: role === undefined ? sides[l.side]!.who : "model", ...ruling(l, s), ...reading(s, l.cmd), cmd: l.cmd, turn, place: answer?.order, role, rule: from && "rule" in from ? from.rule : undefined };
+      orders.push(row);
+      if (turn) { const own = given.get(turn); if (own) own.push(row); else given.set(turn, [row]); }
       break;
     }
     case "orders": {
-      const t = turnOf(l.side, l.turn);
+      const t = turnOf(l, l.turn);
       if (!t) break;
       t.done = l.tick;
-      let from = orders.length; // its commands are the last ones: they were given just before this line
-      while (from && orders[from - 1]!.turn === t) from--;
-      const own = orders.splice(from);
+      const own = given.get(t) ?? [];
       for (const r of own) r.place = after(l, r.place!);
       l.orders.forEach((f, place) => {
         const rows = own.filter((r) => r.place === place), text = wrote(f), why = f.why ?? (f.got === "too many" ? "there are more orders in the answer than the game takes" : undefined);
         t.asked.push({ text, got: f.got, why, rows });
         for (const r of rows) Object.assign(r, { got: f.got, why });
-        // one that became no command still belongs among all orders
-        orders.push(...(rows.length ? rows : [{ line: i, tick: l.tick, side: l.side, who: "model" as const, got: f.got, why, units: [], what: text, where: "", types: [], turn: t, place }]));
+        if (rows.length) return;
+        // one that became no command still belongs among all orders: before the next of the answer that did, or last
+        const row: OrderRow = { line: i, tick: l.tick, side: l.side, who: "model", got: f.got, why, units: [], what: text, where: "", types: [], turn: t, place, role: l.role }, next = own.find((r) => (r.place ?? Infinity) > place), list = next ? before.get(next) : orders;
+        if (list) list.push(row); else before.set(next!, [row]);
       });
-      orders.push(...own.filter((r) => r.place === undefined || r.place >= l.orders.length));
       break;
     }
     case "started": Object.assign(born(l), { started: l.tick, first: l.built >= 1 }); break;
@@ -300,13 +321,15 @@ export function tell({ lines, whole }: ReturnType<typeof readLog>): Story {
       break;
     }
   }
+  orders = orders.flatMap((r) => [...(before.get(r) ?? []), r]);
   for (const r of orders) {
     if (r.got !== "part") r.took = undefined;
     r.types = [...new Set([...r.types, ...(r.target === undefined ? r.units : [...r.units, r.target]).flatMap((id) => { const u = units.get(id); return u ? [typeAt(u, r.tick)] : []; })])]; // now all units are known
   }
+  models.sort((a, b) => a.side - b.side);
   const tallies = count(s, lines, sides.length);
   return {
-    info, size: s.size, lines, whole, sides, units, turns, orders, losses, length: end?.tick ?? lines.reduce((m, l) => Math.max(m, l.tick), 0), how: end?.how, winner: end?.winner ?? over?.winner,
+    info, size: s.size, lines, whole, sides, models, units, turns, orders, losses, length: end?.tick ?? lines.reduce((m, l) => Math.max(m, l.tick), 0), how: end?.how, winner: end?.winner ?? over?.winner,
     tallies, graphs: graph(s, lines, sides.length), economy: means(lines, tallies),
   };
 }
@@ -316,16 +339,37 @@ export type Tab = "Turns" | "Orders" | "Units" | "Economy";
 export type Mark = { tick: number; lane: number; text: string } & ({ loss: Life; order?: undefined } | { order: OrderRow; loss?: undefined });
 export const marksOf = (s: Story): Mark[] => [
   ...s.losses.map((loss) => ({ tick: loss.gone!.tick, lane: loss.side * 2, loss, text: `${unitName(s, loss.id, loss.gone!.tick)} of ${HOUSE[loss.side]} was lost to ${lostTo(s, loss.gone!, loss.side)}` })),
-  ...s.orders.filter((r) => kindOf(r) === "refused").map((order) => ({ tick: order.tick, lane: order.side * 2 + 1, order, text: `${HOUSE[order.side]} was refused “${orderText(s, order)}”: ${order.why ?? ""}` })),
+  ...s.orders.filter((r) => kindOf(r) === "refused").map((order) => ({ tick: order.tick, lane: order.side * 2 + 1, order, text: `${order.role === undefined || order.rule !== undefined ? "" : `${generalName(s, order.side, order.role)} of `}${HOUSE[order.side]} was refused “${orderText(s, order)}”: ${order.why ?? ""}` })),
 ];
 /** The view a click on a mark leads to. It is the one that is open if that can show the thing itself, and else the one where the thing always is. */
 export const leadsTo = ({ loss, order }: Mark, open: Tab): Tab => (loss ? "Units" : open === "Turns" && order.turn?.asked[order.place!] ? "Turns" : "Orders");
 
-/** What a player is called on the page. The script names itself in short. */
-export const called = (p: Pick<Contestant, "name" | "who" | "level" | "model">): string => (p.who === "script" ? `Script AI (${p.level ?? p.name})` : p.who === "model" ? modelName(p.model ?? p.name) : p.name);
+type Named = Pick<Contestant, "name" | "who" | "level" | "model" | "generals">;
+/** Is there a person or a model that leads the side? Not when it is generals with nobody over them. */
+export const hasLeader = (p: Pick<Contestant, "who" | "model" | "generals">): boolean => p.who !== "model" || p.model !== undefined || !p.generals?.length;
+/** A person, a script or a model without its generals. The script names itself in short. Generals that nobody leads have only the name of their side. */
+const alone = (p: Named): string => (p.who === "script" ? `Script AI (${p.level ?? p.name})` : p.who === "model" && hasLeader(p) ? modelName(p.model ?? p.name) : p.name);
+/** What a player is called on the page: "You", or "You with generals". */
+export const called = (p: Named): string => alone(p) + (p.generals?.length && hasLeader(p) ? " with generals" : "");
 
-/** "Fjord (Haiku 5.5)": the same model can play both sides. */
-export const sideName = (s: Pick<Story, "sides">, side: number): string => `${HOUSE[side]} (${s.sides[side]?.called})`;
+type Sides = Pick<Story, "sides">;
+const generalOf = (s: Sides, side: number, role: string) => s.sides[side]?.generals?.find((g) => g.role === role);
+/** "Njord", or the role itself when the match does not say who has it. */
+export const generalName = (s: Sides, side: number, role: string): string => generalOf(s, side, role)?.name ?? role.slice(0, 30);
+/** "Njord", or "You" for whoever leads the side. */
+export const memberName = (s: Sides, { side, role }: Seat): string => (role === undefined ? alone(s.sides[side]!) : generalName(s, side, role));
+/** Which model it is: "claude-haiku-5-5". */
+export const modelIn = (s: Sides, { side, role }: Seat): Pick<Contestant, "model" | "effort"> | undefined => (role === undefined ? s.sides[side] : generalOf(s, side, role));
+/** "Fjord (Haiku 5.5)", as the same model can play both sides, or "Njord, Fjord (Haiku 5.5)". */
+export function seatName(s: Sides, of: Seat): string {
+  if (of.role === undefined) return `${HOUSE[of.side]} (${memberName(s, of)})`;
+  const model = modelIn(s, of)?.model;
+  return `${memberName(s, of)}, ${HOUSE[of.side]}${model === undefined ? "" : ` (${modelName(model)})`}`;
+}
+/** Has it anybody over it, or generals under it? Then it speaks with more than the other side. */
+export const inStaff = (s: Sides, { side, role }: Seat): boolean => role !== undefined || !!s.sides[side]!.roles.length;
+/** The order in words that has this number. */
+export const orderedBy = (m: Model | undefined, n: number): Said | undefined => m?.said.findLast((v) => v.by === "lead" && v.n === n);
 
 const answerIn = (text: string) => JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as Record<string, unknown>;
 /** The orders in an answer that was not used, as the model wrote them. None: they cannot be read. `parseReply` checks them for a match, but it would make the page a third larger. */
@@ -339,28 +383,34 @@ export function ordersIn(text = ""): string[] | undefined {
   } catch { return undefined; }
 }
 /** What an answer says besides its orders, as far as it can be read. */
-export function saidIn(text = ""): { plan?: string; notes?: string; say?: string } {
+export function saidIn(text = ""): { plan?: string; notes?: string; say?: string; /** what it asks of others. No `to`: it does not say whom */ ask?: { to?: string; text: string }[]; /** the numbers of the orders that it says are over, or whatever it wrote in place of one */ done?: (number | string)[] } {
   try {
-    const o = answerIn(text), get = (k: string) => (o[k] === undefined || o[k] === null || o[k] === "" ? undefined : typeof o[k] === "string" ? o[k] : JSON.stringify(o[k]));
-    return { plan: get("plan"), notes: get("notes"), say: get("say") };
+    const o = answerIn(text), read = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : typeof v === "string" ? v : JSON.stringify(v)), get = (k: string) => read(o[k]);
+    const all = (k: string) => { const v = o[k] ?? [], items = (Array.isArray(v) ? v : [v]).filter((i) => read(i) !== undefined); return items.length ? items as unknown[] : undefined; };
+    const ask = all("ask")?.map((i) => { const { to, text } = Object(i) as Record<string, unknown>; return { to: read(to), text: read(text) ?? read(i)! }; });
+    return { plan: get("plan"), notes: get("notes"), say: get("say"), ask, done: all("done")?.map((i) => (typeof i === "string" && /^\s*#?\d+\s*$/.test(i) ? Number(i.replace("#", "")) : typeof i === "number" ? i : read(i)!)) };
   } catch { return {}; }
 }
 
 /** What tells a turn or an order from the others, also in a log that was read again when there was more of it. */
-export const turnKey = (t: Pick<Turn, "side" | "turn" | "tick">): string => `${t.side} ${t.turn} ${t.tick}`;
+export const seatKey = ({ side, role }: Seat): string => (role === undefined ? `${side}` : `${side} ${role}`);
+export const turnKey = (t: Pick<Turn, "side" | "role" | "turn" | "tick">): string => `${seatKey(t)} ${t.turn} ${t.tick}`;
 export const orderKey = (r: OrderRow): string => (r.cmd ? `${r.line}` : `${r.line} ${r.place}`);
 
+/** One side, or with `role` one of its generals, or null for whoever leads it. */
+export interface Whose { side?: number; role?: string | null }
+export const ofWhom = ({ side, role }: Whose, r: Seat) => (side === undefined || r.side === side) && (role === undefined || r.role === (role ?? undefined));
 /** What to look for in the orders. `unit`: an id, or part of the name of a type. */
-export interface Filter { side?: number; unit?: string; kind?: "taken" | "refused"; turn?: Turn; place?: number }
-export function filterOrders(s: Story, { side, unit = "", kind, turn, place }: Filter): OrderRow[] {
+export interface Filter extends Whose { unit?: string; kind?: "taken" | "refused"; turn?: Turn; place?: number }
+export function filterOrders(s: Story, { side, role, unit = "", kind, turn, place }: Filter): OrderRow[] {
   const text = unit.trim().toLowerCase(), id = /^#?(\d+)$/.exec(text)?.[1], types = new Set(Object.keys(s.info.types).filter((t) => t.includes(text) || typeName(s, t).toLowerCase().includes(text)));
   const fits = (r: OrderRow) => (id ? r.units.includes(+id) || r.target === +id || (!r.cmd && new RegExp(`(^|[^\\w])#?${id}\\b`).test(r.what)) : r.types.some((t) => types.has(t)) || (!r.cmd && [text, ...types].some((t) => r.what.toLowerCase().includes(t))));
-  return s.orders.filter((r) => (side === undefined || r.side === side) && (!kind || (kind === "taken") === (r.got === "taken")) && (!turn || (r.turn === turn && (place === undefined || r.place === place))) && (!text || fits(r)));
+  return s.orders.filter((r) => ofWhom({ side, role }, r) && (!kind || (kind === "taken") === (r.got === "taken")) && (!turn || (r.turn === turn && (place === undefined || r.place === place))) && (!text || fits(r)));
 }
 /** What to look for in the turns. */
-export interface TurnFilter { side?: number; state?: "answered" | "failed" | "refused" }
+export interface TurnFilter extends Whose { /** "told": something had been said to the model */ state?: "answered" | "failed" | "refused" | "told" }
 export const hasRefused = (t: Turn): boolean => t.asked.some((a) => a.got !== "taken");
-export const filterTurns = (s: Story, { side, state }: TurnFilter): Turn[] => s.turns.filter((t) => (side === undefined || t.side === side) && (!state || (state === "refused" ? hasRefused(t) : t.state === state)));
+export const filterTurns = (s: Story, { side, role, state }: TurnFilter): Turn[] => s.turns.filter((t) => ofWhom({ side, role }, t) && (!state || (state === "refused" ? hasRefused(t) : state === "told" ? !!t.heard.length : t.state === state)));
 /** The place of the last one at or before a time, or of the first one. The list is in order of time. */
 export function lastAt(list: { tick: number }[], tick: number): number {
   let a = 0, b = list.length;

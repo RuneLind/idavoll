@@ -7,9 +7,11 @@ import { readLog, type Line } from "../src/record/log.ts";
 import { pack, unpack } from "../src/record/pack.ts";
 import { Recorder } from "../src/record/recorder.ts";
 import { DEFS, type DefId } from "../src/sim/defs.ts";
-import { MAX_ORDERS, Sim, type Unit } from "../src/sim/sim.ts";
+import { MAX_ORDERS, Sim, type Unit, type From } from "../src/sim/sim.ts";
 import { clock } from "../src/ui/clock.ts";
 
+/** Where a command of a model comes from. None here was given by a rule. */
+const asked = (from?: From) => from as Extract<From, { turn: number }>;
 const text = (r: Recorder) => new TextDecoder().decode(r.log.from());
 const read = (r: Recorder) => readLog(text(r)).lines;
 const kind = <E extends Line["e"]>(lines: Line[], e: E) => lines.filter((l): l is Extract<Line, { e: E }> => l.e === e);
@@ -254,7 +256,7 @@ test("what became of each order of a model, in its place", () => {
     { do: "produce", who: `#${f.id},#998`, what: "tank" },
     ...Array.from({ length: 21 }, () => ({ do: "stop" as const, who: c2 })),
   ] }, unread);
-  rec.orders(0, c.turn, c.outcomes, unread);
+  rec.orders({ side: 0 }, c.turn, c.outcomes, unread);
   const [{ turn, orders }] = kind(read(rec), "orders") as [Extract<Line, { e: "orders" }>];
   expect(turn).toBe(1);
   expect(orders.slice(0, 6).map((o) => [o.got, o.why])).toEqual([
@@ -262,8 +264,8 @@ test("what became of each order of a model, in its place", () => {
     ["refused", `nobody matches "army"`], ["part", "not taken by #998: not your factory"],
   ]);
   expect(orders.slice(6).map((o) => o.got)).toEqual([...Array(19).fill("taken"), "too many", "too many"]);
-  expect(kind(read(rec), "command").every((l) => l.from?.turn === 1)).toBe(true);
-  expect(kind(read(rec), "command").slice(0, 4).map((l) => l.from!.order)).toEqual([0, 2, 3, 3]);
+  expect(kind(read(rec), "command").every((l) => asked(l.from)?.turn === 1)).toBe(true);
+  expect(kind(read(rec), "command").slice(0, 4).map((l) => asked(l.from).order)).toEqual([0, 2, 3, 3]);
 });
 
 /** A match with one of each, and a way to give a model's answer to it. Gives the verdict on each order, as it is in the log. */
@@ -271,9 +273,9 @@ function answers() {
   const d = duel(), { s, rec } = d, b = s.commander(0)!, at = (def: DefId, x: number, owner = 0) => put(d, def, owner, b.x + x, b.z + 60), c = new LlmCommander(s, 0), n = (u: Unit) => `#${u.id}`;
   const say = (orders: unknown) => {
     const unread: Unread[] = [], r = parseReply(JSON.stringify({ plan: "", orders }), unread);
-    c.report(); c.execute(r, unread); rec.orders(0, c.turn, c.outcomes, unread);
+    c.report(); c.execute(r, unread); rec.orders({ side: 0 }, c.turn, c.outcomes, unread);
     const lines = read(rec), last = kind(lines, "orders").at(-1)!;
-    return { fates: last.orders, got: last.orders.map((o) => ("why" in o ? [o.got, o.why] : [o.got])), commands: kind(lines, "command").filter((l) => l.from!.turn === c.turn) };
+    return { fates: last.orders, got: last.orders.map((o) => ("why" in o ? [o.got, o.why] : [o.got])), commands: kind(lines, "command").filter((l) => asked(l.from).turn === c.turn) };
   };
   return { ...d, c, b, n, say, one: (o: object) => say([o]).got[0], e: at("engineer", 20), e2: at("engineer", 40), t: at("tank", 60), t2: at("tank", 80), scout: at("scout", 100), foe: at("tank", 120, 1) };
 }
@@ -291,8 +293,8 @@ test("a command says which order in the answer it came from, whatever else is in
     const { fates, commands } = say(orders);
     expect(fates.map((f) => f.order)).toEqual(orders);
     expect(commands.length).toBeGreaterThan(1);
-    for (const { cmd, from } of commands) expect((fates[from!.order]!.order as { do: string }).do).toBe(cmd.c === "stop" ? "stop" : cmd.c === "order" && cmd.order.t === "attackMove" ? "attack" : "move");
-    expect(new Set(commands.map((l) => l.from!.order)).size).toBe(fates.filter((f) => f.got === "taken" && (f.order as { do: string }).do !== "squad").length);
+    for (const { cmd, from } of commands) expect((fates[asked(from).order]!.order as { do: string }).do).toBe(cmd.c === "stop" ? "stop" : cmd.c === "order" && cmd.order.t === "attackMove" ? "attack" : "move");
+    expect(new Set(commands.map((l) => asked(l.from).order)).size).toBe(fates.filter((f) => f.got === "taken" && (f.order as { do: string }).do !== "squad").length);
   }
 });
 

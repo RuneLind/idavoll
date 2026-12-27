@@ -25,7 +25,9 @@ export class El {
   getBoundingClientRect() { return { left: 100, top: 0, width: this.clientWidth, height: this.clientHeight }; }
   constructor(readonly tag: string) {}
   get tagName() { return this.tag.toUpperCase(); }
-  tabIndex: number | undefined; ariaLabel = "";
+  tabIndex: number | undefined; ariaLabel = ""; role = "";
+  /** As if each thing in it were a line of its own. */
+  get scrollHeight() { return Math.max(this.clientHeight, this.children.length * 22); }
   dataset: Record<string, string> = {}; value = "";
   private top = 0;
   /** What is hidden has a place that can be neither read nor changed, and is there again when it is shown. */

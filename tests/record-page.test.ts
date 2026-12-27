@@ -109,10 +109,10 @@ describe("a click on a mark in the line of time opens what its text names", () =
 
   test("a filter that hides it is taken off, and one that does not stays", async () => {
     const v = await open(MODELS, ...UNITS, ...TALK, ...FALL, end(950)), h = hand(v);
-    for (const [tab, view] of [["Turns", v["turns"]], ["Orders", v["orders"]]] as const) {
+    for (const [tab, view, ember] of [["Turns", v["turns"], "1!"], ["Orders", v["orders"], "1"]] as const) {
       const { sidePick: pick, count: n } = view as unknown as { sidePick: El; count: El }, count = () => n.textContent;
-      h.to(tab); pick.value = "1"; pick.onchange!(); const few = count();
-      h.point("Ember refused", 140); expect(h.click("Ember refused", 140)).toContain("build gate at home"); expect([pick.value, count()]).toEqual(["1", few]);
+      h.to(tab); pick.value = ember; pick.onchange!(); const few = count();
+      h.point("Ember refused", 140); expect(h.click("Ember refused", 140)).toContain("build gate at home"); expect([pick.value, count()]).toEqual([ember, few]);
       h.point("Fjord refused", 142); expect(h.click("Fjord refused", 142)).toContain("build wall at home"); expect(pick.value).toBe(""); expect(count()).not.toBe(few);
     }
   });
@@ -143,8 +143,8 @@ describe("a click on a mark in the line of time opens what its text names", () =
     const v = await open(MODELS, ...UNITS, ...TALK, ...FALL, end(950)), h = hand(v), turns = v["turns"] as unknown as Record<"sidePick" | "statePick" | "count", El>, orders = v["orders"] as unknown as Record<"sidePick" | "kindPick" | "unitPick" | "chip" | "count", El>;
     const set = (e: El, to: string) => { e.value = to; (e.onchange ?? (e as unknown as { oninput(): void }).oninput)(); }, moat = () => { h.point("Ember refused", 40); return h.click("Ember refused", 40); };
     const listed = () => [turns.sidePick.value, turns.statePick.value, turns.count.textContent];
-    set(turns.sidePick, "1"); set(turns.statePick, "failed"); expect(moat()).toContain("order build moat"); expect(listed()).toEqual(["1", "", "2 turns"]);
-    set(turns.sidePick, "0"); set(turns.statePick, "refused"); expect(moat()).toContain("order build moat"); expect(listed()).toEqual(["", "refused", "4 turns"]);
+    set(turns.sidePick, "1!"); set(turns.statePick, "failed"); expect(moat()).toContain("order build moat"); expect(listed()).toEqual(["1!", "", "2 turns"]);
+    set(turns.sidePick, "0!"); set(turns.statePick, "refused"); expect(moat()).toContain("order build moat"); expect(listed()).toEqual(["", "refused", "4 turns"]);
 
     h.to("Orders");
     const asked = (side: string, kind: string, unit: string) => { set(orders.sidePick, side); set(orders.kindPick, kind); set(orders.unitPick, unit); return [moat(), orders.sidePick.value, orders.kindPick.value, orders.unitPick.value, orders.chip.hidden ? "" : orders.chip.textContent, orders.count.textContent]; }, found = "Orders: 0:04 build moat at home of side 1";

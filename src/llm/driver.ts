@@ -45,7 +45,7 @@ export class LlmDriver {
     return `next report in ${Math.max(0, Math.ceil((this.nextAt - this.sim.tick) / 10))} s`;
   }
 
-  hear(text: string): void { this.rec?.said(this.side, text.slice(0, 300)); this.brain.inbox.push(text.slice(0, 300)); this.log.push({ kind: "me", text, at: this.sim.time }); }
+  hear(text: string): void { this.rec?.said(this, text.slice(0, 300)); this.brain.inbox.push(text.slice(0, 300)); this.log.push({ kind: "me", text, at: this.sim.time }); }
 
   /** Called before every sim step, so orders always land on a tick. */
   tick(): void {
@@ -54,7 +54,7 @@ export class LlmDriver {
       const { reply: r, unread } = this.ready;
       this.ready = null;
       this.brain.execute(r, unread);
-      this.rec?.orders(this.side, this.brain.turn, this.brain.outcomes, unread);
+      this.rec?.orders(this, this.brain.turn, this.brain.outcomes, unread);
       if (r.plan) this.log.push({ kind: "plan", text: r.plan, at: this.sim.time });
       if (r.say) this.log.push({ kind: "say", text: r.say.slice(0, 300), at: this.sim.time });
       if (this.log.length > 120) this.log.splice(0, 40);
@@ -71,7 +71,7 @@ export class LlmDriver {
       const fresh = this.again && !this.id;
       if (!this.id) {
         const system = buildBrief(this.sim, this.side, this.cfg.style);
-        this.rec?.brief(this.side, system);
+        this.rec?.brief(this, system);
         this.id = (await api<{ id: string }>("open", { model: this.cfg.model, effort: this.cfg.effort, system })).id;
       }
       if (this.closed || this.sim.over) { // while it opened: there is nothing left to ask about
@@ -81,10 +81,10 @@ export class LlmDriver {
       }
       this.report = this.brain.report();
       turn = this.brain.turn;
-      if (fresh) this.rec?.conversation(this.side, turn, "the server had closed the last one");
-      this.rec?.report(this.side, turn, this.report);
+      if (fresh) this.rec?.conversation(this, turn, "the server had closed the last one");
+      this.rec?.report(this, turn, this.report);
       const r = await api<TurnResult>("turn", { id: this.id, report: this.report });
-      this.rec?.answer(this.side, turn, r);
+      this.rec?.answer(this, turn, r);
       this.turns++;
       this.avgMs += (r.ms - this.avgMs) / Math.min(this.turns, 10);
       this.cost += r.costUsd ?? 0;
@@ -94,7 +94,7 @@ export class LlmDriver {
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e);
       if ((e as { status?: number }).status === 410) { this.id = null; this.again = true; } // the server restarted or timed us out
-      this.rec?.failed(this.side, turn, text, (e as { turn?: Partial<TurnInfo> }).turn);
+      this.rec?.failed(this, turn, text, (e as { turn?: Partial<TurnInfo> }).turn);
       this.brain.fail(`your last answer was not usable (${text.slice(0, 120)})`);
       if (++this.fails > 1) { this.error = "no contact"; if (this.fails === 2) this.log.push({ kind: "error", text, at: this.sim.time }); }
       this.nextAt = this.sim.tick + Math.min(300, 20 * this.fails);
