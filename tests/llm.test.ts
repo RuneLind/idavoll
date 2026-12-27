@@ -305,6 +305,34 @@ describe("orders", () => {
       }
     });
 
+    test("whoever names a radar gets that one, however it is written", () => {
+      const { s, say, set, at, id, all } = field(), n = (i: number) => String(all[i]!.id), home = s.map.starts[0]!;
+      const copied = `${id(0)} radar ${at(0)} becoming radar_2 50%, ${id(2)} radar ${at(2)} with radar_2 on order`;
+      for (const [more, has] of [
+        ...[`${n(1)};${n(2)}`, `${n(1)}&${n(2)}`, `${n(1)}/${n(2)}`, `${n(1)} and ${n(2)}`, `radars ${n(1)}, ${n(2)}`, `[${id(1)}, ${id(2)}]`].map((who) => [{ who }, "011"] as const),
+        ...[n(1), `(${n(1)})`, `${n(1)}.`, `id:${n(1)}`, `id=${n(1)}`, `radar-${n(1)}`, `radar${id(1)}`, at(1), at(1).toLowerCase(), `radar ${at(1)}`, `radar in ${at(1)}`, `radars in ${at(1)}`, `all in ${at(1)}`, `${id(1)} at ${at(1)}`].flatMap((t) => [[{ who: t }, "010"], [{ where: t }, "010"]] as const),
+        [{ who: copied }, "101"], [{ who: id(1), where: at(1) }, "010"], [{ who: id(1), where: id(1) }, "010"], [{ who: id(1), where: "home" }, "010"], [{ who: at(1), where: at(1) }, "010"],
+        ...["all", "all radar", "all of them", "every radar", "all my radars"].map((who) => [{ who }, "111"] as const), [{ who: "all", where: "all" }, "111"], [{ who: "radars", where: "radars" }, "111"],
+        ...["radar", "home", "a radar", " "].map((who) => [{ who }, "100"] as const), [{ who: "all", where: "home" }, all.map((u) => +(sectorOf(u.x, u.z, s.map.size) === sectorOf(home.x, home.z, s.map.size))).join("")],
+      ] as const) {
+        if (!has.includes("1")) continue;
+        set("000"); expect([more, ...say("produce", more)]).toEqual([more, 1, has]);
+        set("111"); expect([more, ...say("cancel", more)]).toEqual([more, 1, [...has].map((x) => 1 - +x).join("")]);
+      }
+      // two in one sector: the id decides, and not what is nearest
+      const [a, b] = [all[1]!, all[2]!]; b.x = a.x; b.z = a.z;
+      for (const more of [{ who: id(2) }, { where: id(2) }, { where: n(2) }]) { set("000"); expect([more, ...say("produce", more)]).toEqual([more, 1, "001"]); }
+      set("000"); expect(say("produce", { where: at(1), count: 2 })).toEqual([1, "011"]); set("000"); expect(say("produce", { who: `all in ${at(1)}` })).toEqual([1, "011"]);
+    });
+
+    test("what it cannot read, or what does not agree, is refused, and no radar takes it", () => {
+      const { say, set, at, id } = field();
+      for (const more of [
+        ...["both", "the nearest", "all but " + id(1), "not " + id(1), `${id(0)}-${id(2)}`, `${id(0)} or ${id(1)}`, "army", "idle", "50%", "F77", "m999", `${id(0)}, ${at(1)}`, `${id(0)} and ${at(1)}`, `${at(0)}, ${at(1)}`, `all ${id(1)}`].flatMap((t) => [{ who: t }, { where: t }]),
+        { who: id(0), where: at(1) }, { who: id(0), where: id(1) }, { who: id(0), where: "nowhere" }, { who: at(0), where: at(1) }, { who: id(0), where: "all" }, { who: "all", where: id(0) },
+      ]) for (const [o, has] of [["produce", "000"], ["cancel", "111"]] as const) { set(has); const [n, now, ...why] = say(o, more); expect([more, o, n, now, why.length]).toEqual([more, o, 0, has, 1]); }
+    });
+
     test("an order for a place without a radar that can take it is refused, and goes to no other", () => {
       const { s, say, set, at, id, all, theirs } = field(), empty = sectorOf(20, s.map.starts[0]!.z, s.map.size);
       for (const where of [empty, sectorOf(theirs.x, theirs.z, s.map.size)]) { set("000"); expect(say("produce", { where })).toEqual([0, "000", `no finished radar to upgrade to radar_2 at ${where}`]); }

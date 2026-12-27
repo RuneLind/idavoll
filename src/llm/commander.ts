@@ -202,12 +202,35 @@ export class LlmCommander {
     return [...new Set(named)].filter((u) => !!u);
   }
 
-  /** The radars an upgrade is for: all, or those named by id. None at all when no id was given: then `where` can be a place they have to be at. */
+  /**
+   * The radars an upgrade is for: all, or those with an id, or none when the order names none. `place`: the sector they have to be in, as it was written.
+   * A text with anything in it that is not understood is refused whole, and so are a `who` and a `where` that do not agree: the upgrade would go to another radar.
+   */
   private radars(o: LlmOrder): { named: "all" | { name: string; id: number }[]; place: string } {
-    const who = o.who?.trim() ?? "", where = o.where?.trim().replace(/^home$/i, "") ?? "", all = (text: string) => /^(all|(all\s+)?radars)$/i.test(text), inWhere = !who && (all(where) || /^#?\d+$/.test(where)), text = inWhere ? where : who;
-    // the state in the report has a number too, "becoming radar_2 50%", which is no id
-    const named = all(text) ? "all" : this.items(text, (item) => item.match(/#\d+|^\d+$/g) ?? []).map((i) => ({ name: `#${Number(i.replace("#", ""))}`, id: Number(i.replace("#", "")) }));
-    return { named, place: inWhere || (named !== "all" && named.length) ? "" : where };
+    const { sim, me } = this, sector = (p: { x: number; z: number }) => this.sector(p.x, p.z);
+    const read = (text: string, where = false) => {
+      const ids = new Set<number>(), places = new Map<string, string>(), no = () => new Error(`cannot read "${text}": write ids, like "#5, #8", or "all", or one sector`), put = (t: string) => places.set(sector(parsePlace(sim, me, t)!), t);
+      if (where && /^\s*\(?\s*\d+(\.\d+)?\s*[, ]\s*\d+(\.\d+)?\s*\)?\s*$/.test(text)) { put(text); return { all: false, home: false, ids, places }; } // two bare numbers are a place there
+      if (/\d\s*(-|\.\.+)\s*#?\d/.test(text)) throw no(); // from one to another
+      let all = false, many = false, home = false;
+      // without the state that stands behind a radar in the report
+      for (const t of text.replace(/\bbecoming radar_2 \d+%|\bunder construction \d+%|\bwith radar_2 on order\b/gi, " ").replace(/\bradar(s|_2)?(?![a-z_])/gi, (w) => ` ${/s$/i.test(w) ? "radars" : ""} `).split(/[\s,;:&+/=()[\].-]+/).filter(Boolean)) {
+        if (/^#?\d+$/.test(t)) ids.add(Number(t.replace("#", "")));
+        else if (/^(all|every)$/i.test(t)) all = true;
+        else if (t === "radars") many = true;
+        else if (/^home$/i.test(t)) home = true;
+        else if (/^[a-pm]\d+$/i.test(t) && parsePlace(sim, me, t)) put(t);
+        else if (!/^(a|the|my|of|them|and|in|at|ids?)$/i.test(t)) throw no();
+      }
+      if (/%/.test(text.replace(/(becoming radar_2|under construction) \d+%/gi, "")) || (all && ids.size)) throw no();
+      return { all: all || (many && !ids.size), home, ids, places };
+    };
+    const w = read(o.who ?? ""), p = read(o.where ?? "", true), ids = [...(w.ids.size ? w.ids : p.ids)], all = w.all || p.all, places = new Map([...w.places, ...p.places]);
+    if (all && (w.home || p.home)) places.set(sector(sim.map.starts[me]!), "home");
+    // beside ids a place only says where they are
+    const at = ids.map((id) => sim.get(id)).flatMap((u) => (u?.owner === me ? [sector(u)] : []));
+    if ((all && ids.length) || (w.ids.size && p.ids.size && (w.ids.size !== p.ids.size || ids.some((id) => !p.ids.has(id)))) || (ids.length ? [...places.keys()].some((k) => !at.includes(k)) : places.size > 1)) throw new Error('that does not agree, or is more than one place: name the radars in "who", like "#5, #8"');
+    return { named: all ? "all" : ids.map((id) => ({ name: `#${id}`, id })), place: ids.length ? "" : [...places.values()][0] ?? "" };
   }
 
   private extractorAt(spot: { id: string }): Unit | undefined { return this.mine().find((u) => wasOnce(u.def, "mex") && this.sim.spotAt(u.x, u.z)?.id === spot.id); }
@@ -307,7 +330,7 @@ export class LlmCommander {
       case "produce": case "cancel": {
         const def = tidyDef(o.what);
         if (!isDef(def)) return `no unit called "${o.what}"`;
-        const from = DEFS[def].from, off = o.do === "cancel", radars = from && wasOnce(DEFS[def], "radar") ? this.radars(o) : null, there = radars?.place ? sectorOf(at().x, at().z, sim.map.size) : "", by = radars?.place ? ` at ${radars.place}` : "";
+        const from = DEFS[def].from, off = o.do === "cancel", radars = from && wasOnce(DEFS[def], "radar") ? this.radars(o) : null, spot = radars?.place ? parsePlace(sim, me, radars.place)! : null, there = spot ? this.sector(spot.x, spot.z) : "", by = radars?.place ? ` at ${radars.place}` : "";
         const able = this.mine().filter((u) => u.progress >= 1 && offers(u.def).includes(def) && (!there || this.sector(u.x, u.z) === there)), home = sim.map.starts[me]!, far = (u: Unit) => Math.hypot(u.x - home.x, u.z - home.z);
         // ids are the only ones meant, also those that cannot be used. A digit in a name is no id
         const named: "all" | { name: string; id?: number; why?: string }[] = radars ? radars.named : from && wasOnce(DEFS[def], "mex") ? this.extractors(o) : this.items(o.who ?? "", (item) => item.match(/(?<=#)\d+|\b\d+\b/g) ?? []).map((i) => ({ name: `#${Number(i)}`, id: Number(i), why: undefined }));
