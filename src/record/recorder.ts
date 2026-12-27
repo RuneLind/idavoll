@@ -4,16 +4,13 @@ import { DEFS, type UnitDef } from "../sim/defs.ts";
 import type { Happening, Sim, Unit } from "../sim/sim.ts";
 import { Trail } from "./bytes.ts";
 import { DrawingWriter, EVERY, FORMAT } from "./drawing.ts";
-import type { Fate, Line, MatchInfo, Seat, Settled } from "./log.ts";
+import { seatKey, type Fate, type Line, type MatchInfo, type Seat, type Settled } from "./log.ts";
 
 type Entry<L = Line> = L extends Line ? Omit<L, "tick"> : never;
 const r1 = (v: number) => Math.round(v * 10) / 10, r3 = (v: number) => Math.round(v * 1000) / 1000;
 const thing = (u: { id: number; def: UnitDef; owner: number }) => ({ id: u.id, type: u.def.id, side: u.owner });
 const at = (u: { x: number; z: number }) => ({ x: r1(u.x), z: r1(u.z) });
 const within = (f: Unit) => f.making && { making: { type: f.making.def, built: r3(f.making.progress) } };
-
-/** What tells one model of a match from the others. */
-const key = ({ side, role }: Seat) => JSON.stringify([side, role]);
 
 /** What a person has before them. */
 export interface View { selected: ReadonlySet<number>; cam: { x: number; z: number; dist: number }; viewer: number; paused: boolean; speed: number }
@@ -31,7 +28,7 @@ export class Recorder {
   private text = new TextEncoder();
   private from: number;
   private briefed = new Set<string>();
-  /** the report each model is thinking about, and the answer it has given that is not carried out yet, by its `key` */
+  /** the report each model is thinking about, and the answer it has given that is not carried out yet, by its `seatKey` */
   private asked = new Map<string, Seat & { turn: number }>();
   private open = new Map<string, Seat & { turn: number }>();
   /** what models have answered before the match has come to the tick it takes effect at, in order of tick */
@@ -124,12 +121,12 @@ export class Recorder {
   // `who`: the side, and the role when it is one of its generals
 
   /** What a model starts with. It is the same for the whole match, also in a new conversation. */
-  brief({ side, role }: Seat, text: string): void { const k = key({ side, role }); if (!this.briefed.has(k)) { this.briefed.add(k); this.write({ e: "brief", side, role, text }); } }
-  report({ side, role }: Seat, turn: number, text: string): void { this.asked.set(key({ side, role }), { side, role, turn }); this.write({ e: "report", side, role, turn, text }); }
+  brief({ side, role }: Seat, text: string): void { const k = seatKey({ side, role }); if (!this.briefed.has(k)) { this.briefed.add(k); this.write({ e: "brief", side, role, text }); } }
+  report({ side, role }: Seat, turn: number, text: string): void { this.asked.set(seatKey({ side, role }), { side, role, turn }); this.write({ e: "report", side, role, turn, text }); }
   conversation({ side, role }: Seat, turn: number, why: string, tick?: number): void { this.write({ e: "conversation", side, role, turn, why }, tick); }
   /** @param tick when it came, if the match has yet to get there: the script lets the match stand still while a model thinks, and counts the time afterwards */
   answer({ side, role }: Seat, turn: number, { text, ms, inTokens, outTokens, costUsd, fresh }: TurnInfo, tick = this.sim.tick): void {
-    const who = { side, role }, k = key(who);
+    const who = { side, role }, k = seatKey(who);
     if (this.asked.get(k)?.turn !== turn) return; // closed
     this.asked.delete(k);
     this.when(tick, () => {
@@ -140,7 +137,7 @@ export class Recorder {
   }
   /** @param turn none when it did not even get a report. tick: as for an answer */
   failed({ side, role }: Seat, turn: number | undefined, why: string, { fresh, ...info }: Partial<TurnInfo> = {}, tick = this.sim.tick): void {
-    const who = { side, role }, k = key(who);
+    const who = { side, role }, k = seatKey(who);
     if (turn === undefined ? this.ended : this.asked.get(k)?.turn !== turn) return;
     this.asked.delete(k);
     this.when(tick, () => {
@@ -152,10 +149,10 @@ export class Recorder {
   orders({ side, role }: Seat, turn: number, outcomes: Outcome[], unread: Unread[]): void {
     const all: Fate[] = [...outcomes];
     for (const { at, order, why } of unread) all.splice(at, 0, { order, got: "unreadable", why }); // in rising order, so each lands where it stood
-    this.open.delete(key({ side, role }));
+    this.open.delete(seatKey({ side, role }));
     this.write({ e: "orders", side, role, turn, orders: all });
   }
-  /** Somebody says something to a general, or with no role to whoever leads the side. `by`: none for the other side, "lead" for whoever leads the generals of its side, and else the role of another general. `n`: the number of an order from the leader. */
+  /** Somebody says something to a general, or with no role to whoever leads the side. `by`: none for the other side, `LEAD` for whoever leads the generals of its side, and else the role of another general. `n`: the number of an order from the leader. */
   said({ side, role }: Seat, text: string, { by, n }: { by?: string; n?: number } = {}): void { if (!this.ended) this.write({ e: "said", to: side, role, by, n, text }); }
   /** The order with that number, which `said` had, is no longer in force. */
   settled({ side, role }: Required<Seat>, n: number, how: Settled): void { if (!this.ended) this.write({ e: "settled", side, role, n, how }); }

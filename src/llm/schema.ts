@@ -22,8 +22,15 @@ export const ReplySchema = z.object({
   orders: z.array(OrderSchema),
 });
 
+/** What a general can say besides: `done` and `re` are numbers of orders from its commander, those that are over and the one that `say` is about. */
+export const GeneralSchema = ReplySchema.extend({
+  ask: z.array(z.object({ to: z.string(), text: z.string() })).optional(),
+  done: z.array(z.number()).optional(),
+  re: z.number().optional(),
+});
+
 export type LlmOrder = z.infer<typeof OrderSchema>;
-export type LlmReply = z.infer<typeof ReplySchema>;
+export type LlmReply = z.infer<typeof GeneralSchema>;
 
 /** What is known of a turn besides the orders in it. A failed turn has whatever part of this there was. */
 export interface TurnInfo {
@@ -36,6 +43,8 @@ export interface TurnResult extends TurnInfo { reply: LlmReply; unread: Unread[]
 /** An order that could not be read, and its place among all in the answer. */
 export interface Unread { at: number; order: unknown; why: string }
 
+/** The numbers in 3, "3", "#3" or a list of these. */
+const numbers = (v: unknown): number[] => (Array.isArray(v) ? v : [v]).flatMap((n) => (/^\s*#?\d+\s*$/.test(String(n)) ? [Number(String(n).replace("#", ""))] : []));
 /** Pull the JSON object out of a text reply and check it. Bad single orders are dropped, not fatal: `unread` gets them. */
 export function parseReply(text: string, unread: Unread[] = []): LlmReply {
   const a = text.indexOf("{"), b = text.lastIndexOf("}");
@@ -50,5 +59,6 @@ export function parseReply(text: string, unread: Unread[] = []): LlmReply {
     unread.push({ at, order: o ?? null, why: r.error.issues.map((i) => [...i.path, i.message].join(": ")).join("; ") });
     return [];
   });
-  return ReplySchema.parse({ ...raw, plan: String(raw.plan ?? ""), notes: raw.notes == null ? undefined : String(raw.notes), say: raw.say == null ? undefined : String(raw.say), orders: good });
+  const list = <T,>(l: T[]) => (l.length ? l : undefined), ask = (Array.isArray(raw.ask) ? raw.ask : [raw.ask]).flatMap((a) => (a?.to && a.text ? [{ to: String(a.to), text: String(a.text) }] : []));
+  return GeneralSchema.parse({ ...raw, plan: String(raw.plan ?? ""), notes: raw.notes == null ? undefined : String(raw.notes), say: raw.say == null ? undefined : String(raw.say), ask: list(ask), done: list(numbers(raw.done)), re: numbers(raw.re)[0], orders: good });
 }

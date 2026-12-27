@@ -18,8 +18,10 @@ export interface Contestant {
   /** none for a "model": its generals have nobody over them */ model?: string; effort?: string; /** least number of game seconds from one report to the next */ gap?: number; /** how it was told to play */ style?: string;
   /** under a person or a top general, or alone */ generals?: GeneralInfo[];
 }
+/** Stands in `said` for whoever leads the generals of a side: a person, or a model over them. */
+export const LEAD = "lead";
 /** One of several models that lead a side together, each a part of its units. */
-export interface GeneralInfo { /** no other general of the side has it, and it is never "lead", which has a meaning of its own in `said` */ role: string; name: string; model: string; effort?: string }
+export interface GeneralInfo { /** no other general of the side has it, and it is never `LEAD` */ role: string; name: string; model: string; effort?: string }
 /** All there is to know of a type, as it was when the match was played: a log from before a field was added does not have it. */
 export type TypeInfo = UnitDef;
 export interface MatchInfo {
@@ -75,6 +77,8 @@ type Entry =
 export type Line = { tick: number } & Entry;
 /** Who of a side a model is. No role: its only model, or the top general. */
 export interface Seat { side: number; role?: string }
+/** What tells one model of a match from the others. */
+export const seatKey = ({ side, role }: Seat): string => (role === undefined ? `${side}` : `${side} ${role}`);
 /** The general said that it is done, its leader called it off, too many newer ones came, or it was a question and has its answer. A log can have other texts here. */
 export type Settled = "done" | "calledOff" | "pushedOut" | "answered";
 /** What became of an order in an answer. `why` can also stand with one that was "taken": then it is only a remark. One that cannot be read is given as the model wrote it. */

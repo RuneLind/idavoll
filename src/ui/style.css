@@ -168,3 +168,26 @@ dialog { background: #10171b; color: var(--text); border: 1px solid var(--line2)
 }
 @media (pointer: coarse) and (max-width: 900px) { #panel { flex-wrap: wrap; } #info { flex: 1; } #build { flex-basis: 100%; max-height: 251px; border-top: 1px solid var(--line); } #panel > #build { border-left: 0; } }
 @media (prefers-reduced-motion: no-preference) { #stall { animation: warn 1.6s ease-in-out infinite; } @keyframes warn { 50% { background: #8a2d1e; } } }
+
+/* your generals. The panel is as high as the column lets it be: the list of orders and the talk give way, and the field to write in never does */
+.side h3 { margin: 4px 0 0; font-size: 17px; font-weight: 600; }
+#staff { --c: var(--a); flex: 0 1 auto; min-height: 330px; display: flex; flex-direction: column; } #staff > * { flex: none; } #staff header { align-items: center; } #staff .fold { padding: 0 10px; line-height: 1.3; }
+#staff > .gens { flex: 0 1 auto; min-height: 96px; overflow-y: auto; } #staff > .talk { flex: 0 4 auto; min-height: 44px; max-height: 210px; display: flex; flex-direction: column-reverse; } /* so the last line stays in sight, also when the panel shrinks */
+#staff .gen { display: block; width: 100%; margin-top: 5px; padding: 3px 8px; text-align: left; line-height: 1.2; color: var(--mute); } #staff .gen b { color: var(--text); font-weight: 600; font-size: 17px; } #staff .gen.on { border-color: var(--a); background: #1b2c36; } #staff .gen .st { float: right; font-size: 14px; } #staff .gen .plan { display: block; font-size: 14px; }
+#staff ul { list-style: none; margin: 2px 0 0; padding: 0 0 0 9px; font-size: 15px; } #staff li { display: flex; gap: 6px; justify-content: space-between; align-items: center; margin-top: 2px; line-height: 1.15; color: var(--volt); } #staff li span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; } #staff li button { flex: none; padding: 0 7px; line-height: 1.2; }
+#staff .talk > div { display: grid; gap: 4px; } #staff .talk p { overflow-wrap: anywhere; } #staff .talk b { font-weight: 600; } #staff .talk .me b { color: var(--a); } #staff .talk :is(.ask, .note, i) { color: var(--mute); }
+#staff .place { min-height: 0; padding: 0 2px; border: 0; background: none; text-decoration: underline dotted; text-underline-offset: 3px; } #staff .hand { margin-top: 6px; padding: 2px 8px; } #staff small:empty { display: none; } #staff small { margin-top: 5px; }
+#staff.folded { flex: none; min-height: 0; } #staff.folded header { position: absolute; right: 11px; } #staff.folded :is(h3, label, .hand, small, ul, .gen > :not(b), .talk p:not(:last-child)) { display: none; }
+#staff.folded .gens { display: flex; gap: 3px; min-height: 0; margin-right: 42px; } #staff.folded .gen { width: auto; margin: 0; padding: 1px 4px; } #staff.folded .gen b { font-size: 15px; } #staff.folded .talk { min-height: 0; max-height: 41px; }
+/* the column ends above the panel of what is selected, which is higher in a narrow window */
+#right:has(#staff:not([hidden])) { max-height: calc(100% - 192px); } #right:has(#staff:not([hidden])) #llms { flex: 0 1 auto; min-height: 96px; }
+@media (max-width: 1180px) { #right:has(#staff:not([hidden])) { max-height: calc(100% - 330px); } } @media (max-width: 880px) { #right:has(#staff:not([hidden])) { max-height: calc(100% - 440px); } }
+@media (pointer: coarse) {
+  #staff { min-height: 360px; } #staff.folded .gens { margin-right: 50px; } #staff .place { min-height: 0; } #staff li button { min-width: 44px; }
+  #right:has(#staff:not([hidden], .folded)) { z-index: 1; max-height: calc(100% - 66px) !important; } /* over the buttons, until it is folded again */
+}
+/* no room for the card of a model below the panel, so it goes beside it */
+@media (pointer: coarse) and (max-height: 1000px) {
+  #right:has(#staff:not([hidden])):has(#llms > *) { width: 468px; flex-direction: row-reverse; align-items: flex-start; pointer-events: none; } #right:has(#staff:not([hidden])):has(#llms > *) > * { width: 230px; max-height: calc(100dvh - 66px); pointer-events: auto; }
+  #hud:has(#staff:not([hidden])):has(#llms > *) #toasts { max-width: calc(100% - var(--clock) - 508px); }
+}

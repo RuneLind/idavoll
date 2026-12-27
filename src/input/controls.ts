@@ -142,6 +142,8 @@ export class Controls {
     o.viewer = viewer; o.plans = viewer >= 0 && viewer !== this.side;
   }
 
+  /** The place under the pointer. None when it is not over the map, or it is a finger. */
+  get pointed(): { x: number; z: number } | null { return this.onMap && !this.finger ? this.scene.cam.pick(this.mx, this.my) : null; }
   get selection(): Unit[] { return [...this.overlay.selected].map((id) => this.sim.get(id)).filter((u): u is Unit => !!u); }
   select(ids: Iterable<number>, add = false): void {
     if (!add) this.overlay.selected.clear();

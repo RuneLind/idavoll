@@ -46,3 +46,9 @@ test("those that nobody has used for five minutes are ended by the clean-up, and
   const t = table(); t.open("a"); t.wait(1); t.open("b"); t.wait(299.5); t.all.tidy(); expect(t.ended).toEqual(["a"]);
   t.wait(1); t.all.tidy(); expect(t.ended).toEqual(["a", "b"]);
 });
+test("when it is full and the new one cannot begin, nobody else has lost theirs", () => {
+  const t = table(); t.open(...eight("a"), ...eight("b")); t.wait(61);
+  expect(() => t.all.open(() => { throw new Error("no claude"); })).toThrow("no claude");
+  expect(t.ended).toEqual([]); expect(t.busy("a0")).toBe(false);
+  expect([t.open("c"), t.ended]).toEqual([true, ["a0"]]);
+});

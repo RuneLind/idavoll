@@ -1,0 +1,276 @@
+/**
+ * Models that each lead a part of a side, and take orders in words from whoever leads it. When each of them gets a
+ * report, what it may say, what it asks of the others, and whose units are whose. Nothing here knows of a page.
+ */
+import { wasOnce } from "../sim/defs.ts";
+import type { Happening, Sim, Unit } from "../sim/sim.ts";
+import { LEAD, type GeneralInfo, type Settled } from "../record/log.ts";
+import type { Recorder } from "../record/recorder.ts";
+import { LlmCommander } from "./commander.ts";
+import { Conversation, type Open } from "./conversation.ts";
+import { LETTERS, sectorSide } from "./places.ts";
+import { ROLES, fighting, roleBrief, type Leader, type Role } from "./role.ts";
+
+/** An order in words, without the name it was for. `text`: as the general has it. `fresh`: no report that was answered has had it. */
+export interface Kept { n: number; words: string; text: string; tick: number; fresh: boolean }
+/** One line of the talk. "note": from the game. `idle`: it answers a new order, and nobody has been given an order for that. */
+export interface StaffLine { kind: "me" | "say" | "ask" | "note"; who: string; text: string; at: number; idle?: boolean }
+interface Request { from: General; text: string }
+
+/** Ticks. Between two reports: at least, and at most when nothing happens. */
+const LEAST = 20, MOST = 120;
+/** Ticks between two things said unasked, two about the same order or the Jarl under fire, and two requests that say the same. */
+const QUIET = 200, ABOUT = 100, AGAIN = 300;
+/** Ticks without work until a builder or a building goes back to its general. */
+const BACK = 100;
+/** Orders in words that one general can have. */
+const ORDERS = 8;
+/** Sectors from home: as far as a general may send the Jarl, and from where the game sends it back. */
+const NEAR = 1.7, FAR = 2.2;
+/** Stands for an order in what was said about each: that the Jarl is under fire. */
+const FIRE = -1;
+
+const asks = (o: Kept) => /\?\s*$/.test(o.words);
+const words = (s: string) => new Set(s.toLowerCase().match(/\p{L}{3,}/gu) ?? []);
+/** Do two lines say about the same? */
+const alike = (a: string, b: string) => { const x = words(a), y = words(b); let n = 0; for (const w of x) n += +y.has(w); return a === b || n / Math.max(1, Math.min(x.size, y.size)) > 0.6; };
+/** Types as a player reads them. */
+const tidy = (s: string, most: number) => s.trim().slice(0, most).replaceAll("_", " ");
+
+export class General extends Conversation {
+  /** those in force, the oldest first */
+  orders: Kept[] = [];
+  plan = "";
+  /** it has had its last turn, and leads nobody any more */
+  spent = false;
+  private calledOff: Kept[] = [];
+  private requests: Request[] = [];
+  /** what the report that is on its way brought as new */
+  private sent: { orders: Kept[]; calledOff: Kept[]; requests: Request[] } = { orders: [], calledOff: [], requests: [] };
+  private count = 0;
+  /** from when the pause between two reports counts */
+  private from = -LEAST;
+  private seen = "";
+  /** there is something that it should hear at once */
+  private stirred = true;
+  private spoke: number;
+  private lately: string[] = [];
+  private about = new Map<number, number>();
+
+  constructor(sim: Sim, side: number, readonly duty: Role, model: string, effort: string, private staff: Staff, rec: Recorder | null, open: Open) {
+    super(sim, side, duty.id, new LlmCommander(sim, side, duty.id, { bar: (u, to) => staff.bar(duty, u, to), fights: duty.id !== "economy", more: () => this.more() }), { model, effort, general: true }, rec, open);
+    this.spoke = sim.tick;
+  }
+
+  /** What it is at, when that is worth a word. */
+  get state(): string { return this.spent ? "turn limit reached" : this.error ? (this.full ? "no room on the server" : this.error) : this.busy ? "thinking" : ""; }
+
+  hear(said: string, text: string): void {
+    const o: Kept = { n: ++this.count, words: said, text, tick: this.sim.tick, fresh: true };
+    this.orders.push(o);
+    this.rec?.said({ side: this.side, role: this.role }, text, { by: LEAD, n: o.n });
+    this.stirred = true;
+    if (this.orders.length <= ORDERS) return;
+    const [old] = this.orders;
+    this.settle(old!, "pushedOut");
+    this.staff.write("note", this.duty.name, `can keep ${ORDERS} orders, so this one is no longer in force: “${old!.words}”`);
+  }
+  /** The general is told, unless it never had that order. */
+  callOff(n: number): void {
+    const o = this.orders.find((v) => v.n === n);
+    if (!o) return;
+    this.settle(o, "calledOff");
+    if (o.fresh && !this.sent.orders.includes(o)) return;
+    this.calledOff.push(o); this.stirred = true;
+  }
+  private settle(o: Kept, how: Settled): void { this.orders = this.orders.filter((v) => v !== o); this.rec?.settled({ side: this.side, role: this.duty.id }, o.n, how); }
+  /** Asks another general for something. */
+  asks(g: General, text: string): void { g.requests.push({ from: this, text }); g.stirred = true; this.rec?.said({ side: this.side, role: g.role }, text, { by: this.duty.id }); }
+
+  /** What would make a report worth while: when this changes there is something to think about. */
+  private look(): string {
+    const { sim, side } = this, p = sim.players[side]!, mine = sim.units.filter((u) => u.owner === side && !u.dead && u.progress >= 1), led = mine.filter((u) => !this.staff.bar(this.duty, u)), idle = led.filter((u) => !u.orders.length), ids = (us: Unit[]) => us.map((u) => u.id);
+    const foes = sim.units.filter((u) => u.owner !== side && !u.dead && u.def.cls !== "building" && sim.sees(side, u));
+    switch (this.duty.id) {
+      case "economy": return [ids(idle.filter((u) => u.def.build && !u.job)), p.eff < 0.9, p.metal > p.capM * 0.95, mine.filter((u) => wasOnce(u.def, "mex")).length, led.length, this.underFire()].join("|");
+      case "scouting": return [ids(led), ids(idle), [...new Set(foes.map((u) => u.def.id))].sort(), Math.round(foes.length / 4)].join("|");
+      case "war": return [ids(led.filter((u) => u.def.build && !u.making && !u.queue.length)), Math.round(idle.filter(fighting).length / 4), Math.round(foes.length / 3), Math.round(led.filter(fighting).length / 4), this.underFire()].join("|");
+    }
+  }
+  private underFire(): boolean { const jarl = this.sim.commander(this.side); return !!jarl && this.sim.tick - jarl.lastHit < 50; }
+
+  /** Before every step of the match. */
+  tick(): void {
+    const { sim } = this, since = sim.tick - this.from;
+    if (sim.over || this.spent) return;
+    if (this.ready) return this.obey();
+    if (!this.busy && ((this.stirred && since >= 0) || since >= MOST || (since >= LEAST && sim.tick % 5 === 0 && this.look() !== this.seen))) this.go();
+  }
+  /** While the match stands still: only what its leader has said is heard and answered, or two generals could talk for as long as that lasts. */
+  inPause(): void {
+    if (this.sim.over || this.spent) return;
+    if (this.ready) return this.obey();
+    if (!this.busy && this.fails < 2 && (this.calledOff.length || this.orders.some((o) => o.fresh))) this.go();
+  }
+  private go(): void { this.from = this.sim.tick; this.stirred = false; this.seen = this.look(); void this.ask(); }
+
+  protected system(): string { return roleBrief(this.sim, this.side, this.duty, this.staff.generals.map((g) => g.duty), this.staff.leader); }
+  /** The last lines of its report. */
+  private more(): string[] {
+    const { orders, calledOff, requests, staff, sim } = this, from = staff.leader.called.toUpperCase(), others = staff.generals.filter((g) => g !== this && g.plan);
+    this.sent = { orders: orders.filter((o) => o.fresh), calledOff: [...calledOff], requests: [...requests] };
+    return [
+      ...(this.duty.id === "scouting" ? [staff.watch.line()] : []),
+      ...(others.length ? [`THE OTHER GENERALS ${others.map((g) => `${g.duty.name} (${g.duty.title}): ${g.plan.slice(0, 160)}`).join(" | ")}`] : []),
+      ...(requests.length ? [`REQUEST FROM ANOTHER GENERAL ${requests.map((r) => `${r.from.duty.name}: ${JSON.stringify(r.text)}`).join(" ")}`] : []),
+      ...(calledOff.length ? [`CALLED OFF BY ${from}, so stop what is done for it\n${calledOff.map((o) => `${o.n} ${JSON.stringify(o.text)}`).join("\n")}`] : []),
+      ...(orders.length ? [`ORDERS FROM ${from}, newest last\n${orders.map((o) => `${o.n} ${o.fresh ? "NEW" : `(${Math.round((sim.tick - o.tick) / 10)} s ago)`} ${JSON.stringify(o.text)}`).join("\n")}`] : []),
+    ];
+  }
+
+  /** The report has told nobody anything, so what was new in it still is. */
+  protected failed(why: string): void {
+    this.sent = { orders: [], calledOff: [], requests: [] };
+    this.calledOff = this.calledOff.filter((o) => !o.fresh);
+    this.from = this.sim.tick + Math.min(300, 20 * this.fails); this.stirred = true;
+    if (this.fails === 2) this.staff.write("note", this.duty.name, `does not answer: ${why.slice(0, 200)}`);
+  }
+
+  private obey(): void {
+    const { reply: r, unread } = this.ready!, { sent, brain, staff, sim } = this;
+    this.ready = null;
+    brain.execute(r, unread);
+    this.rec?.orders(this, brain.turn, brain.outcomes, unread);
+    for (const o of sent.orders) o.fresh = false;
+    this.calledOff = this.calledOff.filter((o) => !sent.calledOff.includes(o));
+    this.requests = this.requests.filter((q) => !sent.requests.includes(q));
+    this.sent = { orders: [], calledOff: [], requests: [] };
+    this.plan = r.plan.slice(0, 200);
+
+    const say = tidy(r.say ?? "", 300), known = this.orders.filter((o) => !o.fresh), about = known.find((o) => o.n === r.re)?.n;
+    const answers = say ? known.filter(asks) : [];
+    for (const o of answers) this.settle(o, "answered");
+    for (const o of known) if (!asks(o) && r.done?.includes(o.n)) this.settle(o, "done"); // a question is over with its answer, and not before
+    let shown = false;
+    if (say) {
+      const re = this.underFire() && /jarl|commander/i.test(say) ? FIRE : about, wait = say.includes("?") ? 0 : re === undefined ? this.spoke + QUIET : (this.about.get(re) ?? -ABOUT) + ABOUT;
+      shown = !!sent.orders.length || !!answers.length || (sim.tick >= wait && this.isNew(say));
+      if (shown) { this.say(say, sent.orders.some((o) => this.orders.includes(o)) && !brain.outcomes.some((o) => o.got === "taken" || o.got === "part")); this.spoke = sim.tick; if (re !== undefined) this.about.set(re, sim.tick); }
+    }
+    const asked = (r.ask ?? []).map((a) => staff.pass(this, a.to, a.text.slice(0, 200)));
+    // a small model says that it asks another general, and then does not: in 20 of 35 cases
+    for (const g of staff.generals) if (say && g !== this && !g.spent && !asked.includes(g) && new RegExp(`\\b${g.duty.name}\\b`).test(say)) staff.pass(this, g.duty.name, say, !shown);
+    if (this.turns < sim.map.size.turns) return;
+    this.spent = true;
+    for (const { from, text } of this.requests.splice(0)) from.tell(text);
+  }
+  private isNew(line: string): boolean { return !this.lately.some((l) => alike(l, line)); }
+  private say(line: string, idle = false): void {
+    this.lately = [...this.lately.slice(-4), line];
+    this.staff.write("say", this.duty.name, line, idle);
+    this.rec?.said({ side: this.side }, line, { by: this.duty.id });
+  }
+  /** What nobody else can do for it, so its leader has to know. */
+  tell(text: string): void { const line = tidy(text, 300); if (this.isNew(line)) this.say(line); }
+}
+
+/** What has been in sight, by sector: a scout has to know where nobody has looked for long. */
+class Watch {
+  private seen = new Map<string, number>();
+  private sectors: { name: string; cells: number[] }[] = [];
+  constructor(private sim: Sim, private side: number) {
+    const { cols } = sim.map.size, n = cols / 16;
+    for (let r = 0; r < 16; r++) for (let c = 0; c < 16; c++) {
+      const cells = Array.from({ length: n * n }, (_, i) => (r * n + Math.floor(i / n)) * cols + c * n + (i % n));
+      if (cells.filter((i) => sim.map.blocked[i]).length <= cells.length / 2) this.sectors.push({ name: `${LETTERS[c]}${r + 1}`, cells }); // else it is water or cliff
+    }
+  }
+  note(): void { const { visible } = this.sim.players[this.side]!; for (const { name, cells } of this.sectors) if (cells.filter((i) => visible[i]).length > cells.length / 4) this.seen.set(name, this.sim.tick); }
+  line(): string {
+    const ago = this.sectors.map(({ name }) => ({ name, t: this.sim.tick - (this.seen.get(name) ?? -Infinity) })), never = ago.filter((s) => s.t === Infinity), old = ago.filter((s) => s.t > 600 && s.t < Infinity).sort((a, b) => b.t - a.t).slice(0, 40);
+    return `SECTORS NEVER SEEN ${never.map((s) => s.name).join(" ") || "none"}. NOT SEEN FOR OVER A MINUTE ${old.map((s) => `${s.name}(${Math.round(s.t / 10)}s)`).join(" ") || "none"}`;
+  }
+}
+
+/** The generals of one side. */
+export class Staff {
+  readonly generals: General[];
+  readonly log: StaffLine[] = [];
+  readonly watch: Watch;
+  /** units that their leader has given an order without them, and when each was last seen at work for that. They are the leader's own until they go back */
+  private hand = new Map<number, number>();
+  private passed: { key: string; text: string; tick: number }[] = [];
+
+  constructor(private sim: Sim, readonly side: number, picks: GeneralInfo[], readonly leader: Leader, rec: Recorder | null, open: Open) {
+    this.watch = new Watch(sim, side);
+    this.generals = ROLES.flatMap((r) => picks.filter((p) => p.role === r.id).map((p) => new General(sim, side, r, p.model, p.effort ?? "low", this, rec, open)));
+    const before = sim.watch; // the recorder's
+    sim.watch = (h) => { before?.(h); this.heard(h); };
+  }
+
+  /** @param who "economy" and so on, or "" for all. A general that the text begins with goes before that. @param here what "here" and "these" mean now */
+  tell(who: string, text: string, here = ""): void {
+    const call = (g: General) => new RegExp(`^\\s*${g.duty.name}\\b[\\s,.:!]*`, "i"), named = this.generals.find((g) => call(g).test(text)), words = (named && text.replace(call(named), "")) || text, whom = named ? [named] : this.generals.filter((g) => !who || g.role === who), able = whom.filter((g) => !g.spent);
+    this.write("me", whom.length === 1 ? whom[0]!.duty.name : "all", words);
+    if (!able.length) this.write("note", whom.map((g) => g.duty.name).join(" and "), "can take no more orders: the turn limit is reached");
+    for (const g of able) g.hear(words, here ? `${text} (${here})` : text);
+  }
+  /** Brings a request to another general, or to whoever leads when there is no such general. The same one again is left out. Gives back who has it. */
+  pass(from: General, to: string, text: string, show = true): General | undefined {
+    const g = this.generals.find((o) => o !== from && !o.spent && [o.duty.name, o.duty.id, o.duty.title].some((n) => n.toLowerCase() === to.trim().toLowerCase())), { tick } = this.sim;
+    if (!g) { from.tell(text); return; }
+    this.passed = this.passed.filter((p) => tick - p.tick < AGAIN);
+    const key = `${from.role} ${g.role}`;
+    if (this.passed.some((p) => p.key === key && alike(p.text, text))) return g;
+    this.passed.push({ key, text, tick });
+    if (show) this.write("ask", `${from.duty.name} to ${g.duty.name}`, tidy(text, 300));
+    from.asks(g, text);
+    return g;
+  }
+  write(kind: StaffLine["kind"], who: string, text: string, idle = false): void { this.log.push({ kind, who, text, at: this.sim.time, ...(idle && { idle }) }); if (this.log.length > 200) this.log.splice(0, 60); }
+
+  // -------------------------------------------------------------------- units
+
+  /** An order that comes from no model and no rule takes the units it is given to. */
+  private heard(h: Happening): void {
+    if (h.e !== "command" || h.player !== this.side || h.from || h.answer !== null) return;
+    for (const id of h.took ?? ("units" in h.cmd ? h.cmd.units : [h.cmd.factory])) this.hand.set(id, this.sim.tick);
+  }
+  /** Who would lead it, if nobody had taken it. */
+  private of(u: Unit): General | undefined { return u.owner === this.side ? this.generals.find((g) => !g.spent && g.duty.owns(u)) : undefined; }
+  /** The general who leads it, "you" when it has been taken from one, or "" when none would. */
+  leads(u: Unit): string { const g = this.of(u); return !g ? "" : this.hand.has(u.id) ? "you" : g.duty.name; }
+  /** How many have been taken from a general. */
+  get taken(): number { let n = 0; for (const id of this.hand.keys()) { const u = this.sim.get(id); if (u && this.of(u)) n++; } return n; }
+  giveBack(): void { this.hand.clear(); }
+  private fromHome(p: { x: number; z: number }): number { const { starts, size } = this.sim.map, home = starts[this.side]!; return Math.hypot(p.x - home.x, p.z - home.z) / sectorSide(size); }
+  /** Why a general may not give a unit an order (see `Part`). */
+  bar(role: Role, u: Unit, to?: { x: number; z: number }): string | null {
+    if (!role.owns(u)) return "not under your command";
+    if (this.hand.has(u.id)) return `follows ${this.leader.called} now`;
+    return to && u.def.id === "commander" && this.fromHome(to) > NEAR ? "the Jarl stays within two sectors of home: send an engineer" : null;
+  }
+
+  tick(): void {
+    const { sim } = this;
+    if (sim.tick % 10 === 0) this.watch.note();
+    for (const [id, at] of this.hand) {
+      const u = sim.get(id);
+      if (!u || u.dead) this.hand.delete(id);
+      else if (u.orders.length || u.making || u.queue.length) this.hand.set(id, sim.tick);
+      else if (!fighting(u) && sim.tick - at >= BACK && !(u.def.id === "commander" && this.fromHome(u) > NEAR)) this.hand.delete(id);
+    }
+    this.sendHome();
+    for (const g of this.generals) g.tick();
+  }
+  /** The match is lost with the Jarl, so a general's stays near home: also one that was given back too far out, or has followed something. */
+  private sendHome(): void {
+    const { sim, side } = this, jarl = sim.commander(side), g = jarl && this.of(jarl), home = sim.map.starts[side]!, way = jarl?.orders[0];
+    if (!jarl || !g || this.hand.has(jarl.id) || this.fromHome(jarl) <= FAR || (way?.t === "move" && way.x === home.x && way.z === home.z)) return;
+    sim.issue(side, { c: "order", units: [jarl.id], order: { t: "move", ...home } }, { rule: "the Jarl stays near home", role: g.role });
+    g.brain.warn("the Jarl was too far out, so the game has sent it home: it stays within two sectors of home, send an engineer");
+  }
+  /** In every frame in which the match stands still. */
+  inPause(): void { for (const g of this.generals) g.inPause(); }
+  close(): void { for (const g of this.generals) g.close(); }
+}

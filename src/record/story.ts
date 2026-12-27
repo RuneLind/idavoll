@@ -5,7 +5,7 @@ import type { LlmOrder } from "../llm/schema.ts";
 import type { DefId, Size } from "../sim/defs.ts";
 import { shortOf } from "../sim/short.ts";
 import type { Command, Player } from "../sim/sim.ts";
-import { sizeOf, type Contestant, type Economy, type Fate, type Line, type MatchInfo, type Seat, type TypeInfo, type readLog } from "./log.ts";
+import { LEAD, seatKey, sizeOf, type Contestant, type Economy, type Fate, type Line, type MatchInfo, type Seat, type TypeInfo, type readLog } from "./log.ts";
 
 type Of<E extends Line["e"]> = Extract<Line, { e: E }>;
 type Got = Fate["got"];
@@ -339,7 +339,7 @@ export type Tab = "Turns" | "Orders" | "Units" | "Economy";
 export type Mark = { tick: number; lane: number; text: string } & ({ loss: Life; order?: undefined } | { order: OrderRow; loss?: undefined });
 export const marksOf = (s: Story): Mark[] => [
   ...s.losses.map((loss) => ({ tick: loss.gone!.tick, lane: loss.side * 2, loss, text: `${unitName(s, loss.id, loss.gone!.tick)} of ${HOUSE[loss.side]} was lost to ${lostTo(s, loss.gone!, loss.side)}` })),
-  ...s.orders.filter((r) => kindOf(r) === "refused").map((order) => ({ tick: order.tick, lane: order.side * 2 + 1, order, text: `${order.role === undefined || order.rule !== undefined ? "" : `${generalName(s, order.side, order.role)} of `}${HOUSE[order.side]} was refused “${orderText(s, order)}”: ${order.why ?? ""}` })),
+  ...s.orders.filter((r) => kindOf(r) === "refused").map((order) => ({ tick: order.tick, lane: order.side * 2 + 1, order, text: `${order.role === undefined ? HOUSE[order.side] : order.rule === undefined ? `${generalName(s, order.side, order.role)} of ${HOUSE[order.side]}` : `The game, for ${generalName(s, order.side, order.role)} of ${HOUSE[order.side]},`} was refused “${orderText(s, order)}”: ${order.why ?? ""}` })),
 ];
 /** The view a click on a mark leads to. It is the one that is open if that can show the thing itself, and else the one where the thing always is. */
 export const leadsTo = ({ loss, order }: Mark, open: Tab): Tab => (loss ? "Units" : open === "Turns" && order.turn?.asked[order.place!] ? "Turns" : "Orders");
@@ -369,7 +369,7 @@ export function seatName(s: Sides, of: Seat): string {
 /** Has it anybody over it, or generals under it? Then it speaks with more than the other side. */
 export const inStaff = (s: Sides, { side, role }: Seat): boolean => role !== undefined || !!s.sides[side]!.roles.length;
 /** The order in words that has this number. */
-export const orderedBy = (m: Model | undefined, n: number): Said | undefined => m?.said.findLast((v) => v.by === "lead" && v.n === n);
+export const orderedBy = (m: Model | undefined, n: number): Said | undefined => m?.said.findLast((v) => v.by === LEAD && v.n === n);
 
 const answerIn = (text: string) => JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as Record<string, unknown>;
 /** The orders in an answer that was not used, as the model wrote them. None: they cannot be read. `parseReply` checks them for a match, but it would make the page a third larger. */
@@ -392,8 +392,10 @@ export function saidIn(text = ""): { plan?: string; notes?: string; say?: string
   } catch { return {}; }
 }
 
+/** Did the game keep back what a general said in this turn to the person who leads it? It writes down what it shows, tidied up and cut. */
+export const keptBack = (s: Story, t: Turn, say?: string): boolean => !!say && t.role !== undefined && t.done !== undefined && s.sides[t.side]!.who === "person" && !s.lines.some((l) => l.e === "said" && l.tick === t.done && l.to === t.side && l.role === undefined && l.by === t.role && say.replaceAll("_", " ").trim().startsWith(l.text));
+
 /** What tells a turn or an order from the others, also in a log that was read again when there was more of it. */
-export const seatKey = ({ side, role }: Seat): string => (role === undefined ? `${side}` : `${side} ${role}`);
 export const turnKey = (t: Pick<Turn, "side" | "role" | "turn" | "tick">): string => `${seatKey(t)} ${t.turn} ${t.tick}`;
 export const orderKey = (r: OrderRow): string => (r.cmd ? `${r.line}` : `${r.line} ${r.place}`);
 

@@ -95,3 +95,21 @@ test("a model is asked until it has had the turns that a map of its size has, an
     d.close();
   }
 });
+
+test("a turn that failed has told an LLM player nothing, and only one that it was asked in is its fault", async () => {
+  const sim = new Sim(7, [{ name: "A" }, { name: "B" }]), reports: string[] = [], status = [0, 410, 502, 0]; let full = true;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (url.endsWith("/open")) return full ? Response.json({ error: "no room" }, { status: 429 }) : Response.json({ id: "x" });
+    if (url.endsWith("/close")) return Response.json({ ok: true });
+    reports.push(JSON.parse(String(init.body)).report); const s = status.shift();
+    return s ? Response.json({ error: s === 410 ? "gone" : "Overloaded" }, { status: s }) : Response.json({ reply: { plan: "", orders: reports.length === 1 ? [{ do: "build", what: "castle" }] : [] }, unread: [], ms: 1, costUsd: null });
+  }) as unknown as typeof fetch;
+  const d = new LlmDriver(sim, 0, { model: "m", effort: "low", style: "", gap: 0, wait: false }), on = async (n: number) => { for (let i = 0; i < n; i++) { d.tick(); sim.step(); await new Promise((ok) => setTimeout(ok, 1)); } };
+  d.hear("give up"); await on(30); expect([d.error, reports]).toEqual(["no contact", []]);
+  full = false; for (let i = 0; i < 400 && reports.length < 4; i++) await on(1);
+  d.close(); const [a, b, c, e] = reports as [string, string, string, string], blamed = "your last answer was not usable (Overloaded)", castle = 'no structure called "castle"';
+  expect(a).toContain("give up"); expect(a).not.toContain("not usable");
+  expect([b.includes(castle), b.includes("give up"), b.includes("not usable")]).toEqual([true, false, false]);
+  expect([c.includes(castle), c.includes("not usable")]).toEqual([true, false]); // the server had closed the conversation
+  expect([e.includes(castle), e.includes(blamed)]).toEqual([true, true]);
+});
