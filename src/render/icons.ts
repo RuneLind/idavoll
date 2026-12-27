@@ -26,6 +26,7 @@ const draw: Record<DefId, (c: Ctx) => void> = {
   tank: (c) => { diamond(c, 26); ink(c, 5); line(c, -12, 0, 0, -11, 12, 0); line(c, -12, 10, 0, -1, 12, 10); },
   artillery: (c) => { diamond(c); ink(c, 5); dot(c, 0, 5, 5); line(c, 0, 5, 0, -13); },
   flak: (c) => { diamond(c); ink(c, 5); line(c, 0, 11, 0, -10); line(c, -7, -2, 0, -10, 7, -2); },
+  mobile_radar: (c) => { diamond(c); ink(c, 4); c.beginPath(); c.arc(0, 7, 12, 3.9, 5.5); c.stroke(); dot(c, 0, 6, 4); },
   heavy_tank: (c) => { diamond(c, 26); ink(c, 6); line(c, -13, 0, 0, -12, 13, 0); poly(c, [[0, -2], [13, 9], [0, 19], [-13, 9]]); c.fill(); },
   sniper: (c) => { diamond(c); ink(c, 4); c.beginPath(); c.arc(0, 0, 7, 0, 7); c.stroke(); line(c, 0, -15, 0, 15); line(c, -15, 0, 15, 0); },
   engineer_2: (c) => { diamond(c, 26); ink(c, 9); line(c, -14, 0, 14, 0); line(c, 0, -14, 0, 14); },

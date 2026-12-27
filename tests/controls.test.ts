@@ -152,11 +152,11 @@ test("each thing a factory can make has a key of its own, none of them one that 
   for (const d of Object.values(DEFS)) if (d.build && d.cls === "building") {
     const keys = factoryMenu([s.spawn(d.id, 0, e.x + 60, e.z, 1)], 0)!.choices.map((c) => c.key);
     const upgrade = d.build.options.findIndex((id) => DEFS[id].from), units = d.build.options.length - +(upgrade >= 0);
-    expect([d.id, keys]).toEqual([d.id, [...["q", "w", "e", "r", "a", "s", "d", "z", "", "", ""].slice(0, units), ...(upgrade < 0 ? [] : ["d"])]]); // an upgrade is last, and on D wherever it is. The units of a factory from the ninth on have no key left: F is full screen, X the army, C the commander, V the view
+    expect([d.id, keys]).toEqual([d.id, [...["q", "w", "e", "r", "a", "s", ...(upgrade < 0 ? ["d", "z"] : ["", ""]), "", "", "", ""].slice(0, units), ...(upgrade < 0 ? [] : ["d"])]]); // an upgrade is last, and on D wherever it is, and the units after the sixth have no key beside one. Those of another factory have none from the ninth on: F is full screen, X the army, C the commander, V the view
   }
   expect(factoryMenu([s.spawn("forge", 0, e.x + 60, e.z, 1)], 0)!.choices.map((c) => `${c.key} ${c.def}`)).toEqual(["q jotun", "w fenrir"]);
   const heavy = factoryMenu([s.spawn("land_factory_2", 0, e.x + 60, e.z, 1)], 0)!.choices;
-  expect(heavy.map((c) => `${c.key} ${c.def}`)).toEqual(["q engineer", "w scout", "e raider", "r tank", "a artillery", "s flak", "d heavy_tank", "z sniper", " engineer_2", " heavy_flak", " armed_engineer"]); // what comes later takes no key from what is there
+  expect(heavy.map((c) => `${c.key} ${c.def}`)).toEqual(["q engineer", "w scout", "e raider", "r tank", "a artillery", "s flak", "d heavy_tank", "z sniper", " engineer_2", " heavy_flak", " armed_engineer", " mobile_radar"]); // what comes later takes no key from what is there
 });
 
 test("the list of keys names each unit that has a button but no key", async () => {
@@ -1206,7 +1206,8 @@ test("H tells an Andvari to hold the area around the click, Shift adds one more,
   // with a Sindre beside it the panel shows what the Sindre can build, whichever was selected first
   const { foreman } = await import("../src/input/controls.ts"), two = s.spawn("engineer_2", 0, e.x, e.z + 40, 1);
   expect([foreman([e, two], 0)?.id, foreman([two, e], 0)?.id, foreman([e], 0)?.id]).toEqual([two.id, two.id, e.id]);
-  h.c.select([]); h.c.army(); expect(h.c.selection.map((u) => u.id)).toEqual([tank.id]); // a builder does not go along with the army
+  const vor = s.spawn("mobile_radar", 0, e.x, e.z + 60, 1);
+  h.c.select([]); h.c.army(); expect(h.c.selection.map((u) => u.id)).toEqual([tank.id, vor.id]); // a builder does not go along with the army, a Vor does
 });
 
 test("the help says for the upgrade key what can be upgraded", async () => {

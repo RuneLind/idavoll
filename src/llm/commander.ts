@@ -57,7 +57,7 @@ export class LlmCommander {
 
   private sector(x: number, z: number): string { return sectorOf(x, z, this.sim.map.size); }
   private mine(): Unit[] { return this.sim.units.filter((u) => u.owner === this.me && !u.dead); }
-  private fighters(us = this.mine()): Unit[] { return us.filter((u) => u.def.weapon && u.def.cls !== "building" && !u.def.build && u.progress >= 1); }
+  private fighters(us = this.mine()): Unit[] { return us.filter((u) => u.def.cls !== "building" && !u.def.build && u.progress >= 1); }
   private squadOf(id: number): string { for (const [n, s] of this.squads) if (s.has(id)) return n; return RESERVE; }
 
   /** The buildings on order, leaving out what these builders have to do. */

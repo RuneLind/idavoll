@@ -48,7 +48,7 @@ export const BARE: OutsetName = "bare";
 export const isOutset = (name: unknown): name is OutsetName => typeof name === "string" && Object.hasOwn(OUTSETS, name);
 
 export type DefId =
-  | "commander" | "engineer" | "scout" | "raider" | "tank" | "artillery" | "flak" | "heavy_tank" | "sniper" | "engineer_2" | "armed_engineer" | "heavy_flak" | "jotun" | "fenrir"
+  | "commander" | "engineer" | "scout" | "raider" | "tank" | "artillery" | "flak" | "mobile_radar" | "heavy_tank" | "sniper" | "engineer_2" | "armed_engineer" | "heavy_flak" | "jotun" | "fenrir"
   | "fighter" | "bomber" | "heavy_fighter" | "heavy_bomber"
   | "mex" | "mex_2" | "solar" | "fusion" | "fabricator" | "silo" | "radar" | "radar_2"
   | "land_factory" | "land_factory_2" | "air_factory" | "air_factory_2" | "forge"
@@ -155,6 +155,11 @@ const spec: Record<DefId, Spec> = {
     cls: "ground", metal: 125, energy: 1000, work: 110, hp: 560, radius: 6, height: 9, speed: 40, turn: 3, vision: 200,
     weapon: { kind: "missile", range: 230, damage: 48, reload: 0.9, speed: 330, splash: 22, hits: "air" },
   },
+  // a script does not make it
+  mobile_radar: {
+    name: "Vor", role: "mobile radar: shows contacts within 480, so that artillery can shoot at what nobody sees. Unarmed: it keeps behind those it is sent with",
+    cls: "ground", metal: 130, energy: 1150, work: 120, hp: 320, radius: 6.5, height: 11, speed: 28, turn: 2.4, vision: 170, radar: 480,
+  },
   heavy_tank: {
     name: "Berserk", role: "heavy tank: few and tough, breaks a line of tanks, loses to bastions and to long-range guns behind tanks",
     cls: "ground", level: 2, metal: 700, energy: 6500, work: 560, hp: 4500, radius: 10, height: 12, speed: 27, turn: 1.8, vision: 190,
@@ -250,13 +255,13 @@ const spec: Record<DefId, Spec> = {
   land_factory: {
     name: "Land factory", role: "builds ground units",
     cls: "building", metal: 480, energy: 900, work: 260, hp: 3000, radius: 38, height: 24, size: 5, vision: 150,
-    build: { power: 10, range: 0, options: ["engineer", "scout", "raider", "tank", "artillery", "flak", "land_factory_2"] },
+    build: { power: 10, range: 0, options: ["engineer", "scout", "raider", "tank", "artillery", "flak", "mobile_radar", "land_factory_2"] },
     store: { metal: 100, energy: 100 },
   },
   land_factory_2: {
     name: "Level 2 land factory", role: "builds ground units, the heavy ones and the heavy builder too, twice as fast",
     cls: "building", level: 2, from: "land_factory", metal: 700, energy: 5000, work: 450, hp: 6000, radius: 38, height: 24, size: 5, vision: 160,
-    build: { power: 20, range: 0, options: ["engineer", "scout", "raider", "tank", "artillery", "flak", "heavy_tank", "sniper", "engineer_2", "heavy_flak", "armed_engineer"] },
+    build: { power: 20, range: 0, options: ["engineer", "scout", "raider", "tank", "artillery", "flak", "heavy_tank", "sniper", "engineer_2", "heavy_flak", "armed_engineer", "mobile_radar"] },
     store: { metal: 100, energy: 100 },
   },
   air_factory: {

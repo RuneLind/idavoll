@@ -49,6 +49,7 @@ One zoom goes all the way from a single tank to the whole map, where units turn 
 | **Huskarl** | battle tank, the front line |
 | **Mjolnir** | artillery that outranges every tower, but is fragile and cannot hit what is close |
 | **Skjold** | mobile anti-air |
+| **Vor** | radar on wheels that goes with an army. It shows what is around as dots, so that Mjolnirs can shoot at what nobody sees. It has no weapon, and keeps behind those it is sent with |
 | **Berserk** | heavy tank, slow and tough, that breaks a line of Huskarls |
 | **Ull** | long-range gun that kills Berserks from behind the line, but is fragile and slow to reload |
 | **Sindre** | heavy builder that works three times as fast as a Brokk, and the only one that can start a bastion, a fusion plant or a Forge |

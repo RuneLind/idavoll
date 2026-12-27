@@ -116,8 +116,10 @@ describe("report", () => {
 
   test("the brief says what each factory makes, and how one is upgraded", () => {
     const a = buildBrief(duel(), 0, "");
-    expect(a).toContain("land_factory_2 makes: engineer, scout, raider, tank, artillery, flak, heavy_tank, sniper, engineer_2, heavy_flak, armed_engineer.");
-    expect(a).toContain("land_factory makes: engineer, scout, raider, tank, artillery, flak.");
+    expect(a).toContain("land_factory_2 makes: engineer, scout, raider, tank, artillery, flak, heavy_tank, sniper, engineer_2, heavy_flak, armed_engineer, mobile_radar.");
+    expect(a).toContain("land_factory makes: engineer, scout, raider, tank, artillery, flak, mobile_radar.");
+    expect(a).toContain("one mobile_radar in the same squad, or a radar nearby, lets it hit them from out of their reach");
+    expect(DEFS.artillery.vision * 2).toBeLessThan(DEFS.artillery.weapon!.range); expect(DEFS.mobile_radar.role).toContain(`within ${DEFS.mobile_radar.radar},`);
     expect(a).toContain("one for every 3 or 4 of their aircraft, and at least one. flak for the same metal does much worse. If they have ground units too, make the rest of the army heavy_tank"); expect(a).toContain("Only a land_factory_2 makes it: until you have one, make flak.");
     expect(a).toContain("forge makes: jotun, fenrir."); expect(a).toContain("4 aa_tower beside a bastion stop them. Against tanks, bomber does more for the same metal. For the same metal, one or two fenrir beat heavy_tank, but lose to laser_tower, and to sniper behind tanks or heavy_tank. One or two jotun beat all of those. bomber beats both giants. Units fire");
     expect(a).toContain("Builders (commander, engineer, engineer_2, armed_engineer) can build: mex, solar, land_factory, air_factory, laser_tower, aa_tower, radar, silo, fabricator. Only an engineer_2 can start: bastion, fusion, forge. Any builder can assist one that has begun. An engineer_2 builds 3 times as fast as an engineer.\n");

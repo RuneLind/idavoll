@@ -4,7 +4,7 @@ import { INF, Nav } from "./nav.ts";
 import { Rng } from "./rng.ts";
 
 export type Order =
-  | { t: "move" | "attackMove" | "patrol"; x: number; z: number; /** shared goal of the group */ fx?: number; fz?: number }
+  | { t: "move" | "attackMove" | "patrol"; x: number; z: number; /** shared goal of the group */ fx?: number; fz?: number; /** for one that has no weapon: those it goes along with, and the order each of them got */ with?: [Unit, Order][] }
   | { t: "attack" | "guard" | "repair" | "overcharge"; target: number }
   | { t: "reclaim"; target: number }
   /** Keep extractors on the metal spots around here, until told otherwise. `at`: the spot it is busy with. `shut`: those it could not get to, and until which tick it leaves them alone. `wait`: where it waits when a tower covers the middle */
@@ -121,6 +121,16 @@ export function backOff(p: { x: number; z: number }, v: { x: number; z: number }
 export const gap = (u: { x: number; z: number }, v: Unit) => dist(u.x - v.x, u.z - v.z) - v.def.radius * 0.7;
 const shootsGround = (v?: Unit) => !!v?.def.weapon && v.def.weapon.hits !== "air" && v.progress >= 1;
 const isBuilding = (v?: Unit) => v?.def.cls === "building";
+/** Goes along with an army, but has nothing to fight or build with: a Vor. */
+const unarmed = (u: Unit) => u.def.cls !== "building" && !u.def.weapon && !u.def.build;
+/** Whom an unarmed unit goes along with. Not with aircraft, and not with anti-air, which walks on when the others stop to fight. */
+const leads = (u: Unit) => u.def.cls === "ground" && shootsGround(u);
+/** Tells the unarmed ones who got the same order. */
+function along<T extends { u: Unit; orders: Order[] }>(share: T[]): T[] {
+  const company = share.flatMap(({ u, orders }): [Unit, Order][] => (leads(u) && orders.length ? [[u, orders[orders.length - 1]!]] : []));
+  if (company.length) for (const { u, orders } of share) if (unarmed(u)) for (const o of orders) if (o.t === "attackMove" || o.t === "patrol") o.with = company;
+  return share;
+}
 const bombReach = (u: Unit, v: Unit) => u.def.weapon!.range + v.def.radius * 0.5;
 /** Seconds ahead in which a bomber keeps its bomb for a building. With 1.5, two on guard broke only about 40 of 120 buildings that had tanks 80 from the edge. */
 const KEEP_BOMB = 2;
@@ -129,6 +139,8 @@ const KEEP_BOMB = 2;
 export const MAX_ORDERS = 40;
 /** How near the middle of the area it holds a unit waits, and how many ticks it leaves a spot alone that it could not get to. */
 const WAIT = 30, SHUT = 300;
+/** How far behind the one it goes along with an unarmed unit keeps. */
+const BEHIND = 45;
 /** Side of the squares in which it looks for the units near a place. */
 const GRID = 64;
 
@@ -427,7 +439,8 @@ export class Sim {
         if (!v || !known || v.owner === player) return "no such enemy in sight";
         const able = us.filter((u) => u.def.weapon && (o.t === "attack" || u.def.id === "commander"));
         if (!able.length) return "those units cannot attack";
-        return able.map((u) => give(u, canHit(u, v) ? { ...o } : { t: "attackMove", x: v.x, z: v.z }));
+        const more = o.t === "attack" && able.some(leads) ? us.filter(unarmed) : [];
+        return along([...able, ...more].map((u) => give(u, u.def.weapon && canHit(u, v) ? { ...o } : { t: "attackMove", x: v.x, z: v.z })));
       }
       case "guard": case "repair": {
         const v = this.get(o.target);
@@ -449,12 +462,12 @@ export class Sim {
       }
       default: {
         const x = clampW(o.x, this.world), z = clampW(o.z, this.world), at = slots ?? this.formation(us, x, z);
-        return us.map((u, i) => {
+        return along(us.map((u, i) => {
           const s = at[i] ?? { x, z };
           if (o.t !== "patrol") return give(u, { t: o.t, x: s.x, z: s.z, fx: slots ? s.x : x, fz: slots ? s.z : z });
           const to: Order = { t: "patrol", x: s.x, z: s.z, fx: x, fz: z };
           return u.orders.some((q) => q.t === "patrol") ? { u, orders: [to], more: true } : give(u, { t: "patrol", x: u.x, z: u.z }, to);
-        });
+        }));
       }
     }
   }
@@ -705,6 +718,7 @@ export class Sim {
         const v = u.def.weapon ? this.get(u.target) : undefined;
         if (v && u.def.cls === "ground") { this.engage(u, v); return; }
         if (v) { this.go(u, v.x, v.z, 0); return; }
+        if (o.with && !this.alone(u, o.with, o.t === "patrol")) return;
         this.go(u, o.x, o.z, u.def.cls === "air" ? 60 : 6, o.fx, o.fz);
         if (u.arrived) { if (o.t === "patrol") u.orders.push(o); this.done(u); }
         return;
@@ -777,6 +791,24 @@ export class Sim {
   /** Whether a tower this side knows of can hit something there. `r` is how much nearer than its middle the thing can be hit, as in `gap`. */
   private covered(side: number, p: { x: number; z: number }, r: number): boolean {
     for (const g of this.players[side]!.ghosts.values()) { const w = g.def.weapon; if (w && w.hits !== "air" && dist(g.x - p.x, g.z - p.z) <= w.range + r) return true; }
+    return false;
+  }
+
+  /**
+   * One without a weapon would walk on past the others when they stop to fight. So it keeps behind one of them, the one that shoots furthest, for as long
+   * as that one has the order. After that it goes to its own place if one of them got to theirs. If none did, its order ends where it is. True when it goes by itself.
+   */
+  private alone(u: Unit, company: [Unit, Order][], patrol: boolean): boolean {
+    let lead: Unit | undefined, there = false;
+    for (const [v, q] of company) {
+      if (v.dead) continue;
+      if (v.orders.includes(q)) { if (!lead || v.def.weapon!.range > lead.def.weapon!.range) lead = v; }
+      else if (!patrol && "x" in q && dist(v.x - q.x, v.z - q.z) < 100) there = true;
+    }
+    if (!lead) { if (!there) this.done(u); return there; }
+    const foe = this.get(lead.target), a = foe ? Math.atan2(lead.x - foe.x, lead.z - foe.z) : lead.heading + Math.PI;
+    const x = clampW(lead.x + Math.sin(a) * BEHIND, this.world), z = clampW(lead.z + Math.cos(a) * BEHIND, this.world);
+    if (this.nav.clear(lead.x, lead.z, x, z)) this.go(u, x, z, 10); else this.go(u, lead.x, lead.z, BEHIND);
     return false;
   }
 
