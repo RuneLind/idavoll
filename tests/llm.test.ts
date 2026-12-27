@@ -5,7 +5,7 @@ import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { buildBrief } from "../src/llm/brief.ts";
 import { LlmCommander } from "../src/llm/commander.ts";
-import { parsePlace, sectorCenter, sectorOf } from "../src/llm/places.ts";
+import { parsePlace, sectorCenter, sectorOf, sectorSide } from "../src/llm/places.ts";
 import { type LlmReply, parseReply } from "../src/llm/schema.ts";
 import { CELL, DEFS, DEF_IDS, SIZES, type DefId } from "../src/sim/defs.ts";
 import { Sim, type Unit } from "../src/sim/sim.ts";
@@ -318,20 +318,42 @@ describe("orders", () => {
         set("000"); expect([more, ...say("produce", more)]).toEqual([more, 1, has]);
         set("111"); expect([more, ...say("cancel", more)]).toEqual([more, 1, [...has].map((x) => 1 - +x).join("")]);
       }
-      // all at home are those in the sector of the start
-      expect(say("produce", { who: "all", where: "home" })[0]).toBe(0);
-      const was = { x: all[2]!.x, z: all[2]!.z }; Object.assign(all[2]!, home); set("000"); expect(say("produce", { who: "all", where: "home" })).toEqual([1, "001"]); Object.assign(all[2]!, was);
       // two in one sector: the id decides, and not what is nearest
       const [a, b] = [all[1]!, all[2]!]; b.x = a.x; b.z = a.z;
       for (const more of [{ who: id(2) }, { where: id(2) }, { where: n(2) }]) { set("000"); expect([more, ...say("produce", more)]).toEqual([more, 1, "001"]); }
       set("000"); expect(say("produce", { where: at(1), count: 2 })).toEqual([1, "011"]); set("000"); expect(say("produce", { who: `all in ${at(1)}` })).toEqual([1, "011"]);
     });
 
+    test("every kind of text for radars: spelled sectors, lines of the report, lists, and ids that are gone", () => {
+      const { s, c, say, set, at, id, all, theirs, line } = field(), n = (i: number) => String(all[i]!.id), side = sectorSide(s.map.size), go = (u: Unit, col: number, row: number) => { u.x = (col + 0.5) * side; u.z = (row + 0.5) * side; };
+      // in A7, J7 and M5. The one in J7 has the number that is the row of the first
+      go(all[0]!, 0, 6); go(all[1]!, 9, 6); go(all[2]!, 12, 4); s.byId.delete(all[1]!.id); all[1]!.id = 7; const other = s.units.find((u) => u !== all[1] && u.id === 7); if (other) { other.id = 9001; s.byId.set(9001, other); } s.byId.set(7, all[1]!);
+      const both = (text: string, has: string) => [[{ who: text }, has], [{ where: text }, has]] as const;
+      for (const [more, has] of [
+        ...["A7", "a7", "A-7", "a-7", "A 7", "a 7", "radar in A 7", "radar A-7"].flatMap((t) => both(t, "100")), ...["J7", "J-7", "j 7", "#7 J 7", '"#7"', "'7'", "the radar 7", "ids 7"].flatMap((t) => both(t, "010")), ...["M5", "M 5", "M-5"].flatMap((t) => both(t, "001")),
+        [{ who: `7,${n(2)}` }, "011"], [{ who: [7, all[2]!.id] }, "011"], [{ who: "all", where: "A 7" }, "100"], [{ who: "#7", where: "J-7" }, "010"], [{ who: "ALL RADARS" }, "111"],
+      ] as const) {
+        set("000"); expect([more, ...say("produce", more)]).toEqual([more, 1, has]);
+        set("111"); expect([more, ...say("cancel", more)]).toEqual([more, 1, [...has].map((x) => 1 - +x).join("")]);
+      }
+      // each line as the report has it, and the whole of it
+      set("011"); all[0]!.making = { def: "radar_2", progress: 0.5 }; expect(line()).toMatch(/becoming radar_2 50%.*with radar_2 on order/);
+      expect(say("cancel", { who: line() })).toEqual([1, "000"]); expect(say("produce", { who: `${id(0)} radar A7 becoming radar_2 at 50%` })).toEqual([1, "100"]);
+      set("000"); all[0]!.progress = 0.3; expect(say("produce", { who: line() })).toEqual([1, "011", `taken by #7, ${id(2)}, refused by ${id(0)}: still being built`]);
+      set("000"); all[0]!.progress = 1; all[0]!.def = DEFS.radar_2; expect(line()).toContain("radar_2 A7"); expect(say("produce", { who: line() })).toEqual([1, "011", `taken by #7, ${id(2)}, refused by ${id(0)}: already a radar_2`]);
+      all[0]!.def = DEFS.radar; set("000");
+      // the same answer for one that is gone and for one of the enemy, wherever it is said to be
+      const gone = 9999; for (const x of [gone, theirs.id]) for (const more of [{ who: `#${x}` }, { who: `#${x}`, where: "J7" }, { who: `#${x} radar ${sectorOf(theirs.x, theirs.z, s.map.size)}` }]) expect([more, ...say("produce", more)]).toEqual([more, 0, "000", `refused by #${x}: not your factory`]);
+      expect(c.failed.length).toBe(1); expect(at(1)).toBe("J7");
+    });
+
     test("what it cannot read, or what does not agree, is refused, and no radar takes it", () => {
-      const { say, set, at, id } = field();
+      const { s, say, set, at, id, all } = field();
+      all.forEach((u, i) => { s.byId.delete(u.id); u.id = 40 + i; s.byId.set(u.id, u); }); // no row of a sector has such a number
       for (const more of [
-        ...["both", "the nearest", "all but " + id(1), "not " + id(1), `${id(0)}-${id(2)}`, `${id(0)} or ${id(1)}`, "army", "idle", "50%", "F77", "m999", `${id(0)}, ${at(1)}`, `${id(0)} and ${at(1)}`, `${at(0)}, ${at(1)}`, `all ${id(1)}`].flatMap((t) => [{ who: t }, { where: t }]),
+        ...["both", "the nearest", "all but " + id(1), "not " + id(1), `${id(0)}-${id(2)}`, `${id(0)} or ${id(1)}`, "army", "idle", "50%", "F77", "m999", `${id(0)}, ${at(1)}`, `${id(0)} and ${at(1)}`, `${at(0)}, ${at(1)}`, `all ${id(1)}`, `A-${all[1]!.id}`, `a ${all[2]!.id}`].flatMap((t) => [{ who: t }, { where: t }]),
         { who: id(0), where: at(1) }, { who: id(0), where: id(1) }, { who: id(0), where: "nowhere" }, { who: at(0), where: at(1) }, { who: id(0), where: "all" }, { who: "all", where: id(0) },
+        { who: "all", where: "home" }, { who: "all at home" }, { who: at(0), where: "home" }, { who: "home", where: at(1) }, { who: id(0), where: `${id(0)}, ${id(1)}` }, { who: `${id(0)}..${id(2)}` }, { who: `${all[0]!.id}, ${all[1]!.id}`, where: at(2) },
       ]) for (const [o, has] of [["produce", "000"], ["cancel", "111"]] as const) { set(has); const [n, now, ...why] = say(o, more); expect([more, o, n, now, why.length]).toEqual([more, o, 0, has, 1]); }
     });
 

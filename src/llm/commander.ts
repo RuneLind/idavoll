@@ -211,10 +211,12 @@ export class LlmCommander {
     const read = (text: string, where = false) => {
       const ids = new Set<number>(), places = new Map<string, string>(), no = () => new Error(`cannot read "${text}": write ids, like "#5, #8", or "all", or one sector`), put = (t: string) => places.set(sector(parsePlace(sim, me, t)!), t);
       if (where && /^\s*\(?\s*\d+(\.\d+)?\s*[, ]\s*\d+(\.\d+)?\s*\)?\s*$/.test(text)) { put(text); return { all: false, home: false, ids, places }; } // two bare numbers are a place there
-      if (/\d\s*(-|\.\.+)\s*#?\d/.test(text)) throw no(); // from one to another
       let all = false, many = false, home = false;
       // without the state that stands behind a radar in the report
-      for (const t of text.replace(/\bbecoming radar_2 \d+%|\bunder construction \d+%|\bwith radar_2 on order\b/gi, " ").replace(/\bradar(s|_2)?(?![a-z_])/gi, (w) => ` ${/s$/i.test(w) ? "radars" : ""} `).split(/[\s,;:&+/=()[\].-]+/).filter(Boolean)) {
+      const bare = text.replace(/\bbecoming radar_2 (at )?\d+%|\bunder construction \d+%|\bwith radar_2 on order\b/gi, " ")
+        .replace(/(?<![\w#])([a-p])[\s-]+(\d+)/gi, (_, l: string, r: string) => l.toUpperCase() + r); // "A-13" and "a 13" are the sector A13, as in other orders
+      if (/\d\s*(-|\.\.+)\s*#?\d/.test(bare)) throw no(); // from one to another
+      for (const t of bare.replace(/\bradar(s|_2)?(?![a-z_])/gi, (w) => ` ${/s$/i.test(w) ? "radars" : ""} `).split(/[\s,;:&+/=()[\]."'-]+/).filter(Boolean)) {
         if (/^#?\d+$/.test(t)) ids.add(Number(t.replace("#", "")));
         else if (/^(all|every)$/i.test(t)) all = true;
         else if (t === "radars") many = true;
@@ -222,14 +224,12 @@ export class LlmCommander {
         else if (/^[a-pm]\d+$/i.test(t) && parsePlace(sim, me, t)) put(t);
         else if (!/^(a|the|my|of|them|and|in|at|ids?)$/i.test(t)) throw no();
       }
-      if (/%/.test(text.replace(/(becoming radar_2|under construction) \d+%/gi, ""))) throw no();
       return { all: all || (many && !ids.size), home, ids, places };
     };
     const w = read(o.who ?? ""), p = read(o.where ?? "", true), ids = [...(w.ids.size ? w.ids : p.ids)], all = w.all || p.all, places = new Map([...w.places, ...p.places]);
-    if (all && (w.home || p.home)) places.set(sector(sim.map.starts[me]!), "home");
-    // beside ids a place only says where they are
+    // Beside ids a place only says where they are. One that is gone or the enemy's is told of as such, and "home" says nothing: it is no sector, so beside "all" or a sector it is not clear
     const at = ids.map((id) => sim.get(id)).flatMap((u) => (u?.owner === me ? [sector(u)] : []));
-    if ((all && ids.length) || (w.ids.size && p.ids.size && (w.ids.size !== p.ids.size || ids.some((id) => !p.ids.has(id)))) || (ids.length ? [...places.keys()].some((k) => !at.includes(k)) : places.size > 1)) throw new Error('that does not agree, or is more than one place: name the radars in "who", like "#5, #8"');
+    if ((all && ids.length) || ((w.home || p.home) && (all || (places.size && !ids.length))) || (w.ids.size && p.ids.size && (w.ids.size !== p.ids.size || ids.some((id) => !p.ids.has(id)))) || (ids.length ? at.length && [...places.keys()].some((k) => !at.includes(k)) : places.size > 1)) throw new Error('that does not agree, or is more than one place: name the radars in "who", like "#5, #8"');
     return { named: all ? "all" : ids.map((id) => ({ name: `#${id}`, id })), place: ids.length ? "" : [...places.values()][0] ?? "" };
   }
 
