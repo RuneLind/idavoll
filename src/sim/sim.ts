@@ -12,7 +12,7 @@ export type Order =
   | { t: "build"; def: DefId; x: number; z: number; site?: number };
 
 export type Command =
-  | { c: "order"; units: number[]; order: Order; queue?: boolean; /** explicit slot per unit, from a drawn line */ slots?: { x: number; z: number }[] }
+  | { c: "order"; units: number[]; order: Order; queue?: boolean; /** explicit slot per unit, from a drawn line */ slots?: { x: number; z: number }[]; /** who took the same order just before, in a command of their own. An unarmed unit goes along with them too */ with?: number[] }
   | { c: "stop"; units: number[] }
   | { c: "produce"; factory: number; def: DefId; count: number }
   | { c: "repeat"; factory: number; on: boolean }
@@ -122,13 +122,13 @@ export const gap = (u: { x: number; z: number }, v: Unit) => dist(u.x - v.x, u.z
 const shootsGround = (v?: Unit) => !!v?.def.weapon && v.def.weapon.hits !== "air" && v.progress >= 1;
 const isBuilding = (v?: Unit) => v?.def.cls === "building";
 /** Goes along with an army, but has nothing to fight or build with: a Vor. */
-const unarmed = (u: Unit) => u.def.cls !== "building" && !u.def.weapon && !u.def.build;
+export const unarmed = (u: Unit) => u.def.cls !== "building" && !u.def.weapon && !u.def.build;
 /** Whom an unarmed unit goes along with. Not with aircraft, and not with anti-air, which walks on when the others stop to fight. */
-const leads = (u: Unit) => u.def.cls === "ground" && shootsGround(u);
-/** An unarmed unit attacks only along with others who got the order, and is told who they are. It can patrol alone. */
-function along<T extends { u: Unit; orders: Order[] }>(t: Order["t"], share: T[]): T[] {
+export const goesFirst = (u: Unit) => u.def.cls === "ground" && shootsGround(u);
+/** An unarmed unit attacks only along with others who got the order, and is told who they are. It can patrol alone. `mates`: those who took it in a command of their own. */
+function along<T extends { u: Unit; orders: Order[] }>(t: Order["t"], share: T[], mates: Unit[]): T[] {
   if (t === "move") return share;
-  const company = share.flatMap(({ u, orders }): [Unit, Order][] => (leads(u) && orders.length ? [[u, orders[orders.length - 1]!]] : []));
+  const company = [...mates.map((u) => ({ u, orders: u.orders })), ...share].flatMap(({ u, orders }): [Unit, Order][] => (goesFirst(u) && orders.length ? [[u, orders[orders.length - 1]!]] : []));
   return share.filter(({ u, orders }) => {
     if (!unarmed(u)) return true;
     if (company.length) for (const o of orders) if (o.t === "attackMove" || o.t === "patrol") o.with = company;
@@ -400,7 +400,8 @@ export class Sim {
       for (const u of us) { u.orders = []; u.target = 0; u.job = null; this.rest(u); took.push(u.id); }
       return null;
     }
-    const o = cmd.order, share = this.share(player, us, o, cmd.queue, cmd.slots);
+    const mates = (cmd.with ?? []).map((id) => this.get(id)).filter((u): u is Unit => u?.owner === player);
+    const o = cmd.order, share = this.share(player, us, o, cmd.queue, cmd.slots, mates);
     if (typeof share === "string") return share;
     if (o.t === "build") {
       const p = this.siteOf(o)!, same = this.units.find((v) => !v.dead && v.owner === player && wasOnce(v.def, o.def) && dist(v.x - p.x, v.z - p.z) < 2);
@@ -425,7 +426,7 @@ export class Sim {
    * fits: that can depend on something the player has not seen. With an empty list of slots
    * everyone goes to the same place.
    */
-  share(player: number, us: Unit[], o: Order, queue = false, slots?: { x: number; z: number }[]): string | { u: Unit; orders: Order[]; /** adds a point to a patrol that goes on */ more: boolean }[] {
+  share(player: number, us: Unit[], o: Order, queue = false, slots?: { x: number; z: number }[], mates: Unit[] = []): string | { u: Unit; orders: Order[]; /** adds a point to a patrol that goes on */ more: boolean }[] {
     const over = this.overFor(player);
     if (over) return over;
     const give = (u: Unit, ...orders: Order[]) => ({ u, orders: queue && u.orders.length >= MAX_ORDERS ? orders.slice(1) : orders, more: false });
@@ -441,9 +442,9 @@ export class Sim {
         const v = this.get(o.target);
         const known = v && (this.detects(player, v) || this.players[player]!.ghosts.has(v.id));
         if (!v || !known || v.owner === player) return "no such enemy in sight";
-        const able = us.filter((u) => u.def.weapon && (o.t === "attack" || u.def.id === "commander"));
-        if (!able.length) return "those units cannot attack";
-        return along(o.t, [...able, ...(o.t === "attack" ? us.filter(unarmed) : [])].map((u) => give(u, u.def.weapon && canHit(u, v) ? { ...o } : { t: "attackMove", x: v.x, z: v.z })));
+        const able = us.filter((u) => (u.def.weapon ? o.t === "attack" || u.def.id === "commander" : o.t === "attack" && unarmed(u)));
+        const all = along(o.t, able.map((u) => give(u, u.def.weapon && canHit(u, v) ? { ...o } : { t: "attackMove", x: v.x, z: v.z })), mates);
+        return all.length ? all : "those units cannot attack";
       }
       case "guard": case "repair": {
         const v = this.get(o.target);
@@ -470,7 +471,7 @@ export class Sim {
           if (o.t !== "patrol") return give(u, { t: o.t, x: s.x, z: s.z, fx: slots ? s.x : x, fz: slots ? s.z : z });
           const to: Order = { t: "patrol", x: s.x, z: s.z, fx: x, fz: z };
           return u.orders.some((q) => q.t === "patrol") ? { u, orders: [to], more: true } : give(u, { t: "patrol", x: u.x, z: u.z }, to);
-        }));
+        }), mates);
         return all.length ? all : "those units cannot attack";
       }
     }

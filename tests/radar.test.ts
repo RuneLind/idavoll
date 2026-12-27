@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { LlmCommander } from "../src/llm/commander.ts";
 import { sectorOf } from "../src/llm/places.ts";
+import type { LlmOrder } from "../src/llm/schema.ts";
 import { Routes } from "../src/render/routes.ts";
 import { CELL, DEFS, type DefId } from "../src/sim/defs.ts";
 import { MAX_ORDERS, Sim, type Order, type Unit } from "../src/sim/sim.ts";
@@ -133,6 +134,8 @@ describe("a Vor", () => {
     const t = field(), v = t.put("mobile_radar", 0, 0), jet = t.put("fighter", 0, 0, 40), flak = t.put("flak", 0, 0, 80), there = { x: t.x + 400, z: t.z };
     expect(t.order([v], { t: "attackMove", ...there })).toBe("those units cannot attack");
     expect([t.order([v, jet, flak], { t: "attackMove", ...there }), v.orders, jet.orders.length, flak.orders.length]).toEqual([null, [], 1, 1]);
+    const foe = t.put("tank", 1, 800); t.s.issue(1, { c: "order", units: [foe.id], order: { t: "attackMove", ...there } }); // nor along with an enemy
+    expect(t.s.issue(0, { c: "order", units: [v.id], order: { t: "attackMove", ...there }, with: [foe.id] })).toBe("those units cannot attack"); foe.dead = true;
     expect(t.order([v], { t: "patrol", ...there })).toBeNull(); expect(t.until(() => v.x > t.x + 380, 300)).toBe(true);
   });
 
@@ -189,5 +192,45 @@ describe("a Vor", () => {
     c.execute({ plan: "", orders: [{ do: "attack", who: "army", where: there }] });
     expect([v, tank].map((u) => u.orders[0]?.t)).toEqual(["attackMove", "attackMove"]);
     expect((v.orders[0] as { with?: [Unit, Order][] }).with?.map(([u]) => u.id)).toEqual([tank.id]); // so it stays behind the tank
+  });
+
+  describe("when a model has told some of them something before in the same answer", () => {
+    /** Four Huskarls in the squad main and a Vor in eyes, or aircraft instead of the Huskarls. */
+    const camp = (id: DefId = "tank") => {
+      const t = field(), main = [0, 1, 2, 3].map((i) => t.put(id, 0, 0, 30 * i)), v = t.put("mobile_radar", 0, -40), foe = t.post("bastion", 420), c = new LlmCommander(t.s, 0), at = (dx: number) => sectorOf(t.x + dx, t.z, t.s.map.size); t.run(5);
+      c.execute({ plan: "", orders: [{ do: "squad", who: "reserve", what: "main", type: id }, { do: "squad", who: "reserve", what: "eyes", type: "mobile_radar" }] });
+      const tell = (...orders: LlmOrder[]) => { c.execute({ plan: "", orders }); return { main: main.map((u) => u.orders.map((o) => o.t).join()), vor: v.orders.map((o) => o.t).join(), with: v.orders.flatMap((o) => ("with" in o && o.with ? [o.with.map(([u, q]) => u.orders.indexOf(q))] : [])), failed: c.failed, got: c.outcomes.map((o) => o.got) }; };
+      return { ...t, main, v, foe, c, at, tell };
+    };
+    const four = <T,>(what: T) => [what, what, what, what];
+
+    test("it goes along all the same, with what each of them has to do last", () => {
+      let t = camp(); expect(t.tell({ do: "move", who: "main", where: t.at(-60) }, { do: "attack", who: "army", where: t.at(SPAN) })).toEqual({ main: four("move,attackMove"), vor: "attackMove", with: [four(1)], failed: [], got: ["taken", "taken"] });
+      t = camp(); expect(t.tell({ do: "attack", who: "main", where: t.at(SPAN) }, { do: "attack", who: "army", where: t.at(SPAN) })).toEqual({ main: four("attackMove,attackMove"), vor: "attackMove", with: [four(1)], failed: [], got: ["taken", "taken"] });
+      t = camp(); expect(t.tell({ do: "move", who: "eyes", where: t.at(60) }, { do: "attack", who: "army", where: t.at(SPAN) })).toEqual({ main: four("attackMove"), vor: "move,attackMove", with: [four(0)], failed: [], got: ["taken", "taken"] });
+      t = camp(); expect(t.tell({ do: "move", who: "main", where: t.at(-60) }, { do: "patrol", who: "army", where: t.at(300) })).toMatchObject({ vor: "patrol,patrol", with: [four(2), four(2)] });
+    });
+
+    test("and stays behind them", () => {
+      const t = camp(); t.foe.reload = 0; t.foe.hp = 3600; t.tell({ do: "move", who: "main", where: t.at(-60) }, { do: "attack", who: "army", where: t.at(SPAN) });
+      t.run(300, () => { if (!t.foe.dead && d2(t.v, t.foe) < 280) expect(d2(t.v, t.foe)).toBeGreaterThan(Math.min(...t.main.filter((u) => !u.dead).map((u) => d2(u, t.foe)))); });
+      expect([t.v.dead, t.v.x > t.x + 20]).toEqual([false, true]);
+    });
+
+    test("an attack on something is no failure because of it, and what comes next waits for that", () => {
+      let t = camp(), focus: LlmOrder = { do: "focus", who: "army", what: `#${t.foe.id}` }; const back: LlmOrder = { do: "move", who: "army", where: "H8" };
+      expect(t.tell({ do: "move", who: "eyes", where: t.at(60) }, focus, back)).toEqual({ main: four("attack,move"), vor: "move,attackMove,move", with: [four(0)], failed: [], got: ["taken", "taken", "taken"] });
+      t = camp(); expect(t.tell({ do: "move", who: "main", where: t.at(-60) }, focus, back)).toEqual({ main: four("move,attack,move"), vor: "attackMove,move", with: [four(1)], failed: [], got: ["taken", "taken", "taken"] });
+      t = camp("bomber"); expect(t.tell({ do: "move", who: "main", where: t.at(-60) }, focus, back)).toEqual({ main: four("move,attack,move"), vor: "move", with: [], failed: [], got: ["taken", "part", "taken"] }); // aircraft do not take it along
+      t = camp(); expect(t.tell({ do: "focus", who: "eyes", what: `#${t.foe.id}` })).toMatchObject({ vor: "", failed: [`focus #${t.foe.id} by eyes: those units cannot attack`], got: ["refused"] });
+    });
+
+    test("a match played again from its commands goes the same way", () => {
+      const t = camp(), log: { tick: number; cmd: string }[] = []; t.s.watch = (h) => { if (h.e === "command") log.push({ tick: t.s.tick, cmd: JSON.stringify(h.cmd) }); };
+      t.tell({ do: "move", who: "main", where: t.at(-60) }, { do: "attack", who: "army", where: t.at(SPAN) }); t.run(200);
+      expect(log.map((l) => "with" in JSON.parse(l.cmd))).toEqual([false, false, true]); // the move, the attack of the Huskarls, and that of the Vor
+      const u = camp(); for (const l of log) { expect(l.tick).toBe(u.s.tick); u.s.issue(0, JSON.parse(l.cmd)); } u.run(200);
+      expect([u.v, ...u.main].map((w) => [w.x, w.z])).toEqual([t.v, ...t.main].map((w) => [w.x, w.z]));
+    });
   });
 });
