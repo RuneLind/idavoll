@@ -1,5 +1,6 @@
 /** From the lines of a log to what the match page shows: turns, orders, units, totals and graphs. No browser here. */
 import { modelName } from "../llm/choices.ts";
+import { numbers, requests } from "../llm/loose.ts";
 import { sectorOf } from "../llm/places.ts";
 import type { LlmOrder } from "../llm/schema.ts";
 import type { DefId, Size } from "../sim/defs.ts";
@@ -387,8 +388,8 @@ export function saidIn(text = ""): { plan?: string; notes?: string; say?: string
   try {
     const o = answerIn(text), read = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : typeof v === "string" ? v : JSON.stringify(v)), get = (k: string) => read(o[k]);
     const all = (k: string) => { const v = o[k] ?? [], items = (Array.isArray(v) ? v : [v]).filter((i) => read(i) !== undefined); return items.length ? items as unknown[] : undefined; };
-    const ask = all("ask")?.map((i) => { const { to, text } = Object(i) as Record<string, unknown>; return { to: read(to), text: read(text) ?? read(i)! }; });
-    return { plan: get("plan"), notes: get("notes"), say: get("say"), ask, done: all("done")?.map((i) => (typeof i === "string" && /^\s*#?\d+\s*$/.test(i) ? Number(i.replace("#", "")) : typeof i === "number" ? i : read(i)!)) };
+    const ask = all("ask")?.flatMap((i) => { const { to, text } = Object(i) as Record<string, unknown>, got = requests(i); return got.length ? got.map((a) => ({ to: a.to || undefined, text: a.text })) : [{ to: read(to), text: read(text) ?? read(i)! }]; });
+    return { plan: get("plan"), notes: get("notes"), say: get("say"), ask, done: all("done")?.flatMap((i): (number | string)[] => { const got = numbers(i); return got.length ? got : [typeof i === "number" ? i : read(i)!]; }) };
   } catch { return {}; }
 }
 

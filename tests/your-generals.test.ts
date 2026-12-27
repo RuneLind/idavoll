@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { SIZES } from "../src/sim/defs.ts";
 import { sectorOf, sectorSide } from "../src/llm/places.ts";
+import { ROLES, roleBrief } from "../src/llm/role.ts";
 import { readLog, type Line } from "../src/record/log.ts";
 import { tell } from "../src/record/story.ts";
-import { camp, trouble } from "./staff.ts";
+import { camp, THEM, trouble } from "./staff.ts";
 
 const lines = <E extends Line["e"]>(c: { log(): string }, e: E) => readLog(c.log()).lines.filter((l): l is Extract<Line, { e: E }> => l.e === e);
 const settled = (c: { log(): string }) => lines(c, "settled").map((l) => `${l.role} ${l.n} ${l.how}`);
@@ -30,6 +31,16 @@ describe("1: the game keeps the orders", () => {
     const c = camp(["war"]); await c.quiet(); c.models.war.hold = true; c.staff.tell("war", "one"); await c.on(1);
     c.staff.tell("war", "two"); c.models.war.next.push({ done: [1, 2] }); await c.let("war"); await c.on(2);
     expect(settled(c)).toEqual(["war 1 done"]); expect(listed(c.last("war"))).toEqual(["2 NEW"]);
+  });
+  test("the brief says that an order is done when it has been carried out, and a question with its answer", () => {
+    const { sim } = camp();
+    for (const role of ROLES) for (const all of [ROLES, [role]]) {
+      const brief = roleBrief(sim, 0, role, all, THEM);
+      expect(brief).toContain('when the report shows that it has been carried out, or when a newer order takes its place. To have begun is not enough: "build a factory" is done when the factory stands.');
+      expect(brief).toContain('answer it in "say": a question is over with that.');
+      expect(brief).toContain('"done":[numbers of orders that have been carried out to the end]');
+      expect(brief).toContain(`\nLeave out "say", "done", "re"${all.length > 1 ? ' and "ask"' : ""} when there is nothing for them, as in most answers.\n`);
+    }
   });
   test("a ninth pushes out the oldest, and the talk says so", async () => {
     const c = camp(["war"]); for (let i = 1; i <= 8; i++) c.staff.tell("war", `order ${i}`);
@@ -151,11 +162,24 @@ describe("6: how much they say", () => {
     const fire = (tick: number, say: string): [number, object] => [tick, { say }], hit = (c: ReturnType<typeof camp>) => { Object.defineProperty(c.mine.jarl, "lastHit", { get: () => c.sim.tick, set() {} }); };
     expect(await says([fire(10, "The Jarl is under fire!"), fire(60, "The Jarl has lost half his health"), fire(120, "Tanks shoot at the Jarl from F7")], hit)).toEqual(["The Jarl is under fire!", "Tanks shoot at the Jarl from F7"]);
     expect(await says([fire(10, "The Jarl is under fire!")])).toEqual([]);
+    expect(await says([fire(10, "The Jarl is under fire!"), fire(60, "The Jarl is under fire!"), fire(115, "The Jarl is under fire!"), fire(220, "The Jarl is under fire!")], hit)).toEqual(Array(3).fill("The Jarl is under fire!"));
     const c = camp(["war"]); await c.on(2); for (const say of ["On our way.", "On our way."]) { c.staff.tell("war", "go"); c.models.war.next.push({ say }); await c.on(2); }
     expect(c.talk("say")).toEqual(["Tyr: On our way. (idle)", "Tyr: On our way. (idle)"]);
   });
+  test("only the same question again is held back, and only for 200 ticks", async () => {
+    const ask = (tick: number, say: string): [number, object] => [tick, { say }];
+    expect(await says([ask(10, "Shall I attack now?"), ask(60, "Shall I attack now?"), ask(100, "Where do you want them?"), ask(150, "Shall I attack now, commander?"), ask(215, "Shall I attack now?"), ask(300, "Shall I attack now?")])).toEqual(["Shall I attack now?", "Where do you want them?", "Shall I attack now?"]);
+    const c = camp(["economy"]), please = async () => { c.models.economy.next.push({ ask: [{ to: "commander", text: "Shall I build a radar?" }] }); c.staff.tell("economy", "go"); await c.on(2); };
+    await please(); await please(); expect(c.talk("say").length).toBe(1); await c.on(200); await please(); expect(c.talk("say").length).toBe(2);
+  });
+  test("two lines about different places are not alike", async () => {
+    const at = async (...places: string[]) => (await says(places.map((p, i) => [210 * (i + 1), { say: `Enemy tanks at ${p}` }]))).map((l) => l.slice(15));
+    expect(await at("F7", "C3", "F7", "f7", "C3 and F7", "F7 and C3")).toEqual(["F7", "C3", "C3 and F7"]);
+    expect(await at("m12", "m13", "m12", "m21", "m22", "M21")).toEqual(["m12", "m13", "m21", "m22"]);
+    expect(await at("m7", "M7", "m7")).toEqual(["m7", "M7"]); // a metal spot, and a sector
+  });
   test("nothing like one of the last five lines", async () => {
-    expect(await says([[210, { say: "The enemy has nine tanks at F7" }], [420, { say: "At F7 the enemy has nine tanks" }], [440, { say: "The enemy has nine tanks at F7, shall I go?" }], [460, { say: "Our own army stands ready" }]])).toEqual(["The enemy has nine tanks at F7", "Our own army stands ready"]);
+    expect(await says([[210, { say: "The enemy has nine tanks at F7" }], [420, { say: "At F7 the enemy has nine tanks" }], [440, { say: "The enemy has nine tanks at F7, shall I go?" }], [650, { say: "Our own army stands ready" }]])).toEqual(["The enemy has nine tanks at F7", "The enemy has nine tanks at F7, shall I go?", "Our own army stands ready"]);
   });
   test("an answer to a new order without any order that was taken says so", async () => {
     const c = camp(["war"]), order = { do: "move", who: `#${c.mine.tank.id}`, where: "H8" }; await c.on(2);
@@ -171,6 +195,31 @@ describe("7: they ask each other", () => {
     expect(c.talk("ask")).toEqual(["Njord to Tyr: one engineer please", "Njord to Tyr: four heavy tanks", "Njord to Tyr: one engineer please"]);
     expect(lines(c, "said").filter((l) => l.by === "economy")).toMatchObject(["one engineer please", "four heavy tanks", "one engineer please"].map((text) => ({ to: 0, role: "war", text })));
     expect(c.models.war.reports.filter((r) => r.text.includes("REQUEST")).length).toBe(3); // each in one report only
+  });
+  test("one for another place is another request", async () => {
+    const c = camp(["economy", "war"]); for (const at of ["F7", "C3", "F7"]) { c.models.war.next.push({ ask: [{ to: "Njord", text: `a laser tower at ${at}, please` }] }); c.staff.tell("war", "ask"); await c.on(2); }
+    expect(c.talk("ask")).toEqual(["Tyr to Njord: a laser tower at F7, please", "Tyr to Njord: a laser tower at C3, please"]);
+  });
+  test("the brief shows how to ask, twice the same, with something that one who is there can do", () => {
+    const { sim } = camp(), of = (...ids: string[]) => ROLES.filter((r) => ids.includes(r.id));
+    const shown = (id: string, ...rest: string[]) => { const text = roleBrief(sim, 0, of(id)[0]!, of(id, ...rest), THEM), all = [/goes in "ask", never in "say": (.*?\])\. /, /^\{"say":.*,("ask":.*)\}$/m].map((r) => r.exec(text)?.[1]); expect(all[0]).toBe(all[1]); return all[0] && JSON.parse(`{${all[0]}}`).ask; };
+    const to = (to: string, text: string) => [{ to, text }];
+    expect([shown("economy", "scouting", "war"), shown("economy", "scouting")]).toEqual([to("Tyr", "two more engineers, please"), to("Bragi", "is the metal in the south free?")]);
+    expect([shown("scouting", "economy", "war"), shown("scouting", "economy")]).toEqual([to("Tyr", "one scout, please"), to("Njord", "a radar at C8, please")]);
+    expect([shown("war", "economy", "scouting"), shown("war", "scouting")]).toEqual([to("Njord", "a second land_factory at home, please"), to("Bragi", "look at F7, please")]);
+    for (const { id } of ROLES) expect(roleBrief(sim, 0, of(id)[0]!, of(id), THEM)).not.toContain('"ask"');
+  });
+  test("a request is read in whatever form it comes", async () => {
+    const c = camp(), scout = { to: "Tyr", text: "one scout, please" };
+    for (const ask of ["Tyr: one scout, please", JSON.stringify(scout), JSON.stringify([scout])]) { c.models.war.reports.length = 0; c.models.scouting.next.push({ ask }); c.staff.tell("scouting", "go"); await c.on(302); expect(c.models.war.reports.filter((r) => r.text.includes('REQUEST FROM ANOTHER GENERAL Bragi: "one scout, please"')).length).toBe(1); }
+    c.models.scouting.next.push({ ask: "one scout, please" }); c.staff.tell("scouting", "go"); await c.on(2); expect(c.talk("say")).toEqual(["Bragi: one scout, please"]);
+  });
+  test("one that cannot be read is told to the general, with how to write it", async () => {
+    const c = camp(["scouting", "war"]), { scouting } = c.models;
+    scouting.next.push({ ask: [{ to: "Tyr", text: "one scout, please" }, { please: "more" }] }); await c.on(130);
+    expect(c.models.war.reports.some((r) => r.text.includes("one scout, please"))).toBe(true); expect(scouting.reports[1]!.text).toContain('ask {"please":"more"}: cannot be read, write it as "ask":[{"to":"Tyr","text":"one scout, please"}]');
+    for (const r of [scouting.reports[0]!, ...scouting.reports.slice(2)]) expect(r.text).not.toContain("cannot be read");
+    const alone = camp(["war"]); alone.models.war.next.push({ ask: 5 }); await alone.on(130); expect(alone.models.war.reports[1]!.text).toContain('ask 5: cannot be read, and there is no other general: use "say"');
   });
   test("what is asked of nobody there is said to you, once", async () => {
     const c = camp(["economy"]); for (let i = 0; i < 2; i++) { c.models.economy.next.push({ ask: [{ to: "Tyr", text: "make a heavy_tank" }] }); c.staff.tell("economy", "go"); await c.on(2); }

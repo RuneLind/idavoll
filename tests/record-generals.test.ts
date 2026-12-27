@@ -91,6 +91,8 @@ test("what an answer asks and says is over is read as far as it can be, whatever
   expect(said({ ask: "a scout", done: "#4" })).toEqual([[{ to: undefined, text: "a scout" }], [4]]);
   expect(said({ ask: [{ to: 7, text: ["x"] }, { please: 1 }, null, ""], done: [{ n: 1 }, "all", null, true] })).toEqual([[{ to: "7", text: '["x"]' }, { to: undefined, text: '{"please":1}' }], ['{"n":1}', "all", "true"]]);
   expect(said({ ask: [], done: null })).toEqual([undefined, undefined]);
+  expect(said({ ask: "Tyr: a scout", done: "1, 2" })).toEqual([[{ to: "Tyr", text: "a scout" }], [1, 2]]);
+  expect(said({ ask: '{"to":"Tyr","text":"a scout"}', done: ["order 3", 1.5] })).toEqual([[{ to: "Tyr", text: "a scout" }], [3, 1.5]]);
 });
 
 describe("a role that the match did not begin with", () => {

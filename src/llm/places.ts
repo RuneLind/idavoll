@@ -19,6 +19,9 @@ export function sectorCenter(s: string, size: Size): { x: number; z: number } | 
 /** "m12". "M7" is a sector and "m7" a metal spot, as in the report. */
 export const spotCalled = (sim: Sim, s: string): MetalSpot | undefined => sim.map.spots.find((p) => p.id === s) ?? (sectorCenter(s, sim.map.size) ? undefined : sim.map.spots.find((p) => p.id === s.toLowerCase()));
 
+/** The sectors and metal spots that a text names, each once: "F7 m12". In lower case "f7" is a sector too, but "m7" a spot. */
+export const placesIn = (text: string): string => [...new Set((text.match(/\b(?:[a-p](?:1[0-6]|[1-9])|m\d{1,2})\b/gi) ?? []).map((s) => (/^m|^M(?!(1[0-6]|[1-9])$)/.test(s) ? s.toLowerCase() : s.toUpperCase())))].sort().join(" ");
+
 /** "F7", "m12", "#31", "840,1200" or "home". Enemy ids resolve only while that player can see or remembers them. */
 export function parsePlace(sim: Sim, me: number, text: string): { x: number; z: number } | null {
   const s = text.trim(), { size } = sim.map;

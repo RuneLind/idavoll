@@ -8,8 +8,8 @@ import { LEAD, type GeneralInfo, type Settled } from "../record/log.ts";
 import type { Recorder } from "../record/recorder.ts";
 import { LlmCommander } from "./commander.ts";
 import { Conversation, type Open } from "./conversation.ts";
-import { LETTERS, sectorSide } from "./places.ts";
-import { ROLES, fighting, roleBrief, type Leader, type Role } from "./role.ts";
+import { LETTERS, placesIn, sectorSide } from "./places.ts";
+import { ROLES, fighting, howToAsk, roleBrief, type Leader, type Role } from "./role.ts";
 
 /** An order in words, without the name it was for. `text`: as the general has it. `fresh`: no report that was answered has had it. */
 export interface Kept { n: number; words: string; text: string; tick: number; fresh: boolean }
@@ -19,7 +19,7 @@ interface Request { from: General; text: string }
 
 /** Ticks. Between two reports: at least, and at most when nothing happens. */
 const LEAST = 20, MOST = 120;
-/** Ticks between two things said unasked, two about the same order or the Jarl under fire, and two requests that say the same. */
+/** Ticks between two things said unasked or two questions that are the same, two about the same order or the Jarl under fire, and two requests that say the same. */
 const QUIET = 200, ABOUT = 100, AGAIN = 300;
 /** Ticks without work until a builder or a building goes back to its general. */
 const BACK = 100;
@@ -32,8 +32,8 @@ const FIRE = -1;
 
 const asks = (o: Kept) => /\?\s*$/.test(o.words);
 const words = (s: string) => new Set(s.toLowerCase().match(/\p{L}{3,}/gu) ?? []);
-/** Do two lines say about the same? */
-const alike = (a: string, b: string) => { const x = words(a), y = words(b); let n = 0; for (const w of x) n += +y.has(w); return a === b || n / Math.max(1, Math.min(x.size, y.size)) > 0.6; };
+/** Do two lines say about the same, and of the same places? */
+const alike = (a: string, b: string) => { if (placesIn(a) !== placesIn(b)) return false; const x = words(a), y = words(b); let n = 0; for (const w of x) n += +y.has(w); return a === b || n / Math.max(1, Math.min(x.size, y.size)) > 0.6; };
 /** Types as a player reads them. */
 const tidy = (s: string, most: number) => s.trim().slice(0, most).replaceAll("_", " ");
 
@@ -55,6 +55,8 @@ export class General extends Conversation {
   private stirred = true;
   private spoke: number;
   private lately: string[] = [];
+  /** its questions to whoever leads it, and when each was last shown */
+  private questions = new Map<string, number>();
   private about = new Map<number, number>();
 
   constructor(sim: Sim, side: number, readonly duty: Role, model: string, effort: string, private staff: Staff, rec: Recorder | null, open: Open) {
@@ -153,10 +155,11 @@ export class General extends Conversation {
     for (const o of known) if (!asks(o) && r.done?.includes(o.n)) this.settle(o, "done"); // a question is over with its answer, and not before
     let shown = false;
     if (say) {
-      const re = this.underFire() && /jarl|commander/i.test(say) ? FIRE : about, wait = say.includes("?") ? 0 : re === undefined ? this.spoke + QUIET : (this.about.get(re) ?? -ABOUT) + ABOUT;
-      shown = !!sent.orders.length || !!answers.length || (sim.tick >= wait && this.isNew(say));
+      const re = this.underFire() && /jarl|commander/i.test(say) ? FIRE : about, due = re === undefined ? this.spoke + QUIET : (this.about.get(re) ?? -ABOUT) + ABOUT, over = sim.tick >= due;
+      shown = !!sent.orders.length || !!answers.length || (over && re === FIRE) || ((over || say.includes("?")) && this.isNew(say));
       if (shown) { this.say(say, sent.orders.some((o) => this.orders.includes(o)) && !brain.outcomes.some((o) => o.got === "taken" || o.got === "part")); this.spoke = sim.tick; if (re !== undefined) this.about.set(re, sim.tick); }
     }
+    if (r.lost) { const how = howToAsk(this.duty, staff.generals.map((g) => g.duty)); brain.warn(`ask ${r.lost.map((v) => JSON.stringify(v).slice(0, 120)).join(", ")}: cannot be read, ${how ? `write it as ${how}` : 'and there is no other general: use "say"'}`); }
     const asked = (r.ask ?? []).map((a) => staff.pass(this, a.to, a.text.slice(0, 200)));
     // a small model says that it asks another general, and then does not: in 20 of 35 cases
     for (const g of staff.generals) if (say && g !== this && !g.spent && !asked.includes(g) && new RegExp(`\\b${g.duty.name}\\b`).test(say)) staff.pass(this, g.duty.name, say, !shown);
@@ -164,9 +167,11 @@ export class General extends Conversation {
     this.spent = true;
     for (const { from, text } of this.requests.splice(0)) from.tell(text);
   }
-  private isNew(line: string): boolean { return !this.lately.some((l) => alike(l, line)); }
+  /** A question waits only for the same one, and not for long: it may still need its answer. */
+  private isNew(line: string): boolean { return line.includes("?") ? ![...this.questions].some(([q, at]) => this.sim.tick - at < QUIET && alike(q, line)) : !this.lately.some((l) => alike(l, line)); }
   private say(line: string, idle = false): void {
     this.lately = [...this.lately.slice(-4), line];
+    if (line.includes("?")) this.questions.set(line, this.sim.tick);
     this.staff.write("say", this.duty.name, line, idle);
     this.rec?.said({ side: this.side }, line, { by: this.duty.id });
   }
