@@ -121,7 +121,7 @@ describe("4: a unit that you order is yours", () => {
     c.models.war.next.push({ orders: [{ do: "move", who: `#${tank.id}`, where: "H8" }, { do: "attack", who: "alpha", where: "H8" }, { do: "attack", who: "army", where: "H8" }, { do: "produce", who: `#${factory.id}`, what: "tank" }, { do: "produce", what: "tank" }, { do: "move", who: `#${brokk.id}`, where: "H8" }, { do: "move", who: `#${scout.id}`, where: "H8" }] });
     await c.on(130);
     const failed = c.models.war.reports.map((r) => /ORDERS THAT FAILED (.*)/.exec(r.text)?.[1]).find((t) => t?.includes("alpha"))!.split("; "), mine = "follows your commander now", other = "not yours to order", id = (...us: { id: number }[]) => us.map((u) => `#${u.id}`).join(", ");
-    expect(failed.map((f) => f.slice(f.indexOf(": refused by ") + 13))).toEqual([`${id(tank)}: ${mine}`, `${id(tank, two)}: ${mine}`, `${id(scout)}: ${other}, refused by ${id(tank, two)}: ${mine}`, `${id(factory)}: ${mine}`, `${id(factory)}: ${mine}`, `${id(brokk)}: ${other}`, `${id(scout)}: ${other}`]);
+    expect(failed.map((f) => f.slice(f.indexOf(": refused by ") + 13))).toEqual([`${id(tank)}: ${mine}`, `${id(tank, two)}: ${mine}`, `${id(tank, two)}: ${mine}`, `${id(factory)}: ${mine}`, `${id(factory)}: ${mine}`, `${id(brokk)}: ${other}`, `${id(scout)}: ${other}`]);
     expect(tank.orders.length + two.orders.length + factory.queue.length).toBe(0);
   });
   test("an order for all, or that names nobody, goes only to those that the general leads", async () => {

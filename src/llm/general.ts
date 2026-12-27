@@ -74,7 +74,7 @@ export class General extends Conversation {
   private about = new Map<number, number>();
 
   constructor(sim: Sim, side: number, readonly post: Role, model: string, effort: string, private staff: Staff, rec: Recorder | null, open: Open) {
-    super(sim, side, post.id, new LlmCommander(sim, side, post.id, { bar: (u, to) => staff.bar(post, u, to), fights: post.id !== "economy", builds: post.id === "economy", more: () => this.more(), jarl: "JARL" }), { model, effort, form: staff.leader ? "general" : "council" }, rec, open);
+    super(sim, side, post.id, new LlmCommander(sim, side, post.id, { bar: (u, to) => staff.bar(post, u, to), leads: post.owns, fights: post.id !== "economy", builds: post.id === "economy", more: () => this.more(), jarl: "JARL" }), { model, effort, form: staff.leader ? "general" : "council" }, rec, open);
     this.spoke = sim.tick;
   }
 

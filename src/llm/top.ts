@@ -28,7 +28,7 @@ export class TopGeneral extends LlmDriver {
   constructor(sim: Sim, side: number, cfg: LlmConfig, private staff: Staff, rec: Recorder | null, open: Open) {
     super(sim, side, cfg, rec, open, new LlmCommander(sim, side, undefined, {
       bar: (u) => { const g = staff.owner(u), name = g?.post.name; return !g ? null : g.spent ? `${name} led it and has no turns left, so it stands still` : `${name} leads it: tell ${name}`; },
-      fights: !staff.has("war") || !staff.has("scouting"), builds: !staff.has("economy"), more: () => this.more(), jarl: "JARL",
+      leads: (u) => !staff.owner(u), fights: !staff.has("war") || !staff.has("scouting"), builds: !staff.has("economy"), more: () => this.more(), jarl: "JARL",
       ...(staff.generals.length === 3 && { none: 'only your generals give orders to units, so use "tell"' }),
     }), "top");
     staff.news = (n) => { if (!("how" in n) || n.how in HOW) this.news.push(n); }; // what it has called off itself is no news

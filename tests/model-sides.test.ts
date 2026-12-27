@@ -92,6 +92,10 @@ describe("a top general", () => {
     expect([tank.orders.length, c.lines("orders").find((l) => !l.role).orders.map((o: { got: string }) => o.got)]).toEqual([1, ["taken", "refused"]]); await c.on(107);
     expect(c.last("top")).toContain("Njord leads it: tell Njord"); expect(c.last("top")).toContain("SQUADS");
   });
+  test("means its own units with a word for units, and none of a general", async () => {
+    const c = side({ roles: ["economy", "war"] }), { tank, brokk, scout } = c.mine; c.models.top.next.push({ orders: [{ do: "move", who: "reserve", where: "H8" }, { do: "move", who: "builders", where: "H8" }] }); await c.on(8);
+    expect([scout.orders.length, tank.orders.length, brokk.orders.length]).toEqual([1, 0, 0]); await c.on(107); expect(c.last("top")).toContain('you have nobody in "builders" now'); expect(c.last("top")).not.toContain("tell Tyr");
+  });
   test("reads the plan of each, its orders in force, how others ended and what it says", async () => {
     const c = side(), { top, war, economy } = c.models; war.next.push({ plan: "look first" }, { plan: "tanks first", say: "Four tanks.", done: [2] }); top.next.push({ tell: [{ to: "Tyr", text: "hold F7" }, { to: "Tyr", text: "make tanks" }, { to: "Tyr", text: "how many tanks are there?" }] }); economy.hold = true; await c.on(108);
     const at = c.last("top"), line = (name: string) => at.split("\n").find((l) => l.startsWith(`- ${name}`))!;
