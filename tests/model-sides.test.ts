@@ -119,6 +119,10 @@ describe("a top general", () => {
     c.models.top.next.push({ tell: [{ to: "Tyr", text: "attack" }], orders: [{ do: "stop", who: `#${c.mine.tank.id}` }] }); await c.on(220);
     expect(c.last("top")).toContain("- Tyr, marshal: no turns left, so it takes no more orders, and what it led stands still."); expect(c.models.top.reports.map((r) => r.text).join()).toContain('tell Tyr "attack": it has no turns left'); expect(c.models.top.reports.map((r) => r.text).join()).toContain("Tyr led it and has no turns left"); expect(c.g("war").orders.map((o) => o.text)).toEqual(["hold F7"]);
   });
+  test("an order that comes while a general thinks about its very last report is not kept, and the top general reads that", async () => {
+    const c = side({ roles: ["war"] }); await c.on(3); c.g("war").turns = c.sim.map.size.turns - 1; c.models.war.hold = true; c.models.top.next.push({ tell: [{ to: "Tyr", text: "hold F7" }] }); await c.on(130); c.models.top.next.push({ tell: [{ to: "Tyr", text: "attack H8" }] }); await c.on(100); c.models.war.hold = false; c.models.war.go(); await c.on(220);
+    expect(c.g("war").spent).toBe(true); const late = c.models.top.reports.filter((r) => r.text.includes("came after its last report, so it never got it")); expect(late.length).toBe(1); expect(late[0]!.text).toMatch(/Over since your last report: .*\d came after its last report/); expect(c.g("war").orders.every((o) => !o.fresh)).toBe(true);
+  });
   test("one alone has no staff, no part of the side and the form it always had", async () => {
     const { models, open } = voices(), s = new Sim(7, [{ name: "A" }, { name: "B" }]), one = new ModelSide(s, 0, { model: "m", effort: "low", style: "", gap: 5, wait: false, generals: [] }, null, open(() => s.tick));
     for (let i = 0; i < 10; i++) { one.tick(); s.step(); await settle(); }

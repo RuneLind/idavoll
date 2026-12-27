@@ -15,6 +15,7 @@ import { BARE, OUTSETS, SIZES, TICK, USUAL, isOutset, isSize, type OutsetName, t
 import { generateMap } from "./sim/map.ts";
 import { Sim } from "./sim/sim.ts";
 import { Shown, clock, waitsFor } from "./ui/clock.ts";
+import { Ending } from "./ui/ending.ts";
 import { keepEsc, toggleFull } from "./ui/full.ts";
 import { History } from "./ui/graphs.ts";
 import { Matches } from "./ui/matches.ts";
@@ -115,9 +116,7 @@ class Match {
   /** seconds the last frame took, before the graphics card got it */
   private busy = 0;
   private raf = 0;
-  private ended = false;
-  /** has the match ended while somebody wrote, so that its last screen is yet to come? */
-  private due = false;
+  private ending: Ending;
 
   constructor(readonly s: Setup) {
     // a WebGL context cannot be handed to a new renderer, so every match gets a fresh canvas
@@ -139,6 +138,7 @@ class Match {
     this.ctl = new Controls(this.sim, this.scene, canvas, me, prefs, {
       speed: (d) => this.setSpeed(d), pause: () => this.togglePause(), help: () => openHelp(), tree: () => toggleTree(), full: toggleFull, changed: () => {}, sound: (id) => sound.play(id),
     });
+    this.ending = new Ending(this.ctl, () => this.finish());
     this.hud = new Hud(this.sim, this.scene, this.ctl, this.models, names, this.history);
     this.hud.resize();
     if (generals.length) {
@@ -175,8 +175,7 @@ class Match {
     this.rec.look({ selected: this.ctl.overlay.selected, cam, viewer: this.ctl.overlay.viewer, paused, speed });
     this.panel?.update();
     this.hud.update(dt, { paused: this.paused, speed, waiting });
-    if (this.sim.over && !this.ended) { this.ended = true; setTimeout(() => this === match && this.finish(), 2600); }
-    if (this.due && !this.panel?.writing) { this.due = false; setTimeout(() => this === match && this.result(), 1000); } // not at once, or the tap or the key that left the field would press a button of it
+    if (this.sim.over) this.ending.look();
     this.busy = (performance.now() - t0) / 1000;
   }
 
@@ -189,9 +188,9 @@ class Match {
     this.history.note();
   }
 
+  /** The match is counted, and what its last screen says is there. */
   private finish(): void {
     const { sim } = this, w = sim.over!.winner, me = this.ctl.side;
-    this.ctl.done();
     $("end-title").textContent = me < 0 ? `${sim.players[w]?.name ?? "Nobody"} ${verb(sim.players[w]?.name ?? "", "wins", "win")}` : w === me ? "Victory" : "Defeat";
     $("end-text").textContent = `${whose(sim.players[1 - w]?.name ?? "Nobody")} commander fell after ${mmss(sim.time)}.`;
     const row = (t: string, f: (p: Sim["players"][number]) => number) => el("tr", {}, el("td", { textContent: t }), ...sim.players.map((p) => el("td", { textContent: Math.round(f(p)).toLocaleString("en") })));
@@ -199,15 +198,10 @@ class Match {
     this.rec.end("over");
     shelf.ended();
     sound.play(me < 0 || w === me ? "won" : "lost");
-    if (this.panel?.writing) this.due = true; else this.result(); // it would take the keys from somebody who writes
-  }
-  private result(): void {
-    for (const id of ["controls", "tree"]) $<HTMLDialogElement>(id).close(); // or it would lie under this one, and Esc would close it first
-    $<HTMLDialogElement>("end").showModal();
   }
 
   resize(): void { this.scene.resize(); this.hud.resize(); }
-  stop(): void { this.rec.close(); cancelAnimationFrame(this.raf); sound.reset(); this.ctl.dispose(); for (const m of this.models) m.close(); this.staff?.close(); this.panel?.close(); this.scene.dispose(); }
+  stop(): void { this.ending.close(); this.rec.close(); cancelAnimationFrame(this.raf); sound.reset(); this.ctl.dispose(); for (const m of this.models) m.close(); this.staff?.close(); this.panel?.close(); this.scene.dispose(); }
 }
 
 function start(): void {

@@ -376,7 +376,15 @@ test("10: after its last turn what a general led is yours, and so are the reques
   economy.next.push({ ask: [{ to: "Tyr", text: "a scout please" }] }); c.staff.tell("economy", "scout"); await c.on(300);
   expect(war.reports.length).toBe(1); expect(c.talk("say")).toEqual(["Njord: a scout please"]);
   c.staff.tell("war", "go on"); expect(c.talk("note")).toEqual(["Tyr: can take no more orders: the turn limit is reached"]); expect(tyr.orders.length).toBe(1);
-  c.staff.tell("", "all of you"); expect(c.g("economy").orders.length).toBe(2);
+  c.staff.tell("", "all of you"); expect(c.g("economy").orders.length).toBe(2); expect(c.talk("note").slice(1)).toEqual(["Tyr: can take no more orders: the turn limit is reached"]); // whoever writes to all may count on each of them
+});
+test("10: an order that comes while a general thinks about its very last report is not kept, and its leader reads that", async () => {
+  const c = camp(["economy", "war"]), { war } = c.models, tyr = c.g("war"); await c.quiet(); tyr.turns = c.sim.map.size.turns - 1;
+  c.staff.tell("war", "hold F7"); war.hold = true; await c.on(30); expect(war.reports.length).toBe(1); c.staff.tell("war", "attack H8"); await c.let("war"); await c.on(3);
+  expect(tyr.orders.map((o) => o.words)).toEqual(["hold F7"]); expect(c.talk("note")).toEqual(["Tyr: had its last turn before this order came, so it never got it: “attack H8”"]);
+});
+test("nothing is sent home when the match is over", async () => {
+  const c = camp(["economy"]), { jarl } = c.mine, far = c.sim.map.starts[1]!; c.staff.giveBack(); Object.assign(jarl, { x: far.x, z: far.z }); c.sim.over = { winner: 1 }; c.staff.tick(); expect(jarl.orders).toEqual([]); c.sim.over = null; c.staff.tick(); expect(jarl.orders.length).toBe(1);
 });
 
 describe("12: a turn that failed has told nobody anything", () => {

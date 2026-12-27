@@ -26,6 +26,7 @@ export class LlmDriver extends Conversation {
     if (this.error) return this.error;
     if (this.busy) return `thinking ${((performance.now() - this.busySince) / 1000).toFixed(1)} s`;
     if (this.spent) return "turn limit reached";
+    if (this.sim.over) return "";
     return `next report in ${Math.max(0, Math.ceil((this.nextAt - this.sim.tick) / 10))} s`;
   }
 

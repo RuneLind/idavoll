@@ -50,6 +50,8 @@ export function spent(models: readonly Spent[]): string {
   const sum = (f: (m: Spent) => number) => models.reduce((s, m) => s + f(m), 0), turns = sum((m) => m.turns), cost = sum((m) => m.cost);
   return turns ? `${turns} turns, ${(sum((m) => m.avgMs * m.turns) / turns / 1000).toFixed(1)} s each${cost ? `, about $${cost.toFixed(2)} at API prices` : ""}` : "";
 }
+/** Esc leaves a field, and what is in it stays. */
+export function escapes(input: HTMLInputElement): void { input.onkeydown = (e) => { if (e.key !== "Escape" || e.isComposing) return; e.preventDefault(); e.stopPropagation(); input.blur(); }; }
 /** The button that folds a panel. */
 export function folds(box: HTMLElement, folded: boolean, keep: (folded: boolean) => void): HTMLElement {
   const b = el("button", { type: "button", className: "fold" });

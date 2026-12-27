@@ -21,7 +21,7 @@ const doc = () => { const d = (globalThis as { document?: unknown }).document; r
 /** As much of a page element as the panel and the page of a recorded match use. */
 export class El {
   kids: (El | string)[] = []; up: El | null = null;
-  hidden = false; open = false; className = ""; title = ""; src = ""; alt = ""; download = ""; accept = ""; width = 0; height = 0;
+  id = ""; type = ""; hidden = false; open = false; className = ""; title = ""; src = ""; alt = ""; download = ""; accept = ""; width = 0; height = 0;
   onclick: ((e: object) => void) | null = null; oncontextmenu: ((e: object) => void) | null = null;
   style = { setProperty() {} };
   clientWidth = 274; clientHeight = 56; checked = false; disabled = false;
@@ -43,13 +43,15 @@ export class El {
   focus(o?: { preventScroll?: boolean }) { const d = doc(); if (!d || !d.body.contains(this) || this.closest(SHUT) || (this.tabIndex === undefined && !/^(button|input|select|a|summary)$/.test(this.tag))) return; if (!o?.preventScroll) d.jumps++; if (d.on === this) return; d.on?.blur(); d.on = this; this.onfocus?.(); }
   blur() { const d = doc(); if (d?.on !== this) return; d.on = null; this.onblur?.(); }
   get isConnected(): boolean { return !!doc()?.body.contains(this); }
+  /** Does it lie in the thing with this id? */
+  in(id: string): boolean { return this.id === id || !!this.up?.in(id); }
   contains(e: El | null): boolean { return e === this || (!!e?.up && this.contains(e.up)); }
   /** It goes off the page. */
   private go() { const d = doc(); if (d && this.contains(d.on)) d.on = null; this.up = null; }
   /** the button of the mouse is down on it */ pressed = false;
   matches() { return this.pressed; }
-  /** Only a class, a row by its number, what is hidden or turned off, or what a closed <details> hides, each of them: "[hidden], :disabled". */
-  closest(what: string): El | null { return what.split(", ").some((w) => (w === "[data-n]" ? this.dataset.n !== undefined : w === "[hidden]" ? this.hidden : w === ":disabled" ? this.disabled : w.startsWith("details") ? this.up?.tag === "details" && !this.up.open && this.tag !== "summary" : this.className.split(/\s+/).includes(w.slice(1)))) ? this : (this.up?.closest(what) ?? null); }
+  /** Only a class, a row by its number, what is hidden or turned off, what a closed <details> hides, or a text field in something, each of them: "[hidden], :disabled". */
+  closest(what: string): El | null { return what.split(", ").some((w) => (w.endsWith(" input[type=text]") ? this.tag === "input" && this.type === "text" && this.in(w.split(" ")[0]!.slice(1)) : w === "[data-n]" ? this.dataset.n !== undefined : w === "[hidden]" ? this.hidden : w === ":disabled" ? this.disabled : w.startsWith("details") ? this.up?.tag === "details" && !this.up.open && this.tag !== "summary" : this.className.split(/\s+/).includes(w.slice(1)))) ? this : (this.up?.closest(what) ?? null); }
   /** Only a class or a tag, each inside the one before: ".asked .on". */
   querySelector(path: string): El | null {
     const [first, ...rest] = path.split(" "), dig = (e: El): El | null => { for (const k of e.children) { const hit = (first!.startsWith(".") ? k.className.split(/\s+/).includes(first!.slice(1)) : k.tag === first) ? (rest.length ? k.querySelector(rest.join(" ")) : k) : null, found = hit ?? dig(k); if (found) return found; } return null; };

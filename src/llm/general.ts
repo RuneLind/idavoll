@@ -18,7 +18,7 @@ export interface Kept { n: number; words: string; text: string; tick: number; fr
 export interface StaffLine { kind: "me" | "say" | "ask" | "note" | "aloud" | "theirs"; who: string; text: string; at: number; idle?: boolean }
 interface Request { from: General; text: string }
 /** What a leader that only gets reports has to be told: that an order is over, or what a general says. */
-export type News = { from: General; tick: number } & ({ n: number; how: Settled } | { text: string });
+export type News = { from: General; tick: number } & ({ n: number; how: Settled | /** it came after its last report */ "late" } | { text: string });
 
 /** Ticks. Between two reports: at least, and at most when nothing happens. */
 const LEAST = 20, MOST = 120;
@@ -181,6 +181,9 @@ export class General extends Conversation {
     if (this.turns < sim.map.size.turns) return;
     this.spent = true;
     for (const { from, text } of this.requests.splice(0)) staff.unheard(from, this.post.name, text);
+    const late = this.orders.filter((o) => o.fresh);
+    this.orders = this.orders.filter((o) => !o.fresh);
+    for (const { n, words } of late) { staff.write("note", this.post.name, `had its last turn before this order came, so it never got it: “${words}”`); staff.news?.({ from: this, tick: sim.tick, n, how: "late" }); }
   }
   /** A question waits only for the same one, and not for long: it may still need its answer. */
   private isNew(line: string): boolean { return asks(line) ? ![...this.questions].some(([q, at]) => this.sim.tick - at < QUIET && sameQuestion(q, line)) : !this.lately.some((l) => alike(l, line)); }
@@ -242,9 +245,9 @@ export class Staff {
   tell(who: string, text: string, here = ""): General | undefined {
     const named = this.generals.find((g) => { const rest = afterName(g.post.name, text); return rest !== undefined && !ABOUT_ONE.test(rest); }), words = named ? afterName(named.post.name, text)!.replace(/^[\s,.:;!?？؟…–—-]+/, "") : text;
     if (named && !words) return named;
-    const whom = named ? [named] : this.generals.filter((g) => !who || g.role === who), able = whom.filter((g) => !g.spent);
+    const whom = named ? [named] : this.generals.filter((g) => !who || g.role === who), able = whom.filter((g) => !g.spent), spent = whom.filter((g) => g.spent);
     this.write("me", whom.length === 1 ? whom[0]!.post.name : "all", words);
-    if (!able.length) this.write("note", whom.map((g) => g.post.name).join(" and "), "can take no more orders: the turn limit is reached");
+    if (spent.length) this.write("note", spent.map((g) => g.post.name).join(" and "), "can take no more orders: the turn limit is reached");
     for (const g of able) g.hear(words, here ? `${text} (${here})` : text);
   }
   /** The general that a model means by this: "Tyr", "marshal" or "war". */
@@ -311,7 +314,7 @@ export class Staff {
       else if (u.orders.length || u.making || u.queue.length) this.hand.set(id, sim.tick);
       else if (!fighting(u) && sim.tick - at >= BACK && !(u.def.id === "commander" && this.fromHome(u) > NEAR)) this.hand.delete(id);
     }
-    this.sendHome();
+    if (!sim.over) this.sendHome();
     for (const g of this.generals) g.tick();
   }
   /** The match is lost with the Jarl, so a general's stays near home: also one that was given back too far out, or has followed something. */

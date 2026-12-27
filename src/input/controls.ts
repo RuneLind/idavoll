@@ -44,6 +44,9 @@ export function factoryMenu(sel: Unit[], me: number): { maker: Unit; choices: Ch
   return { maker, choices: [...own.map((def, i) => ({ def, key: DEFS[def].from ? UPGRADE_KEY : FACTORY_KEYS[i] ?? "" })), ...[...more].map((def) => ({ def, key: "" }))] };
 }
 
+/** Does somebody write to a model, whoever leads it? The keys are theirs then, also while another window has them. */
+export const writing = (): boolean => !!document.activeElement?.closest("#hud input[type=text]");
+
 export interface Hooks { speed(step: number): void; pause(): void; help(): void; tree(): void; full(): void; changed(): void; sound(id: SoundId): void }
 
 /** Mouse, touchpad, fingers and keyboard for the human side (or for a spectator, who can only look). */
@@ -116,7 +119,7 @@ export class Controls {
   /** The last screen of the match comes up. Under it the fog is lifted, for a look around. */
   done(): void { this.letGo(); this.setFog(false); this.look(-1); }
   /** What is held down counts no more: from now on another window or a dialog has the mouse and the keys. */
-  private letGo(): void { this.keys.clear(); this.fingers.clear(); this.down = this.box = this.stroke = this.overlay.line = this.turn = null; this.shift(false); }
+  letGo(): void { this.keys.clear(); this.fingers.clear(); this.down = this.box = this.stroke = this.overlay.line = this.turn = null; this.shift(false); }
   /** The way of the selected units is on show as long as Shift is down, or what stands for it. */
   private shift(down: boolean): void { this.shifted = down; this.overlay.showOrders = down || this.queue; }
   setQueue(on: boolean): void { this.queue = on; this.shift(this.shifted); }
@@ -227,7 +230,7 @@ export class Controls {
   // ------------------------------------------------------------------ pointer
 
   private press(e: PointerEvent): void {
-    const wrote = !!document.activeElement?.closest("#hud input[type=text]");
+    const wrote = writing();
     this.canvas.focus();
     getSelection()?.removeAllRanges(); // the browser keeps text marked when the click is on a picture
     this.finger = isFinger(e);

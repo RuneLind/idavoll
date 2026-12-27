@@ -13,7 +13,7 @@ import type { LlmReply } from "./schema.ts";
 const TOGETHER = 20;
 /** Letters of an order in words. */
 const LONGEST = 500;
-const HOW: Record<string, string> = { done: "done", answered: "answered", pushedOut: "pushed out by a newer one" };
+const HOW: Record<string, string> = { done: "done", answered: "answered", pushedOut: "pushed out by a newer one", late: "came after its last report, so it never got it" };
 /** The same words, whatever the letters and signs around them. */
 const plain = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}#]+/gu) ?? []).join(" ");
 const quoted = (s: string) => JSON.stringify(s.length > 60 ? `${s.slice(0, 60)}…` : s);

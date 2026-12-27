@@ -5,7 +5,7 @@ import type { StaffLine } from "../llm/general.ts";
 import type { ModelSide } from "../llm/top.ts";
 import { TEAM, type Scene3D } from "../render/scene.ts";
 import type { Sim } from "../sim/sim.ts";
-import { Row, folds, placesIn, spent, talkOf } from "./generals.ts";
+import { Row, escapes, folds, placesIn, spent, talkOf } from "./generals.ts";
 import { el } from "./hud.ts";
 import { load, save } from "./saved.ts";
 
@@ -31,6 +31,8 @@ export class Card {
   private told: HTMLDetailsElement;
   private ask: HTMLElement;
   private reveal: HTMLInputElement;
+  private form: HTMLElement | null = null;
+  private input: HTMLInputElement | null = null;
   private sig = "";
   private last: StaffLine | undefined;
   private still = 0;
@@ -55,9 +57,10 @@ export class Card {
     }
     this.box.append(this.talk);
     if (human) {
-      const input = el("input", { type: "text", maxLength: 300, placeholder: staff && !top ? "Say something to them" : "Say something to it" }) as HTMLInputElement;
-      const form = el("form", {}, input, el("button", { textContent: "Send" })) as HTMLFormElement;
-      form.onsubmit = (e) => { e.preventDefault(); if (input.value.trim()) side.hear(input.value.trim()); input.value = ""; input.blur(); };
+      const input = (this.input = el("input", { type: "text", maxLength: 300, placeholder: staff && !top ? "Say something to them" : "Say something to it" }) as HTMLInputElement);
+      const form = (this.form = el("form", {}, input, el("button", { textContent: "Send" })) as HTMLFormElement);
+      form.onsubmit = (e) => { e.preventDefault(); if (input.value.trim() && !sim.over) side.hear(input.value.trim()); input.value = ""; input.blur(); };
+      escapes(input);
       this.box.append(form);
     }
     this.ask = el("label", {}, this.reveal, human ? "Show its plans (spoils the surprise)" : "Show its plans");
@@ -69,6 +72,7 @@ export class Card {
     const { side, ctl } = this, { top, staff, models } = side;
     const secret = ctl.me >= 0, all = ctl.side >= 0 && !secret, show = this.reveal.checked || all; // secret: as long as one plays against it and looks through one's own eyes. all: its plans stand on the map too, so there is nothing to choose
     const err = models.some((m) => m.error), busy = models.some((m) => m.busy);
+    if (this.sim.over && this.form && !this.form.hidden && document.activeElement !== this.input) this.form.hidden = true;
     this.st.textContent = top ? top.status : err ? "no contact" : busy ? "thinking" : "";
     this.st.className = `st${(top ? top.error : err) ? " err" : (top ? top.busy : busy) ? " busy" : ""}`;
     this.meta.textContent = spent(models);

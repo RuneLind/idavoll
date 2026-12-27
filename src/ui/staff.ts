@@ -6,7 +6,7 @@ import { ROLES, type Leader, type RoleId } from "../llm/role.ts";
 import type { GeneralInfo } from "../record/log.ts";
 import type { Scene3D } from "../render/scene.ts";
 import type { Sim } from "../sim/sim.ts";
-import { Row, folds, placesIn, spent, talkOf } from "./generals.ts";
+import { Row, escapes, folds, placesIn, spent, talkOf } from "./generals.ts";
 import { $, el } from "./hud.ts";
 import { load, save } from "./saved.ts";
 
@@ -70,7 +70,7 @@ export class StaffPanel {
     this.form.onsubmit = (e) => { e.preventDefault(); const text = sim.over ? "" : this.input.value.trim(), named = text ? staff.tell(this.to, text, this.here) : undefined; if (named) this.to = named.role!; this.input.value = ""; this.input.blur(); };
     this.input.onfocus = () => { if (this.left) this.here = this.where(); this.left = false; };
     this.input.onblur = () => { this.left = document.activeElement !== this.input; }; // when only the window loses the focus the field is still the active element
-    this.input.onkeydown = (e) => { if (e.key !== "Escape" || e.isComposing) return; e.preventDefault(); e.stopPropagation(); this.input.blur(); };
+    escapes(this.input);
     this.hand.onclick = () => staff.giveBack();
     const slow = el("input", { type: "checkbox", checked: this.prefs.slow }) as HTMLInputElement;
     slow.onchange = () => { this.prefs.slow = slow.checked; save("staff", this.prefs); };
@@ -88,8 +88,7 @@ export class StaffPanel {
     window.addEventListener("pointercancel", (e) => { if (here(e)) this.still = 0; }, { signal });
   }
 
-  /** Is one in the field? Then it has the keys, also when the match is over. */
-  get writing(): boolean { return document.activeElement === this.input; }
+  private get writing(): boolean { return document.activeElement === this.input; }
   /** Is an order being written, for which the match goes slowly? */
   get slow(): boolean { return this.prefs.slow && !this.sim.over && this.writing; }
 
