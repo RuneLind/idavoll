@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Color, Euler, Matrix4, MeshBasicMaterial, Object3D, Quaternion, Scene, Triangle, Vector3, type InstancedBufferAttribute, type InstancedBufferGeometry, type InstancedMesh, type WebGLRenderer } from "three";
+import { Color, Euler, Matrix4, MeshBasicMaterial, Object3D, Quaternion, Scene, Triangle, Vector3, type BufferGeometry, type InstancedBufferAttribute, type InstancedBufferGeometry, type InstancedMesh, type WebGLRenderer } from "three";
 import { StrategicCamera } from "../src/render/camera.ts";
 import { Beams, Particles } from "../src/render/fx.ts";
 import { ICON_SPOT } from "../src/render/icons.ts";
@@ -144,6 +144,18 @@ test("an aircraft stands on the deck of its air factory while it is made", () =>
   expect(new Vector3().setFromMatrixPosition(put[1]![1]).sub(new Vector3().setFromMatrixPosition(put[0]![1])).toArray().map((v) => +v.toFixed(3))).toEqual([0, 5, 6]);
 });
 
+test("a radar has one dish all through its upgrade, which goes on turning, and what is added stays below it", () => {
+  const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), b = sim.commander(0)!, at = sim.findPlacement("radar", b.x + 90, b.z)!, f = sim.spawn("radar", 0, at.x, at.z, 1), cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles();
+  cam.w = 1440; cam.h = 860; cam.jump(f.x, f.z, 200);
+  const seen: [string, number][] = [], part = (id: string, name: string) => ({ put: (m: Matrix4, _c: Color, p: number) => { if (id.startsWith("radar")) seen.push([`${id} ${name}`, name === "turret" ? Math.atan2(m.elements[8]!, m.elements[10]!) : p]); } });
+  const scene = staged({ sim, cam, fx, traces: new Traces(sim, fx), ...hands(), part, clocks: new WeakMap(), now: 0, passed: 0 }), look = () => { seen.length = 0; draw(scene, -1); return seen.map(([what, v]) => [what, +v.toFixed(3)]); };
+  expect(look()).toEqual([["radar body", 1], ["radar turret", 0.09]]);
+  f.making = { def: "radar_2", progress: 0.5 }; expect(look()).toEqual([["radar body", 1.5], ["radar turret", 0.18], ["radar_2 extra", 0.5]]);
+  f.making = null; f.def = DEFS.radar_2; expect(look()).toEqual([["radar_2 body", 1], ["radar_2 turret", 0.27]]);
+  const top = (g: BufferGeometry) => { g.computeBoundingBox(); return g.boundingBox!; }, m = model("radar_2");
+  expect(top(m.extra!).max.y).toBeLessThan(m.ty! + top(m.turret!).min.y);
+});
+
 test("an extractor goes on pumping while its upgrade rises around it, and what is added stands clear of the drill", () => {
   const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), b = sim.commander(0)!, at = [...sim.map.spots].sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z))[0]!, f = sim.spawn("mex", 0, at.x, at.z, 1), cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles();
   cam.w = 1440; cam.h = 860; cam.jump(f.x, f.z, 200);
@@ -164,7 +176,7 @@ test("an extractor goes on pumping while its upgrade rises around it, and what i
   expect([far > 2, hit.length]).toEqual([true, 0]);
 });
 
-test.each([["mex", "mex_2"], ["land_factory", "land_factory_2"], ["air_factory", "air_factory_2"]] as const)("under a building the wreck of an upgraded %s lies as low as that of an ordinary one, but not for a player who does not know of the building", (one, two) => {
+test.each([["mex", "mex_2"], ["radar", "radar_2"], ["land_factory", "land_factory_2"], ["air_factory", "air_factory_2"]] as const)("under a building the wreck of an upgraded %s lies as low as that of an ordinary one, but not for a player who does not know of the building", (one, two) => {
   const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), b = sim.commander(0)!, at = one === "mex" ? sim.map.spots[0]! : sim.findPlacement(one, b.x + 90, b.z)!, cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles(), drawn: string[] = [];
   const put = (id: DefId, owner: number, done = 1) => { const u = sim.spawn(id, owner, at.x, at.z, done); sim.nav.setOccupied((u.cells = sim["footprint"](id, at.x, at.z)!), u.id); return u; };
   sim["kill"](put(two, 0), 1); sim.step(); sim.players[0]!.explored.fill(1);

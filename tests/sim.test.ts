@@ -313,7 +313,7 @@ describe("economy and building", () => {
 
     test("told to upgrade again, it answers in proper English, whatever it is", () => {
       const s = new Sim(7, [{ name: "a" }, { name: "b" }]), told = DEF_IDS.filter((id) => DEFS[id].from).map((id) => s.issue(0, { c: "produce", factory: s.spawn(id, 0, 1024, 1024, 1).id, def: id, count: 1 }));
-      expect(told.sort()).toEqual(["already a land_factory_2", "already a mex_2", "already an air_factory_2"]);
+      expect(told.sort()).toEqual(["already a land_factory_2", "already a mex_2", "already a radar_2", "already an air_factory_2"]);
     });
 
     test("an enemy who remembers it does not take its spot for free, whichever of the two he saw", () => {
@@ -464,6 +464,19 @@ describe("war", () => {
     expect(s.issue(0, { c: "order", units: [b.id], order: { t: "move", x: 500, z: 500 } })).toBe("no such units");
     expect(s.issue(0, { c: "order", units: [a.id], order: { t: "attack", target: b.id } })).toBe("no such enemy in sight");
     expect(s.detects(0, b)).toBe(false);
+  });
+
+  test("an upgraded radar reaches further once it is done, and goes on scanning until then", () => {
+    const { radar, radar_2: up } = DEFS, s = duel(), b = boss(s), r = s.spawn("radar", 0, b.x, b.z, 1), way = b.x < 1024 ? 1 : -1, p = s.players[0]!;
+    const put = (off: number) => s.spawn("fighter", 1, b.x + off * way, b.z, 1), near = put(radar.radar - 40), far = put(up.radar - 40), out = put(up.radar + 40), found = () => [near, far, out].map((u) => s.detects(0, u));
+    for (const u of [near, far, out]) u.def = DEFS.solar; // so that they stay where they are
+    expect(up.role).toBe(`shows contacts within ${up.radar}, where a radar reaches ${radar.radar}`);
+    run(s, 4); expect(found()).toEqual([true, false, false]);
+    expect(s.issue(0, { c: "produce", factory: r.id, def: "radar_2", count: 1 })).toBeNull();
+    let ticks = 0; for (; r.def !== up && ticks < 2000; ticks++) { Object.assign(p, { metal: 900, energy: 900 }); s.step(); if (r.def !== up) expect(found()).toEqual([true, false, false]); }
+    expect(ticks * TICK).toBeCloseTo(up.work / radar.grows!.power, 0);
+    run(s, 4); expect(found()).toEqual([true, true, false]);
+    expect([near, far].map((u) => s.sees(0, u))).toEqual([false, false]);
   });
 
   test("radar shows a contact without giving sight, and seen buildings are remembered", () => {

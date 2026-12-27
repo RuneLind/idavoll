@@ -197,6 +197,10 @@ test("one press of the upgrade key goes to every extractor selected, and with fa
   expect(menu(a, air, land)!.slice(2)).toEqual([{ def: "air_factory_2", key: "d" }, { def: "land_factory_2", key: "" }, up("")]);
   h.c.select([a, land, b].map((u) => u.id)); press("d"); expect([queues(), land.queue.splice(0)]).toEqual([none, [{ def: "land_factory_2", n: 1 }]]);
   h.c.queueUnit("mex_2", 1); expect([queues(), land.queue]).toEqual([both, []]); // the button
+  // with a radar among them the key is still theirs, whichever was selected first
+  const radar = s.spawn("radar", 0, e.x, e.z + 60, 1), far = (key: string) => ({ def: "radar_2" as const, key });
+  expect([menu(radar), menu(radar, a), menu(a, radar)]).toEqual([[far("d")], [up("d"), far("")], [up("d"), far("")]]);
+  h.c.select([radar, a, b].map((u) => u.id)); press("d"); expect([queues(), radar.queue]).toEqual([both, []]);
   // nor does a click on the ground set a rally point for one
   h.c.select([a.id]); h.click({ x: 900, z: 900 }); expect(a.rally).toBeNull();
   h.c.dispose();
@@ -592,7 +596,7 @@ describe("what the cursor gives away", () => {
 
   test("a remembered building that has been destroyed out of sight", async () => {
     const kinds = (Object.keys(DEFS) as DefId[]).filter((id) => DEFS[id].cls === "building");
-    expect(kinds.length).toBe(15);
+    expect(kinds.length).toBe(16);
     for (const id of kinds) for (const older of [false, true]) {
       const { s, e } = setup(), h = await hands(s, [e]), me = s.players[0]!, p = s.map.spots.filter((q) => !me.explored[s.nav.cell(q.x, q.z)]).at(-1)!, at = wasOnce(DEFS[id], "mex") ? p : s.findPlacement(id, p.x + 90, p.z)!, spot = { x: at.x, z: at.z };
       const wreck = (x: number, z: number) => { const n = s["nextId"]++; s.wrecks.set(n, { id: n, def: DEFS.tank, x, z, heading: 0, metal: 50, full: 50 }); return n; }, hover = () => { const plain = h.over(spot); h.c.setMode("reclaim"); const reclaim = h.over(spot); h.c.setMode(null); return { plain, reclaim }; };
@@ -1203,4 +1207,9 @@ test("H tells an Andvari to hold the area around the click, Shift adds one more,
   const { foreman } = await import("../src/input/controls.ts"), two = s.spawn("engineer_2", 0, e.x, e.z + 40, 1);
   expect([foreman([e, two], 0)?.id, foreman([two, e], 0)?.id, foreman([e], 0)?.id]).toEqual([two.id, two.id, e.id]);
   h.c.select([]); h.c.army(); expect(h.c.selection.map((u) => u.id)).toEqual([tank.id]); // a builder does not go along with the army
+});
+
+test("the help says for the upgrade key what can be upgraded", async () => {
+  const line = /<dt>D<\/dt><dd>(.*?)<\/dd>/.exec(await Bun.file(new URL("../index.html", import.meta.url)).text())![1]!;
+  expect((Object.keys(DEFS) as DefId[]).filter((id) => DEFS[id].grows).map((id) => [id, line.includes(DEFS[id].name.toLowerCase())])).toEqual([["mex", true], ["radar", true]]);
 });

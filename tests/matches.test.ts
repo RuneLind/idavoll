@@ -291,10 +291,10 @@ describe("\"Read what is new\"", () => {
   test("keeps the chosen turn and its order, also when its answer is what is new, and the moment in the line of time", async () => {
     const p = await served({ playing: true }), [report, ...rest] = round(31); await p.open(0, jsonl([HEAD, ...rounds(30), report!]));
     const v = p.m["view"]!, turns = () => p.m["view"]!["turns"]; turns()["rows"].box["clientHeight" as never] = 300 as never;
-    const state = turns()["sidePick"] as unknown as El; state.value = "0"; state.onchange!();
+    const state = turns()["sidePick"] as unknown as El; state.value = "0!"; state.onchange!();
     turns().open(v.s.turns.at(-1)!); const text = () => (turns()["page"] as unknown as El).querySelector(".report")!; text().scrollTop = 33; expect(turns()["page"].textContent).toContain("There is no answer.");
     await p.again(jsonl([HEAD, ...rounds(30), report!, ...rest]));
-    expect([turns()["sidePick"].value, turns()["count"].textContent]).toEqual(["0", "31 turns"]);
+    expect([turns()["sidePick"].value, turns()["count"].textContent]).toEqual(["0!", "31 turns"]);
     expect(turns()["page"].textContent).toContain("Turn 31 of Fjord (Haiku 5.5)"); expect(turns()["page"].textContent).toContain("no such type"); expect(text().scrollTop).toBe(33);
     const s = p.m["view"]!.s; turns().open(s.turns[4]!, 1); p.m["view"]!["go"](530); turns().open(s.turns[4]!, 1); p.m["view"]!["time"].mark(777);
     await p.again(jsonl([HEAD, ...rounds(33)]));
@@ -486,6 +486,12 @@ describe("the size of the map", () => {
     const p = await page();
     await p.reply({ left: 0, matches: ["2026-12-05_21-14-03_map7_opus-5-6_vs_hard", "2026-12-05_21-14-03_map7-large_opus-5-6_vs_hard", "2026-12-05_21-14-03_map7_large_vs_large_2", "notes"].map((name) => ({ name, state: "unreadable" })) });
     expect(said(p)).toEqual(["Map 7", "Map 7 (large)", "Map 7", ""]);
+  });
+
+  test("with its date in the same words in every browser", async () => {
+    const p = await page();
+    await p.reply({ left: 0, matches: [{ name: "2026-12-05_21-14-03_map7_opus-5-6_vs_hard", state: "unreadable" }] });
+    expect(said(p, ".date")).toEqual(["5 Dec 2026, 21:14"]);
   });
 
   test("also when a size has more than small letters in its name", async () => {

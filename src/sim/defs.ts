@@ -50,7 +50,7 @@ export const isOutset = (name: unknown): name is OutsetName => typeof name === "
 export type DefId =
   | "commander" | "engineer" | "scout" | "raider" | "tank" | "artillery" | "flak" | "heavy_tank" | "sniper" | "engineer_2" | "armed_engineer" | "heavy_flak" | "jotun" | "fenrir"
   | "fighter" | "bomber" | "heavy_fighter" | "heavy_bomber"
-  | "mex" | "mex_2" | "solar" | "fusion" | "fabricator" | "silo" | "radar"
+  | "mex" | "mex_2" | "solar" | "fusion" | "fabricator" | "silo" | "radar" | "radar_2"
   | "land_factory" | "land_factory_2" | "air_factory" | "air_factory_2" | "forge"
   | "laser_tower" | "aa_tower" | "bastion";
 
@@ -240,6 +240,12 @@ const spec: Record<DefId, Spec> = {
   radar: {
     name: "Radar", role: "shows contacts far outside sight range",
     cls: "building", metal: 70, energy: 700, work: 70, hp: 260, radius: 14, height: 34, size: 2, vision: 210, radar: 620,
+    grows: { to: "radar_2", power: 5 },
+  },
+  // the bases are about 2000 apart on a normal map: from home this reaches half way, and not to the enemy's
+  radar_2: {
+    name: "Long-range radar", role: "shows contacts within 1000, where a radar reaches 620",
+    cls: "building", level: 2, from: "radar", metal: 240, energy: 2800, work: 160, hp: 700, radius: 14, height: 34, size: 2, vision: 240, radar: 1000,
   },
   land_factory: {
     name: "Land factory", role: "builds ground units",

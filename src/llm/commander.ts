@@ -52,7 +52,8 @@ export class LlmCommander {
   private place = 0;
   private told = untold();
 
-  constructor(private sim: Sim, readonly me: number) {}
+  /** @param role which general of the side it is, for the recording */
+  constructor(private sim: Sim, readonly me: number, readonly role?: string) {}
 
   private sector(x: number, z: number): string { return sectorOf(x, z, this.sim.map.size); }
   private mine(): Unit[] { return this.sim.units.filter((u) => u.owner === this.me && !u.dead); }
@@ -94,10 +95,11 @@ export class LlmCommander {
     const other = mine.filter((u) => u.def.cls === "building" && !u.def.build);
     out.push("STRUCTURES " + (list(count(other.filter((u) => u.progress >= 1), (u) => u.def.id)) || "none"));
     const mines = other.filter((u) => wasOnce(u.def, "mex"));
-    if (mines.length) out.push("EXTRACTORS " + mines.map((u) => {
-      const next = u.def.grows?.to, state = u.progress < 1 ? ` under construction ${Math.round(u.progress * 100)}%` : u.making ? ` becoming ${u.making.def} ${Math.round(u.making.progress * 100)}%` : next && onOrder(u, next) ? ` with ${next} on order` : "";
-      return `${sim.spotAt(u.x, u.z)?.id ?? this.sector(u.x, u.z)} #${u.id} ${u.def.id}${state}`;
-    }).join(", "));
+    /** How far a building that upgrades itself has come. */
+    const state = (u: Unit) => { const next = u.def.grows?.to; return u.progress < 1 ? ` under construction ${Math.round(u.progress * 100)}%` : u.making ? ` becoming ${u.making.def} ${Math.round(u.making.progress * 100)}%` : next && onOrder(u, next) ? ` with ${next} on order` : ""; };
+    if (mines.length) out.push("EXTRACTORS " + mines.map((u) => `${sim.spotAt(u.x, u.z)?.id ?? this.sector(u.x, u.z)} #${u.id} ${u.def.id}${state(u)}`).join(", "));
+    const radars = other.filter((u) => wasOnce(u.def, "radar"));
+    if (radars.length) out.push("RADARS " + radars.map((u) => `#${u.id} ${u.def.id} ${this.sector(u.x, u.z)}${state(u)}`).join(", "));
     const unfinished = mine.filter((u) => u.progress < 1 && !mine.some((b) => b.job?.id === u.id));
     if (unfinished.length) out.push("ABANDONED SITES " + unfinished.map((u) => `#${u.id} ${u.def.id} ${this.sector(u.x, u.z)} ${Math.round(u.progress * 100)}%`).join("; "));
 
@@ -201,6 +203,37 @@ export class LlmCommander {
     return [...new Set(named)].filter((u) => !!u);
   }
 
+  /**
+   * The radars an upgrade is for: all, or those with an id, or none when the order names none. `place`: the sector they have to be in, as it was written.
+   * A text with anything in it that is not understood is refused whole, and so are a `who` and a `where` that do not agree: the upgrade would go to another radar.
+   */
+  private radars(o: LlmOrder): { named: "all" | { name: string; id: number }[]; place: string } {
+    const { sim, me } = this, sector = (p: { x: number; z: number }) => this.sector(p.x, p.z);
+    const read = (text: string, where = false) => {
+      const ids = new Set<number>(), places = new Map<string, string>(), no = () => new Error(`cannot read "${text}": write ids, like "#5, #8", or "all", or one sector`), put = (t: string) => places.set(sector(parsePlace(sim, me, t)!), t);
+      if (where && /^\s*\(?\s*\d+(\.\d+)?\s*[, ]\s*\d+(\.\d+)?\s*\)?\s*$/.test(text)) { put(text); return { all: false, home: false, ids, places }; } // two bare numbers are a place there
+      let all = false, many = false, home = false;
+      // without the state that stands behind a radar in the report
+      const bare = text.replace(/\bbecoming radar_2 (at )?\d+%|\bunder construction \d+%|\bwith radar_2 on order\b/gi, " ")
+        .replace(/(?<![\w#])([a-p])[\s-]+(\d+)/gi, (_, l: string, r: string) => l.toUpperCase() + r); // "A-13" and "a 13" are the sector A13, as in other orders
+      if (/\d\s*(-|\.\.+)\s*#?\d/.test(bare)) throw no(); // from one to another
+      for (const t of bare.replace(/\bradar(s|_2)?(?![a-z_])/gi, (w) => ` ${/s$/i.test(w) ? "radars" : ""} `).split(/[\s,;:&+/=()[\]."'-]+/).filter(Boolean)) {
+        if (/^#?\d+$/.test(t)) ids.add(Number(t.replace("#", "")));
+        else if (/^(all|every)$/i.test(t)) all = true;
+        else if (t === "radars") many = true;
+        else if (/^home$/i.test(t)) home = true;
+        else if (/^[a-pm]\d+$/i.test(t) && parsePlace(sim, me, t)) put(t);
+        else if (!/^(a|the|my|of|them|and|in|at|ids?)$/i.test(t)) throw no();
+      }
+      return { all: all || (many && !ids.size), home, ids, places };
+    };
+    const w = read(o.who ?? ""), p = read(o.where ?? "", true), ids = [...(w.ids.size ? w.ids : p.ids)], all = w.all || p.all, places = new Map([...w.places, ...p.places]);
+    // Beside ids a place only says where they are. One that is gone or the enemy's is told of as such, and "home" says nothing: it is no sector, so beside "all" or a sector it is not clear
+    const at = ids.map((id) => sim.get(id)).flatMap((u) => (u?.owner === me ? [sector(u)] : []));
+    if ((all && ids.length) || ((w.home || p.home) && (all || (places.size && !ids.length))) || (w.ids.size && p.ids.size && (w.ids.size !== p.ids.size || ids.some((id) => !p.ids.has(id)))) || (ids.length ? at.length && [...places.keys()].some((k) => !at.includes(k)) : places.size > 1)) throw new Error('that does not agree, or is more than one place: name the radars in "who", like "#5, #8"');
+    return { named: all ? "all" : ids.map((id) => ({ name: `#${id}`, id })), place: ids.length ? "" : [...places.values()][0] ?? "" };
+  }
+
   private extractorAt(spot: { id: string }): Unit | undefined { return this.mine().find((u) => wasOnce(u.def, "mex") && this.sim.spotAt(u.x, u.z)?.id === spot.id); }
 
   /** The extractors an upgrade is for, each as it was named. One that is not there has a reason instead of an id. None at all when no name was given. */
@@ -240,7 +273,7 @@ export class LlmCommander {
     const picked = (ids: number[]) => remarks.push(`the game picked ${ids.map((id) => `#${id}`).join(", ")}`);
     let through = 0;
     const give = (c: Command) => {
-      const took: number[] = [], err = sim.issue(me, c, { turn: this.turn, order: this.place }, took);
+      const took: number[] = [], err = sim.issue(me, c, { turn: this.turn, order: this.place, role: this.role }, took);
       if (took.length) through++;
       if ("units" in c) for (const id of c.units) {
         if (took.includes(id)) did.add(id);
@@ -298,14 +331,15 @@ export class LlmCommander {
       case "produce": case "cancel": {
         const def = tidyDef(o.what);
         if (!isDef(def)) return `no unit called "${o.what}"`;
-        const from = DEFS[def].from, off = o.do === "cancel", able = this.mine().filter((u) => u.progress >= 1 && offers(u.def).includes(def)), home = sim.map.starts[me]!, far = (u: Unit) => Math.hypot(u.x - home.x, u.z - home.z);
+        const from = DEFS[def].from, off = o.do === "cancel", radars = from && wasOnce(DEFS[def], "radar") ? this.radars(o) : null, spot = radars?.place ? parsePlace(sim, me, radars.place)! : null, there = spot ? this.sector(spot.x, spot.z) : "", by = radars?.place ? ` at ${radars.place}` : "";
+        const able = this.mine().filter((u) => u.progress >= 1 && offers(u.def).includes(def) && (!there || this.sector(u.x, u.z) === there)), home = sim.map.starts[me]!, far = (u: Unit) => Math.hypot(u.x - home.x, u.z - home.z);
         // ids are the only ones meant, also those that cannot be used. A digit in a name is no id
-        const named = from && wasOnce(DEFS[def], "mex") ? this.extractors(o) : this.items(o.who ?? "", (item) => item.match(/(?<=#)\d+|\b\d+\b/g) ?? []).map((i) => ({ name: `#${Number(i)}`, id: Number(i), why: undefined }));
+        const named: "all" | { name: string; id?: number; why?: string }[] = radars ? radars.named : from && wasOnce(DEFS[def], "mex") ? this.extractors(o) : this.items(o.who ?? "", (item) => item.match(/(?<=#)\d+|\b\d+\b/g) ?? []).map((i) => ({ name: `#${Number(i)}`, id: Number(i), why: undefined }));
         // an upgrade goes to a building that does not have it on order, and is called off at one that has
         const right = from ? able.filter((f) => onOrder(f, def) === off).sort((a, b) => far(a) - far(b)) : able, any = !named.length;
         if (any || named === "all") {
-          if (!able.length) return from ? `no finished ${from} to upgrade to ${def}` : `no finished factory that makes ${def}`;
-          if (off && !right.length) return `no finished ${from} has ${def} on order`;
+          if (!able.length) return from ? `no finished ${from} to upgrade to ${def}${by}` : `no finished factory that makes ${def}`;
+          if (off && !right.length) return `no finished ${from} has ${def} on order${by}`;
         }
         const pick = named !== "all" && !any ? named : (right.length ? right : able).slice(0, any ? (from ? n : 1) : undefined).map((f) => ({ name: `#${f.id}`, id: f.id, why: undefined }));
         if (any) picked(pick.map((f) => f.id!));

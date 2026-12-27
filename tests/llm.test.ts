@@ -5,7 +5,7 @@ import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { buildBrief } from "../src/llm/brief.ts";
 import { LlmCommander } from "../src/llm/commander.ts";
-import { parsePlace, sectorCenter, sectorOf } from "../src/llm/places.ts";
+import { parsePlace, sectorCenter, sectorOf, sectorSide } from "../src/llm/places.ts";
 import { type LlmReply, parseReply } from "../src/llm/schema.ts";
 import { CELL, DEFS, DEF_IDS, SIZES, type DefId } from "../src/sim/defs.ts";
 import { Sim, type Unit } from "../src/sim/sim.ts";
@@ -131,7 +131,7 @@ describe("report", () => {
     expect(a).toContain("only as much as your storage has room for: usually most of the energy of an extractor's upgrade, and less than half of a factory's."); // what a cancelled upgrade gives back
     expect(a).toContain('who="#5,m17"'); expect(a).toContain("Without who, count is how many buildings");
     expect(a).toContain('A finished mex becomes a mex_2 with {"do":"produce","who":"#31","what":"mex_2"}.');
-    expect(a).toContain("The line EXTRACTORS in the report has both."); expect(a).toContain("It costs 700 M and 6000 E and stops that factory for 45 seconds, less if assisted."); expect(a).toContain("Upgrading extractors paid from an income of about 25 M/s,"); expect(a).toContain("an extractor goes on mining"); expect(a).toContain("An extractor upgrade costs 260 M and earns it back in about 87 seconds."); expect(a).not.toContain("mex makes:"); expect(a).not.toContain("mex_2 makes:");
+    expect(a).toContain("The line EXTRACTORS in the report has both. A radar goes on scanning during its upgrade; the line RADARS has the ids and sectors."); expect(a).toContain('For radars, who="#5,#8" or "all", or where="F7" for one in that sector.'); expect(a).not.toContain("no id for it"); expect(a).toContain('A finished radar becomes a radar_2'); expect(a).toContain("It costs 700 M and 6000 E and stops that factory for 45 seconds, less if assisted."); expect(a).toContain("Upgrading extractors paid from an income of about 25 M/s,"); expect(a).toContain("an extractor goes on mining"); expect(a).toContain("An extractor upgrade costs 260 M and earns it back in about 87 seconds."); expect(a).not.toContain("mex makes:"); expect(a).not.toContain("mex_2 makes:");
   });
 });
 
@@ -273,6 +273,98 @@ describe("orders", () => {
     const b = s.commander(0)!;
     c.report(); c.execute({ plan: "", orders: [{ do: "build", who: `#${b.id}`, what: "mex", where: "m1" }, { do: "build", who: `#${b.id}`, what: "mex_2", where: "m9" }] });
     expect(c.failed.map((m) => m.slice(m.indexOf(": ") + 2))).toEqual(["m1 already has your extractor", "mex_2 is an upgrade: tell a mex to produce it"]);
+  });
+
+  describe("upgrades of radars", () => {
+    /** Three radars of side 0, the nearest to home first, each in a sector of its own, and one of the enemy. */
+    const field = () => {
+      const s = duel(), c = new LlmCommander(s, 0), home = s.map.starts[0]!, k = home.x < 1024 ? 1 : -1, m = home.z < 1024 ? 1 : -1, all = [150, 450, 750].map((d) => s.spawn("radar", 0, home.x + d * k, home.z + d * m, 1)), theirs = s.spawn("radar", 1, home.x + 600 * k, home.z, 1);
+      const at = (i: number) => sectorOf(all[i]!.x, all[i]!.z, s.map.size), id = (i: number) => `#${all[i]!.id}`, line = () => c.report().split("\n").find((l) => l.startsWith("RADARS"));
+      const say = (o: "produce" | "cancel", more: Partial<Record<"who" | "where" | "count", unknown>> = {}) => { c.report(); const n = c.execute(parseReply(JSON.stringify({ plan: "", orders: [{ do: o, what: "radar_2", ...more }] }))).length; return [n, all.map((u) => u.queue.length + +!!u.making).join(""), ...c.failed.map((f) => f.slice(f.indexOf(": ") + 2))]; };
+      const set = (has: string) => all.forEach((u, i) => { u.making = null; u.queue = has[i] === "1" ? [{ def: "radar_2", n: 1 }] : []; });
+      return { s, c, all, theirs, at, id, line, say, set };
+    };
+
+    test("the report lists them with id, sector and how far an upgrade has come", () => {
+      const { s, all, at, id, line } = field();
+      expect(new LlmCommander(duel(), 0).report()).not.toContain("RADARS");
+      expect(line()).toBe(`RADARS ${id(0)} radar ${at(0)}, ${id(1)} radar ${at(1)}, ${id(2)} radar ${at(2)}`);
+      all[0]!.making = { def: "radar_2", progress: 0.5 }; all[1]!.queue = [{ def: "radar_2", n: 1 }]; all[2]!.def = DEFS.radar_2;
+      const site = s.spawn("radar", 0, all[0]!.x, all[0]!.z, 0.3);
+      expect(line()).toBe(`RADARS ${id(0)} radar ${at(0)} becoming radar_2 50%, ${id(1)} radar ${at(1)} with radar_2 on order, ${id(2)} radar_2 ${at(2)}, #${site.id} radar ${at(0)} under construction 30%`);
+    });
+
+    test("an order goes to the ids, to all, to those in a sector, or to as many as asked for from home on", () => {
+      const { say, set, at, id } = field();
+      for (const [more, has] of [
+        [{}, "100"], [{ count: 2 }, "110"], [{ where: "home" }, "100"], [{ who: id(1) }, "010"], [{ who: `${id(2)}, ${id(0)}` }, "101"], [{ who: `radar ${id(2)}` }, "001"], [{ where: id(2) }, "001"],
+        [{ who: "all" }, "111"], [{ who: "All radars" }, "111"], [{ who: "radars" }, "111"], [{ where: "all" }, "111"], [{ where: at(2) }, "001"], [{ where: at(1).toLowerCase() }, "010"], [{ who: "all", where: at(1) }, "010"], [{ who: `${id(1)} radar ${at(1)} becoming radar_2 50%` }, "010"],
+      ] as const) {
+        set("000"); expect([more, ...say("produce", more)]).toEqual([more, 1, has]);
+        set("111"); expect([more, ...say("cancel", more)]).toEqual([more, 1, [...has].map((x) => 1 - +x).join("")]);
+      }
+    });
+
+    test("whoever names a radar gets that one, however it is written", () => {
+      const { s, say, set, at, id, all } = field(), n = (i: number) => String(all[i]!.id), home = s.map.starts[0]!;
+      const copied = `${id(0)} radar ${at(0)} becoming radar_2 50%, ${id(2)} radar ${at(2)} with radar_2 on order`;
+      for (const [more, has] of [
+        ...[`${n(1)};${n(2)}`, `${n(1)}&${n(2)}`, `${n(1)}/${n(2)}`, `${n(1)} and ${n(2)}`, `radars ${n(1)}, ${n(2)}`, `[${id(1)}, ${id(2)}]`].map((who) => [{ who }, "011"] as const),
+        ...[n(1), `(${n(1)})`, `${n(1)}.`, `id:${n(1)}`, `id=${n(1)}`, `radar-${n(1)}`, `radar${id(1)}`, at(1), at(1).toLowerCase(), `radar ${at(1)}`, `radar in ${at(1)}`, `radars in ${at(1)}`, `all in ${at(1)}`, `${id(1)} at ${at(1)}`].flatMap((t) => [[{ who: t }, "010"], [{ where: t }, "010"]] as const),
+        [{ who: copied }, "101"], [{ who: id(1), where: at(1) }, "010"], [{ who: id(1), where: id(1) }, "010"], [{ who: id(1), where: "home" }, "010"], [{ who: at(1), where: at(1) }, "010"],
+        ...["all", "all radar", "all of them", "every radar", "all my radars"].map((who) => [{ who }, "111"] as const), [{ who: "all", where: "all" }, "111"], [{ who: "radars", where: "radars" }, "111"],
+        ...["radar", "home", "a radar", " "].map((who) => [{ who }, "100"] as const), [{ where: `${Math.round(all[1]!.x)},${Math.round(all[1]!.z)}` }, "010"],
+      ] as const) {
+        set("000"); expect([more, ...say("produce", more)]).toEqual([more, 1, has]);
+        set("111"); expect([more, ...say("cancel", more)]).toEqual([more, 1, [...has].map((x) => 1 - +x).join("")]);
+      }
+      // two in one sector: the id decides, and not what is nearest
+      const [a, b] = [all[1]!, all[2]!]; b.x = a.x; b.z = a.z;
+      for (const more of [{ who: id(2) }, { where: id(2) }, { where: n(2) }]) { set("000"); expect([more, ...say("produce", more)]).toEqual([more, 1, "001"]); }
+      set("000"); expect(say("produce", { where: at(1), count: 2 })).toEqual([1, "011"]); set("000"); expect(say("produce", { who: `all in ${at(1)}` })).toEqual([1, "011"]);
+    });
+
+    test("every kind of text for radars: spelled sectors, lines of the report, lists, and ids that are gone", () => {
+      const { s, c, say, set, at, id, all, theirs, line } = field(), n = (i: number) => String(all[i]!.id), side = sectorSide(s.map.size), go = (u: Unit, col: number, row: number) => { u.x = (col + 0.5) * side; u.z = (row + 0.5) * side; };
+      // in A7, J7 and M5. The one in J7 has the number that is the row of the first
+      go(all[0]!, 0, 6); go(all[1]!, 9, 6); go(all[2]!, 12, 4); s.byId.delete(all[1]!.id); all[1]!.id = 7; const other = s.units.find((u) => u !== all[1] && u.id === 7); if (other) { other.id = 9001; s.byId.set(9001, other); } s.byId.set(7, all[1]!);
+      const both = (text: string, has: string) => [[{ who: text }, has], [{ where: text }, has]] as const;
+      for (const [more, has] of [
+        ...["A7", "a7", "A-7", "a-7", "A 7", "a 7", "radar in A 7", "radar A-7"].flatMap((t) => both(t, "100")), ...["J7", "J-7", "j 7", "#7 J 7", '"#7"', "'7'", "the radar 7", "ids 7"].flatMap((t) => both(t, "010")), ...["M5", "M 5", "M-5", "m 5"].flatMap((t) => both(t, "001")),
+        [{ who: `7,${n(2)}` }, "011"], [{ who: [7, all[2]!.id] }, "011"], [{ who: "all", where: "A 7" }, "100"], [{ who: "#7", where: "J-7" }, "010"], [{ who: "ALL RADARS" }, "111"], [{ who: "RADARS" }, "111"],
+      ] as const) {
+        set("000"); expect([more, ...say("produce", more)]).toEqual([more, 1, has]);
+        set("111"); expect([more, ...say("cancel", more)]).toEqual([more, 1, [...has].map((x) => 1 - +x).join("")]);
+      }
+      // each line as the report has it, and the whole of it
+      set("011"); all[0]!.making = { def: "radar_2", progress: 0.5 }; expect(line()).toMatch(/becoming radar_2 50%.*with radar_2 on order/);
+      expect(say("cancel", { who: line() })).toEqual([1, "000"]); expect(say("produce", { who: `${id(0)} radar A7 becoming radar_2 at 50%` })).toEqual([1, "100"]);
+      set("000"); all[0]!.progress = 0.3; expect(say("produce", { who: line() })).toEqual([1, "011", `taken by #7, ${id(2)}, refused by ${id(0)}: still being built`]);
+      set("000"); all[0]!.progress = 1; all[0]!.def = DEFS.radar_2; expect(line()).toContain("radar_2 A7"); expect(say("produce", { who: line() })).toEqual([1, "011", `taken by #7, ${id(2)}, refused by ${id(0)}: already a radar_2`]);
+      all[0]!.def = DEFS.radar; set("000");
+      // the same answer for one that is gone and for one of the enemy, wherever it is said to be
+      const gone = 9999; for (const x of [gone, theirs.id]) for (const more of [{ who: `#${x}` }, { who: `#${x}`, where: "J7" }, { who: `#${x} radar ${sectorOf(theirs.x, theirs.z, s.map.size)}` }]) expect([more, ...say("produce", more)]).toEqual([more, 0, "000", `refused by #${x}: not your factory`]);
+      expect(c.failed.length).toBe(1); expect(at(1)).toBe("J7");
+    });
+
+    test("what it cannot read, or what does not agree, is refused, and no radar takes it", () => {
+      const { s, say, set, at, id, all } = field();
+      all.forEach((u, i) => { s.byId.delete(u.id); u.id = 40 + i; s.byId.set(u.id, u); }); // no row of a sector has such a number
+      for (const more of [
+        ...["both", "the nearest", "all but " + id(1), "not " + id(1), `${id(0)}-${id(2)}`, `${id(0)} or ${id(1)}`, "army", "idle", "50%", "F77", "m999", `${id(0)}, ${at(1)}`, `${id(0)} and ${at(1)}`, `${at(0)}, ${at(1)}`, `all ${id(1)}`, `A-${all[1]!.id}`, `a ${all[2]!.id}`].flatMap((t) => [{ who: t }, { where: t }]),
+        { who: id(0), where: at(1) }, { who: id(0), where: id(1) }, { who: id(0), where: "nowhere" }, { who: at(0), where: at(1) }, { who: id(0), where: "all" }, { who: "all", where: id(0) },
+        { who: "all", where: "home" }, { who: "all at home" }, { who: at(0), where: "home" }, { who: "home", where: at(1) }, { who: id(0), where: `${id(0)}, ${id(1)}` }, { who: `${id(0)}..${id(2)}` }, { who: `${all[0]!.id}, ${all[1]!.id}`, where: at(2) },
+      ]) for (const [o, has] of [["produce", "000"], ["cancel", "111"]] as const) { set(has); const [n, now, ...why] = say(o, more); expect([more, o, n, now, why.length]).toEqual([more, o, 0, has, 1]); }
+    });
+
+    test("an order for a place without a radar that can take it is refused, and goes to no other", () => {
+      const { s, say, set, at, id, all, theirs } = field(), empty = sectorOf(20, s.map.starts[0]!.z, s.map.size);
+      for (const where of [empty, sectorOf(theirs.x, theirs.z, s.map.size)]) { set("000"); expect(say("produce", { where })).toEqual([0, "000", `no finished radar to upgrade to radar_2 at ${where}`]); }
+      set("001"); expect(say("cancel", { where: at(1) })).toEqual([0, "001", `no finished radar has radar_2 on order at ${at(1)}`]);
+      expect(say("produce", { where: at(2) })).toEqual([0, "001", `refused by ${id(2)}: radar_2 is already on order there`]);
+      set("000"); all[2]!.def = DEFS.radar_2; expect(say("produce", { where: at(2) })).toEqual([0, "000", `no finished radar to upgrade to radar_2 at ${at(2)}`]);
+      expect(say("produce", { where: "#9999" })[0]).toBe(0); expect(say("produce", { where: "the hill" })[0]).toBe(0);
+    });
   });
 
   describe("upgrades of extractors", () => {

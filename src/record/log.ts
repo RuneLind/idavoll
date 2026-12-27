@@ -15,8 +15,11 @@ export interface Contestant {
   name: string; who: "person" | "script" | "model";
   /** how much its metal and energy income is multiplied by */ incomeMul: number;
   /** strength of the script */ level?: string;
-  model?: string; effort?: string; /** least number of game seconds from one report to the next */ gap?: number; /** how it was told to play */ style?: string;
+  /** none for a "model": its generals have nobody over them */ model?: string; effort?: string; /** least number of game seconds from one report to the next */ gap?: number; /** how it was told to play */ style?: string;
+  /** under a person or a top general, or alone */ generals?: GeneralInfo[];
 }
+/** One of several models that lead a side together, each a part of its units. */
+export interface GeneralInfo { /** no other general of the side has it, and it is never "lead", which has a meaning of its own in `said` */ role: string; name: string; model: string; effort?: string }
 /** All there is to know of a type, as it was when the match was played: a log from before a field was added does not have it. */
 export type TypeInfo = UnitDef;
 export interface MatchInfo {
@@ -34,17 +37,20 @@ export interface Economy {
 }
 type Entry =
   | { e: "match"; format: number; /** when it began */ started: string; /** of the map. None: the usual one, as in logs from before there was a choice. One this game does not have is refused by `sizeOf` */ size?: string; /** what the sides had at the start. None: only their commanders */ outset?: string; types: Record<DefId, TypeInfo> } & MatchInfo
-  // orders, from anyone. `refused`: why. `took`: who has the order, when that is not all of them. `from`: the turn of a model, and the place of the order in its answer
+  // orders, from anyone. `refused`: why. `took`: who has the order, when that is not all of them. `from`: the turn of a model, and the place of the order in its answer, or the rule of the game that gave it for a general. Between the commands of one answer there can be others, by a rule, a person or another model
   | { e: "command"; side: number; cmd: Command; refused?: string; took?: number[]; from?: From }
-  // a model
-  | { e: "brief"; side: number; text: string }
-  | { e: "conversation"; side: number; turn: number; /** why this turn begins a new one */ why: string }
-  | { e: "report"; side: number; turn: number; text: string }
-  | { e: "answer"; side: number; turn: number } & Omit<TurnInfo, "fresh">
-  | { e: "failed"; side: number; /** none: it got no report */ turn?: number; why: string } & Omit<Partial<TurnInfo>, "fresh">
-  | { e: "orders"; side: number; turn: number; orders: Fate[] }
-  | { e: "unused"; side: number; turn: number; why: string }
-  | { e: "said"; to: number; text: string }
+  // a model. Each counts its own turns, so several of a side can have the same number
+  | { e: "brief"; text: string } & Seat
+  | { e: "conversation"; turn: number; /** why this turn begins a new one */ why: string } & Seat
+  | { e: "report"; turn: number; text: string } & Seat
+  | { e: "answer"; turn: number } & Seat & Omit<TurnInfo, "fresh">
+  | { e: "failed"; /** none: it got no report */ turn?: number; why: string } & Seat & Omit<Partial<TurnInfo>, "fresh">
+  | { e: "orders"; turn: number; orders: Fate[] } & Seat
+  | { e: "unused"; turn: number; why: string } & Seat
+  // `role`: the general it is said to. None: whoever leads the side, which is its only model, its top general, or the person who plays it. `by`: who said it: "lead" is whoever leads the generals of that side, and any other the role of one of them. None: the other side. `n`: the number of an order in words from the leader, which is not used again for the same general
+  | { e: "said"; to: number; role?: string; by?: string; n?: number; text: string }
+  // that order is no longer in force. The first of these for an order counts, and later ones change nothing
+  | { e: "settled"; side: number; role: string; n: number; how: Settled }
   // a person. `ms` is real time since the start, which goes on in a pause
   | { e: "selected"; ms: number; units: number[] }
   | { e: "camera"; ms: number; x: number; z: number; dist: number }
@@ -67,6 +73,10 @@ type Entry =
   | { e: "over"; winner: number }
   | { e: "end"; ms: number; /** the match was decided, somebody left it, or it had come as far as it was to go */ how: "over" | "left" | "limit"; /** -1: nobody */ winner?: number; stats: Player["stats"][] };
 export type Line = { tick: number } & Entry;
+/** Who of a side a model is. No role: its only model, or the top general. */
+export interface Seat { side: number; role?: string }
+/** The general said that it is done, its leader called it off, too many newer ones came, or it was a question and has its answer. A log can have other texts here. */
+export type Settled = "done" | "calledOff" | "pushedOut" | "answered";
 /** What became of an order in an answer. `why` can also stand with one that was "taken": then it is only a remark. One that cannot be read is given as the model wrote it. */
 export type Fate = Outcome | { order: unknown; got: "unreadable"; why: string };
 
@@ -77,7 +87,7 @@ const has = (shape: Record<string, Is>): Is => { const of = Object.entries(shape
 /** Each value in it, whatever its name. */
 const each = (is: Is): Is => (v) => has({})(v) && Object.values(v as object).every((i) => is(i));
 
-const spot = { x: num, z: num }, thing = { id: num, type: text, side }, turn = { side, turn: num }, making = maybe(has({ type: text, built: num })), stats = has({ built: num, lost: num, killed: num, metalMade: num, metalKilled: num });
+const spot = { x: num, z: num }, thing = { id: num, type: text, side }, seat = { side, role: maybe(text) }, turn = { ...seat, turn: num }, making = maybe(has({ type: text, built: num })), stats = has({ built: num, lost: num, killed: num, metalMade: num, metalKilled: num });
 /** `known`: a number that may not have been given. `id`: one that was, but was too large for a number, as when a model writes 309 digits, or was none. JSON has all of these as null. */
 const known: Is = (v) => v == null || num(v), id: Is = (v) => v === null || num(v), took = { text: maybe(text), ms: known, inTokens: known, outTokens: known }, winner = oneOf(-1, 0, 1), build = has({ def: text, ...spot }), target = has({ target: id }), place = has(spot);
 const order: Is = (v) => has({ t: text })(v) && ((v as { t: string }).t === "build" ? build : "target" in (v as object) ? target : place)(v);
@@ -85,9 +95,9 @@ const ORDERS: Record<string, Is> = { order: has({ units: all(num), order }), sto
 const of = (all: Record<string, Is>, kind: string): Is | undefined => (Object.hasOwn(all, kind) ? all[kind] : undefined);
 /** What each kind of line must have. Only what the page of recorded matches needs, as the first recordings knew less of a type, and later ones can have more kinds. */
 const NEEDS: Record<string, Is> = {
-  match: has({ started: text, version: text, seed: id, size: maybe(text), outset: maybe(text), types: each(has({ name: maybe(text), metal: maybe(num) })), players: all(has({ name: text, who: oneOf("person", "script", "model"), level: maybe(text), model: maybe(text), effort: maybe(text), gap: known, style: maybe(text) }), 2) }),
-  command: has({ side, cmd: (v) => has({ c: text })(v) && !!of(ORDERS, (v as { c: string }).c)?.(v), refused: maybe(text), took: maybe(all(num)), from: maybe(has({ turn: num, order: num })) }),
-  brief: has({ side, text }), said: has({ to: side, text }), conversation: has({ ...turn, why: text }), report: has({ ...turn, text }), unused: has({ ...turn, why: text }), answer: has({ ...turn, ...took, text }), failed: has({ side, turn: maybe(num), why: text, ...took }),
+  match: has({ started: text, version: text, seed: id, size: maybe(text), outset: maybe(text), types: each(has({ name: maybe(text), metal: maybe(num) })), players: all(has({ name: text, who: oneOf("person", "script", "model"), level: maybe(text), model: maybe(text), effort: maybe(text), gap: known, style: maybe(text), generals: maybe(all(has({ role: text, name: text, model: text, effort: maybe(text) }))) }), 2) }),
+  command: has({ side, cmd: (v) => has({ c: text })(v) && !!of(ORDERS, (v as { c: string }).c)?.(v), refused: maybe(text), took: maybe(all(num)), from: maybe((v) => has({ role: maybe(text) })(v) && (has({ rule: text })(v) || has({ turn: num, order: num })(v))) }),
+  brief: has({ ...seat, text }), said: has({ to: side, text, role: maybe(text), by: maybe(text), n: maybe(num) }), settled: has({ side, role: text, n: num, how: text }), conversation: has({ ...turn, why: text }), report: has({ ...turn, text }), unused: has({ ...turn, why: text }), answer: has({ ...turn, ...took, text }), failed: has({ ...seat, turn: maybe(num), why: text, ...took }),
   orders: has({ ...turn, orders: all((v) => has({ got: oneOf("taken", "part", "refused", "too many", "unreadable"), why: maybe(text) })(v) && ((v as Fate).got === "unreadable" || each(plain)((v as Fate).order))) }),
   started: has({ ...thing, ...spot, built: num }), making: has({ factory: num, type: text, side }), finished: has({ ...thing, ...spot, factory: maybe(num) }), upgraded: has(thing), calledOff: has({ factory: num, type: text, side, built: num, metal: num, energy: num }),
   lost: has({ ...thing, ...spot, built: num, by: maybe(has(thing)), blast: oneOf(undefined, true), making }), fell: has({ ...thing, ...spot, built: num, making }), saw: has({ ...thing, ...spot, by: side }), foundGone: has({ ...thing, by: side }),

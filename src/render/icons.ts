@@ -45,6 +45,7 @@ const draw: Record<DefId, (c: Ctx) => void> = {
   fabricator: (c) => { square(c, 15); ink(c, 4); c.strokeRect(-7, -7, 14, 14); },
   silo: (c) => { square(c, 16); ink(c, 5); line(c, -10, -5, 10, -5); line(c, -10, 5, 10, 5); },
   radar: (c) => { square(c, 15); ink(c, 4); c.beginPath(); c.arc(0, 7, 12, 3.9, 5.5); c.stroke(); dot(c, 0, 6, 4); },
+  radar_2: (c) => draw.radar(c),
   land_factory: (c) => { square(c, 23); ink(c, 6); poly(c, [[0, -13], [13, 0], [0, 13], [-13, 0]]); c.fill(); },
   land_factory_2: (c) => draw.land_factory(c),
   air_factory: (c) => { square(c, 23); ink(c); poly(c, [[0, -14], [14, 11], [-14, 11]]); c.fill(); },

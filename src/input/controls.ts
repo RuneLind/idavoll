@@ -32,9 +32,9 @@ export const foreman = (sel: Unit[], me: number): Unit | undefined => sel.reduce
 export const builderMenu = (d: UnitDef): Choice[] => d.build!.options.map((def) => ({ def, key: GRID_KEYS[STRUCTURES.indexOf(def)]! }));
 /** The player's own factories. One still being built takes orders too, and begins on them once it stands. */
 export const factories = (sel: Unit[], me: number): Unit[] => sel.filter((u) => u.owner === me && u.def.build && u.def.cls === "building");
-/** The buildings that take what the keys and the panel order: those, and the finished extractors that can be upgraded. */
-export const makers = (sel: Unit[], me: number): Unit[] => [...factories(sel, me), ...sel.filter((u) => u.owner === me && u.def.grows && u.progress >= 1)];
-/** The choices of the factory with the highest level, the first of them if there are more, or of the extractors if there is no factory. One still being built counts only if none is finished. Whatever else can be upgraded comes last. */
+/** The buildings that take what the keys and the panel order: those, and the finished extractors and radars that can be upgraded. Extractors come before radars, so that the key is theirs. */
+export const makers = (sel: Unit[], me: number): Unit[] => [...factories(sel, me), ...sel.filter((u) => u.owner === me && u.def.grows && u.progress >= 1).sort((a, b) => +!!a.def.radar - +!!b.def.radar)];
+/** The choices of the factory with the highest level, the first of them if there are more, or of the extractors, else the radars, if there is no factory. One still being built counts only if none is finished. Whatever else can be upgraded comes last. */
 export function factoryMenu(sel: Unit[], me: number): { maker: Unit; choices: Choice[] } | null {
   const all = makers(sel, me);
   if (!all.length) return null;
