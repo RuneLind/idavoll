@@ -19,8 +19,8 @@ export const TOP: Leader = { called: "your commander", about: "Your commander is
 /** What a unit of its side is to a model that does not lead it. */
 export const NOT_YOURS = "not yours to order";
 
-/** A unit that fights and does nothing else. */
-export const fighting = (u: Unit) => !!u.def.weapon && u.def.cls !== "building" && !u.def.build;
+/** A unit of the army: it fights and does nothing else, or goes along with those that do. */
+export const fighting = (u: Unit) => u.def.cls !== "building" && !u.def.build;
 
 export const ROLES: readonly Role[] = [
   {

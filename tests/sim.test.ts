@@ -108,8 +108,9 @@ describe("economy and building", () => {
     expect(until(s, () => { rich(); return f.def.id === "land_factory_2"; })).toBe(true);
   });
 
+  // the Vor is an old unit, but comes last there: before the others it would move their keys
   describe.each<{ from: DefId; small: DefId; large: DefId; other: DefId; added: DefId[] }>([
-    { from: "land_factory", small: "scout", large: "tank", other: "raider", added: ["heavy_tank", "sniper", "engineer_2", "heavy_flak", "armed_engineer"] },
+    { from: "land_factory", small: "scout", large: "tank", other: "raider", added: ["heavy_tank", "sniper", "engineer_2", "heavy_flak", "armed_engineer", "mobile_radar"] },
     { from: "air_factory", small: "fighter", large: "bomber", other: "bomber", added: ["heavy_fighter", "heavy_bomber"] },
   ])("an upgraded $from", ({ from, small, large, other, added }) => {
     const one = DEFS[from], up = DEFS[one.build!.options.find((id) => DEFS[id].from)!], rich = (s: Sim) => Object.assign(s.players[0]!, { metal: 900, energy: 900 });
@@ -163,7 +164,7 @@ describe("economy and building", () => {
       expect(s.players[0]!.news.filter((n) => n.kind === "built").map((n) => n.def)).toEqual([up.id]);
       expect(s.fx.filter((e) => e.k === "done")).toEqual([{ k: "done", owner: 0, x: f.x, z: f.z, def: up.id }]);
       for (const def of f.def.build!.options) expect(ask(s, f, def)).toBeNull();
-      expect(f.def.build!.options).toEqual([...one.build!.options.filter((id) => id !== up.id), ...added]);
+      expect(f.def.build!.options).toEqual([...one.build!.options.filter((id) => id !== up.id && !added.includes(id)), ...added]);
       expect(until(s, () => { rich(s); return !f.making && !f.queue.length; })).toBe(true);
       expect(s.units.filter((u) => u.owner === 0 && added.includes(u.def.id)).length).toBe(added.length);
     });

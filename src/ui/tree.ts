@@ -44,9 +44,9 @@ const AT: Record<DefId, [col: number, row: number]> = {
   commander: [0, 2.5],
   solar: [1, 0], silo: [2, 0], fabricator: [3, 0], mex: [4, 0], mex_2: [5, 0], fusion: [7, 0],
   laser_tower: [1, 1], aa_tower: [2, 1], radar: [3, 1], radar_2: [5, 1], bastion: [7, 1],
-  land_factory: [1, 2.5], engineer: [2, 2], scout: [3, 2], raider: [4, 2], tank: [2, 3], artillery: [3, 3], flak: [4, 3],
+  land_factory: [1, 2.5], engineer: [2, 2], scout: [3, 2], raider: [4, 2], tank: [2, 3], artillery: [3, 3], flak: [4, 3], mobile_radar: [2, 4],
   land_factory_2: [5, 2.5], heavy_tank: [6, 2], sniper: [6, 3], heavy_flak: [6, 1], engineer_2: [7, 2.5], armed_engineer: [7, 3.5], forge: [8, 2.5], jotun: [9, 2], fenrir: [9, 3],
-  air_factory: [1, 4.5], fighter: [2, 4], bomber: [2, 5], air_factory_2: [5, 4.5], heavy_fighter: [6, 4], heavy_bomber: [6, 5],
+  air_factory: [1, 4.5], fighter: [3, 4], bomber: [3, 5], air_factory_2: [5, 4.5], heavy_fighter: [6, 4], heavy_bomber: [6, 5],
 };
 const spot = (id: DefId) => { const [c, r] = AT[id]; return { x: COL[c]!, y: (ROW[Math.floor(r)]! + ROW[Math.ceil(r)]!) / 2 }; };
 /** What the commander's lines go to together. */

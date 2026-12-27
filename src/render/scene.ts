@@ -367,7 +367,7 @@ export class Scene3D {
     this.drawRoutes(ov, near);
     if (ov.place) this.drawPlacement(ov.place, ov.viewer);
     if (ov.line && ov.line.length > 1) for (let i = 1; i < ov.line.length; i++) { const a = ov.line[i - 1]!, b = ov.line[i]!; this.lines.put(a.x, sim.height(a.x, a.z) + 2, a.z, b.x, sim.height(b.x, b.z) + 2, b.z, 0x9fe8ff); }
-    if (ov.selected.size <= 12) for (const id of ov.selected) { const u = sim.get(id); if (u?.def.weapon && (u.def.cls === "building" || ov.selected.size === 1)) this.circle(u.x, u.z, u.def.weapon.range, 0x8a3b2c); }
+    if (ov.selected.size <= 12) for (const id of ov.selected) { const u = sim.get(id); if (u?.def.weapon && (u.def.cls === "building" || ov.selected.size === 1)) this.circle(u.x, u.z, u.def.weapon.range, 0x8a3b2c); else if (u?.def.radar && ov.selected.size === 1) this.circle(u.x, u.z, u.def.radar, 0x57c4ff); }
     this.drawAreas(ov);
 
     this.level = this.pick(free ? 0 : cam.dist);

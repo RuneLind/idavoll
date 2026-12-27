@@ -1,5 +1,5 @@
 import type { DefId } from "../sim/defs.ts";
-import { GLASS, GRILLE, KICK, PLAIN, SPIN, TREAD, TURBINE, type Kit, type Opt, type V3 } from "./kit.ts";
+import { GLASS, GRILLE, KICK, MESH, PLAIN, SPIN, TREAD, TURBINE, type Kit, type Opt, type V3 } from "./kit.ts";
 import { AMBER, BRASS, DARK, GLOWING, HULL, IRON, M, MP, OCHRE, OLIVE, PALE, RUBBER, RUST, S, SP, STEEL, TEAM, WHITE, aerial, belt, bolts, crate, danger, drum, hatch, ladder, lamp, pane, piston, railing, shine, sprocket, tyre, vent, wheel } from "./parts.ts";
 
 /** What a leg is made of and how it stands. Thigh and shin hang from their upper joint, the foot from the ankle. */
@@ -324,6 +324,39 @@ export const units: Partial<Record<DefId, Plan>> = {
       k.box(1.3, 0.6, 0.8, 0, 1.4, 1.5, DARK, M).box(0.8, 0.25, 0.1, 0, 1.45, 1.93, "#9fe0ff", { ...SP, glow: 0.9 });
       const up = Math.sin(0.6), out = Math.cos(0.6);
       k.muzzle(2.75, 2.6 + up * 3.66, out * 3.66 + 0.02).muzzle(-2.75, 2.6 + up * 3.66, out * 3.66 + 0.02);
+    },
+  },
+
+  mobile_radar: {
+    ty: 7.1, tz: -2.4,
+    body: (k) => {
+      k.track = [4.1, 1.8];
+      k.both((b, s) => {
+        for (const z of [-5, -1.6, 4.7]) { tyre(b, 4.1, 1.55, z, 1.55, 1.8); b.rod([1.4, 2, z], [3.6, 1.55, z], 0.2, STEEL); }
+        // one guard over the two wheels behind, one over that in front
+        b.prism([[-6.9, 2.8], [-6.2, 3.6], [-0.4, 3.6], [0.3, 2.8], [0.1, 2.65], [-6.7, 2.65]], 2, 4.1, 0, 0, HULL, { bevel: 0.1 }).prism([[2.9, 2.8], [3.6, 3.6], [5.9, 3.6], [6.5, 2.8], [6.3, 2.65], [3.1, 2.65]], 2, 4.1, 0, 0, WHITE, { ...TEAM, bevel: 0.1 });
+        b.box(1.7, 0.2, 3.6, 4.1, 3.75, -3.3, WHITE, { ...TEAM, bevel: 0.07 }).box(0.8, 1.3, 2, 3.5, 2.3, 1.6, s > 0 ? DARK : OLIVE, { ...M, bevel: 0.1 });
+        lamp(b, 2.1, 3, 7.05, 0.36);
+        // legs that hold it still while it listens, folded up
+        b.box(0.5, 2.6, 0.6, 2.9, 4.4, -6.7, DARK, { ...M, rx: 0.12 }).box(1.1, 0.26, 1.1, 2.9, 3, -6.9, IRON, S); piston(b, [2.3, 5.4, -6.3], [2.3, 3.4, -6.6], 0.2);
+      });
+      k.box(4.6, 1.2, 13.4, 0, 2.5, -0.2, IRON).box(6.6, 0.5, 8.4, 0, 3.6, -2.7, DARK, { bevel: 0.1 });
+      // the cab, right in front
+      k.prism([[2.2, 2.9], [6.7, 2.9], [7, 3.9], [6.2, 6.2], [2.2, 6.4]], 5.8, 0, 0, 0, HULL, { lean: [-0.08, 0], bevel: 0.16 }).box(4.6, 0.26, 2.6, 0, 6.5, 4, WHITE, { ...TEAM, bevel: 0.1 });
+      pane(k, 4.2, 1.35, 0, 5.15, 6.66, { rx: -0.33 }); k.both((b) => pane(b, 1.7, 1.2, 2.72, 5.2, 4.4, { ry: Math.PI / 2 })); k.box(3.6, 0.5, 0.2, 0, 3.4, 7, DARK, { ...S, skin: GRILLE });
+      // the cabin of those who read it, with the mast through its roof
+      k.box(5.6, 2.8, 6.4, 0, 5.1, -2.9, PALE, { bevel: 0.2 }).box(5.9, 0.34, 6.7, 0, 6.5, -2.9, HULL, { ...M, bevel: 0.1 }).box(5.8, 0.5, 6.6, 0, 4.4, -2.9, WHITE, { ...TEAM, bevel: 0.08 });
+      vent(k, 2.6, 1.4, 0, 5.4, -6.2, { rx: -Math.PI / 2 }); k.box(0.9, 0.5, 0.16, 2, 5.8, -6.14, WHITE, shine(1.2, 1));
+      k.both((b) => b.box(0.16, 0.8, 2.4, 2.86, 5.5, -2.6, IRON, { ...S, skin: GRILLE })); k.lathe([[0, 6.5], [1.6, 6.5], [1.4, 6.9], [1.2, 7.1], [0, 7.1]], 0, 0, -2.4, IRON, { skin: PLAIN });
+      k.cable([1.9, 6.6, -4.4], [0.7, 7, -2.9], 0.3, 0.13); aerial(k, -2.2, 6.6, -5.4, 3);
+    },
+    turret: (k) => {
+      k.lathe([[0, -0.3], [1, -0.3], [1, 0.2], [0.6, 0.4], [0.55, 1.2], [0, 1.2]], 0, 0, 0, STEEL, { skin: PLAIN }).box(1.8, 1.3, 1.5, 0, 1.7, -0.5, HULL, { bevel: 0.14 }).box(1.1, 0.7, 0.8, 0, 1.7, -1.5, DARK, M);
+      // the dish of a radar, but smaller and low enough for the cranes of a factory: a bent plate of ribs and mesh, with the horn in front of it
+      const n = 5;
+      for (let i = 0; i < n; i++) { const a = ((i + 0.5) / n - 0.5) * 1.5, r = 5.6, high = 3.6 - Math.abs(i - 2) * 0.5; k.at(Math.sin(a) * r, 2.3, 0.9 + r - Math.cos(a) * r, () => { k.box(1.85, high, 0.22, 0, 0, 0, i % 2 ? PALE : HULL, { skin: MESH, bevel: 0.04 }).box(0.2, high + 0.2, 0.4, 0.92, 0, -0.16, DARK, M); }, { ry: -a, rx: -0.12 }); }
+      k.pipe([[-3.9, 3.5, 2.7], [-2.1, 4.1, 1], [0, 4.25, 0.6], [2.1, 4.1, 1], [3.9, 3.5, 2.7]], 0.2, WHITE, { ...TEAM, lod: 0 }).pipe([[-3.9, 1.1, 2.7], [-2.1, 0.6, 1.1], [0, 0.45, 0.8], [2.1, 0.6, 1.1], [3.9, 1.1, 2.7]], 0.2, WHITE, { ...TEAM, lod: 0 });
+      k.box(6, 0.36, 0.3, 0, 2.3, 1.25, WHITE, { ...shine(1.2), bevel: 0.08 }).lathe([[0, 0], [0.55, 0], [0.32, 0.9], [0, 0.9]], 0, 2.3, 5.6, BRASS, { ...MP, rx: -Math.PI / 2 }); for (const [x, y] of [[-2.8, 1.2], [2.8, 1.2], [0, 4.1]] as const) k.rod([x, y, 1.3], [0, 2.3, 5.4], 0.1, STEEL, { lod: 1 });
     },
   },
 
