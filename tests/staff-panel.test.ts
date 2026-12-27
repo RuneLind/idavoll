@@ -116,7 +116,7 @@ describe("the panel", () => {
     test("goes along when the button sends it", async () => { const p = await start(); p.ctl.pointed = null; p.box.querySelector("form button")!.mouse(); p.send(); expect(p.g("economy").orders.map((o) => o.text)).toEqual([p.first]); });
   });
   test("only a name and Enter chooses that general, and is no order", async () => {
-    const p = await open(["economy", "war"]); for (const [text, to] of [["Tyr", "Tyr"], ["njord!", "Njord"], ["Tyr, ", "Tyr"]] as const) { p.write(text); expect([p.field.placeholder, p.field.value]).toEqual([`To ${to}: press Enter`, ""]); }
+    const p = await open(["economy", "war"]); for (const [text, to] of [["Tyr", "Tyr"], ["All:", "all"], ["njord!", "Njord"], ["Tyr, ", "Tyr"]] as const) { p.write(text); expect([p.field.placeholder, p.field.value]).toEqual([`To ${to}: press Enter`, ""]); }
     expect([p.staff.generals.flatMap((v) => v.orders.map((o) => o.words)), p.staff.log]).toEqual([[], []]);
     p.write("hold"); p.write("Njord, more power"); expect(p.field.placeholder).toBe("To Tyr: press Enter"); expect(p.g("war").orders.map((o) => o.words)).toEqual(["hold"]);
   });

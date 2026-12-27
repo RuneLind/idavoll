@@ -67,7 +67,7 @@ export class StaffPanel {
     this.rows = generals.map((g) => ({ g, row: new Row(chooses(el("button", { type: "button", className: "gen", title: `Write to ${g.post.name}` }), g.role!), g.post.name, g.post.title) }));
     chooses(this.all, "").hidden = generals.length < 2;
     this.form = el("form", {}, this.input, el("button", { textContent: "Send" })) as HTMLFormElement;
-    this.form.onsubmit = (e) => { e.preventDefault(); const text = sim.over ? "" : this.input.value.trim(), named = text ? staff.tell(this.to, text, this.here) : undefined; if (named) this.to = named.role!; this.input.value = ""; this.input.blur(); };
+    this.form.onsubmit = (e) => { e.preventDefault(); const text = sim.over ? "" : this.input.value.trim(), named = text ? staff.tell(this.to, text, this.here) : undefined; if (named) this.to = named === "all" ? "" : named.role!; this.input.value = ""; this.input.blur(); };
     this.input.onfocus = () => { if (this.left) this.here = this.where(); this.left = false; };
     this.input.onblur = () => { this.left = document.activeElement !== this.input; }; // when only the window loses the focus the field is still the active element
     escapes(this.input);

@@ -49,16 +49,18 @@ export class TopGeneral extends LlmDriver {
   }
 
   protected override obeyed(r: LlmReply): void {
-    const { staff, brain } = this, all = staff.generals, find = (to: string) => (/^\s*all\s*$/i.test(to) ? all : to.split(/,|&|\band\b/i).flatMap((one) => staff.called(one) ?? []));
+    const { staff, brain } = this, all = staff.generals, stranger = `there is no such general, "to" is ${toWhom(this.posts)}`;
     this.sent = []; // it has answered, so it has read them
     for (const { to, n } of r.callOff ?? []) {
-      const whom = find(to), had = whom.filter((g) => g.orders.some((o) => o.n === n));
-      if (!had.length) brain.warn(`callOff ${to} ${n}: ${whom.length ? "no such order in force" : `there is no such general, "to" is ${toWhom(this.posts)}`}`);
+      const { whom, nobody } = staff.whom(to), had = whom.filter((g) => g.orders.some((o) => o.n === n));
+      if (nobody.length) brain.warn(`callOff ${nobody.join(" and ")} ${n}: ${stranger}`);
+      if (whom.length && !had.length) brain.warn(`callOff ${to} ${n}: no such order in force`);
       for (const g of had) g.callOff(n);
     }
     for (const { to, text } of r.tell ?? []) {
-      const order = text.trim().slice(0, LONGEST), whom = find(to), told: General[] = [];
-      if (!whom.length) brain.warn(`tell ${to || quoted(order)}: ${to ? "there is no such general" : "it does not say whom"}, "to" is ${toWhom(this.posts)}`);
+      const order = text.trim().slice(0, LONGEST), { whom, nobody } = staff.whom(to), told: General[] = [];
+      if (nobody.length) brain.warn(`tell ${nobody.join(" and ")}: ${stranger}`);
+      else if (!whom.length) brain.warn(`tell ${quoted(order)}: it does not say whom, "to" is ${toWhom(this.posts)}`);
       for (const g of whom) {
         const old = g.orders.find((o) => plain(o.text) === plain(order));
         if (g.spent) brain.warn(`tell ${g.post.name} ${quoted(order)}: it has no turns left`);

@@ -8,7 +8,7 @@ const c = camp();
 function told(text: string, who: RoleId | "" = "economy") {
   for (const g of c.staff.generals) g.orders = [];
   const only = c.staff.tell(who, text), got = c.staff.generals.flatMap((g) => g.orders.map((o) => [g.post.name, o.words] as const));
-  return only ? `chooses ${only.post.name}` : `${got.map(([name]) => name).join("+")}: ${[...new Set(got.map(([, words]) => words))].join(" / ")}`;
+  return only ? `chooses ${only === "all" ? only : only.post.name}` : `${got.map(([name]) => name).join("+")}: ${[...new Set(got.map(([, words]) => words))].join(" / ")}`;
 }
 const CHOSEN: [RoleId | "", string][] = [["economy", "Njord"], ["war", "Tyr"], ["scouting", "Bragi"], ["", "Njord+Bragi+Tyr"]];
 /** It is about Tyr, so it is for whoever is chosen, word for word. */
@@ -45,6 +45,13 @@ describe("a text that begins with a name", () => {
   test("names nobody when the name stands later", () => { for (const t of ["attack with Tyr", "Heimdall, hold", "and Tyr, hold", "(Tyr) hold"]) about(t); });
   test("is for that one also when it is small, and when two are named for the first", () => { forTyr("tyr hold F7", "hold F7"); forTyr("Tyr, Njord needs you", "Njord needs you"); about("Tyr and Njord, hold"); expect(told("bragi, look at F7", "")).toBe("Bragi: look at F7"); });
   test("the four that went to the wrong one, and the one that went on after its question", () => { for (const rest of ["vil du angripe F7?", "trenger du hjelp?", "fikk du ordren?", "mistet du noen?", "is it safe at F7? Tell me now."]) forTyr(`Tyr ${rest}`, rest); });
+  test('and with "all" is for all of them with a comma or a colon after it, whoever is chosen', () => {
+    for (const t of ["all: come home", "All, come home", "ALL : come home", " all,come home"]) for (const [who] of CHOSEN) { expect([t, told(t, who)]).toEqual([t, "Njord+Bragi+Tyr: come home"]); expect(c.staff.generals.map((g) => g.orders[0]!.text)).toEqual(Array(3).fill("come home")); }
+    for (const [who] of CHOSEN) expect(told("all: Tyr has the lead", who)).toBe("Njord+Bragi+Tyr: Tyr has the lead"); expect(told("all: Tyr, hold", "war")).toBe("Njord+Bragi+Tyr: Tyr, hold");
+    for (const t of ["all tanks home", "all in, now", "allow it: go", "all-out attack: F7", "call all: now"]) about(t);
+    for (const t of ["all", "all:", "All,"]) for (const [who] of CHOSEN) { const said = c.staff.log.length; expect([t, told(t, who)]).toEqual([t, "chooses all"]); expect(c.staff.log).toHaveLength(said); }
+    const d = camp(["war"]); d.staff.tell("war", "all: come home", "I look at C3"); expect(d.g("war").orders[0]).toMatchObject({ words: "come home", text: "come home (I look at C3)" });
+  });
   test("and is for one who is not there goes to the one who is chosen", () => { const c = camp(["economy", "scouting"]); c.staff.tell("scouting", "Tyr, hold F7"); expect(c.staff.generals.map((g) => g.orders.map((o) => o.words))).toEqual([[], ["Tyr, hold F7"]]); });
 });
 

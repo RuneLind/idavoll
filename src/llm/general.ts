@@ -180,7 +180,7 @@ export class General extends Conversation {
     for (const a of r.ask ?? []) staff.pass(this, a.to, a.text.slice(0, 200));
     if (this.turns < sim.map.size.turns) return;
     this.spent = true;
-    for (const { from, text } of this.requests.splice(0)) staff.unheard(from, this.post.name, text);
+    for (const { from, text } of this.requests.splice(0)) staff.unheard(from, [this.post.name], text);
     const late = this.orders.filter((o) => o.fresh);
     this.orders = this.orders.filter((o) => !o.fresh);
     for (const { n, words } of late) { staff.write("note", this.post.name, `had its last turn before this order came, so it never got it: “${words}”`); staff.news?.({ from: this, tick: sim.tick, n, how: "late" }); }
@@ -241,21 +241,36 @@ export class Staff {
     sim.watch = (h) => { before?.(h); this.heard(h); };
   }
 
-  /** What a person writes. @param who "economy" and so on, or "" for all. A general that the text begins with goes before that, unless the sentence is about it. @param here what "here" and "these" mean now. @returns the general when the text is only its name: that is no order, and nothing is written */
-  tell(who: string, text: string, here = ""): General | undefined {
-    const named = this.generals.find((g) => { const rest = afterName(g.post.name, text); return rest !== undefined && !ABOUT_ONE.test(rest); }), words = named ? afterName(named.post.name, text)!.replace(/^[\s,.:;!?？؟…–—-]+/, "") : text;
+  /** What a person writes. @param who "economy" and so on, or "" for all. A general that the text begins with goes before that, unless the sentence is about it. @param here what "here" and "these" mean now. "All: …" is for all, whoever is chosen. @returns whom the text names when it is only a name: that is no order, and nothing is written */
+  tell(who: string, text: string, here = ""): General | "all" | undefined {
+    const every = /^\s*all(?:\s*[:,]\s*(.*)|\s*)$/is.exec(text);
+    if (every) { if (!every[1]) return "all"; who = ""; text = every[1]; }
+    const named = every ? undefined : this.generals.find((g) => { const rest = afterName(g.post.name, text); return rest !== undefined && !ABOUT_ONE.test(rest); }), words = named ? afterName(named.post.name, text)!.replace(/^[\s,.:;!?？؟…–—-]+/, "") : text;
     if (named && !words) return named;
     const whom = named ? [named] : this.generals.filter((g) => !who || g.role === who), able = whom.filter((g) => !g.spent), spent = whom.filter((g) => g.spent);
     this.write("me", whom.length === 1 ? whom[0]!.post.name : "all", words);
     if (spent.length) this.write("note", spent.map((g) => g.post.name).join(" and "), "can take no more orders: the turn limit is reached");
     for (const g of able) g.hear(words, here ? `${text} (${here})` : text);
   }
-  /** The general that a model means by this: "Tyr", "marshal" or "war". */
-  called(name: string): General | undefined { return this.generals.find((g) => [g.post.name, g.post.title, g.post.id].some((n) => n.toLowerCase() === name.trim().toLowerCase())); }
-  /** Brings a request to another general. The same one again is left out, but not a "No." to something else that was asked since. */
+  /** The generals that a model means by this, each once, and what in it is nobody's name: "Tyr", "marshal", "war", "Njord and Tyr", "Njord, quartermaster" or "all". */
+  whom(to: string): { whom: General[]; nobody: string[] } {
+    const whom = new Set<General>(), nobody: string[] = [];
+    for (const one of to.split(/,|&|\band\b/i).map((s) => s.trim())) {
+      if (isNothing(one)) continue;
+      const its = this.generals.filter((g) => ["all", g.post.name, g.post.title, g.post.id].some((n) => n.toLowerCase() === one.toLowerCase()));
+      if (its.length) for (const g of its) whom.add(g); else nobody.push(one);
+    }
+    return { whom: [...whom], nobody };
+  }
+  /** Brings a request to each general it is for, and never to the one that asks. */
   pass(from: General, to: string, text: string): void {
-    const g = this.called(to), { tick } = this.sim;
-    if (!g || g === from || g.spent) return this.unheard(from, to, text);
+    const { whom, nobody } = this.whom(to), others = whom.filter((g) => g !== from), able = others.filter((g) => !g.spent), lost = [...nobody, ...others.filter((g) => g.spent).map((g) => g.post.name)];
+    for (const g of able) this.bring(from, g, text);
+    if (lost.length || !able.length) this.unheard(from, lost.length ? lost : [to], text, whom.length + nobody.length > 1);
+  }
+  /** The same request again is left out, but not a "No." to something else that was asked since. */
+  private bring(from: General, g: General, text: string): void {
+    const { tick } = this.sim;
     this.passed = this.passed.filter((p) => tick - p.tick < AGAIN);
     const key = `${from.role} ${g.role}`, asked = isNothing(text) ? (this.passed.findLast((p) => p.key === `${g.role} ${from.role}`)?.n ?? 0) : 0;
     if (this.passed.some((p) => p.key === key && p.n > asked && alike(p.text, text))) return;
@@ -263,11 +278,14 @@ export class Staff {
     this.write("ask", `${from.post.name} to ${g.post.name}`, tidy(text, 300));
     from.request(g, text);
   }
-  /** A request that nobody can take: whoever leads hears it, and with nobody over them the one that asked is told why. */
-  unheard(from: General, to: string, text: string): void {
-    if (this.leader) return from.tell(text);
-    const g = this.called(to), others = this.generals.filter((o) => o !== from).map((o) => o.post.name).join(" or ");
-    from.brain.warn(`ask ${to || JSON.stringify(text.slice(0, 60))}: ${g?.spent ? `${g.post.name} has no turns left and does nothing more, so do without` : `"to" is ${others}`}`);
+  /** A request that these cannot take: whoever leads hears it. The one that asked is told why with nobody over them, or when it named several. */
+  unheard(from: General, to: string[], text: string, several = false): void {
+    const { leader } = this, others = this.generals.filter((o) => o !== from).map((o) => o.post.name).join(" or "), instead = leader && `so ${leader.called} has it`;
+    if (leader) from.tell(text);
+    if (!leader || several) for (const one of to) {
+      const g = this.whom(one).whom.find((o) => o.spent);
+      from.brain.warn(`ask ${one || JSON.stringify(text.slice(0, 60))}: ${g ? `${g.post.name} has no turns left and does nothing more, ${instead ?? "so do without"}` : `${instead ? `there is no such general, ${instead}. ` : ""}"to" is ${others}`}`);
+    }
   }
   /** What the opponent writes to generals with nobody over them. */
   hear(text: string): void {
