@@ -2,7 +2,7 @@
 
 ![Two tank armies fight between a lake and a cliff, with burning wrecks between them](docs/images/battle.jpg)
 
-A real-time strategy game for the browser, in the spirit of Supreme Commander and Beyond All Reason: a metal and energy economy that flows, an army you command from orbit or from one tank's height, and a commander you must not lose. Either side can be played by you, by a scripted AI or by an LLM, and both you and an LLM can have up to three other models as generals.
+A real-time strategy game for the browser, in the spirit of Supreme Commander and Beyond All Reason: a metal and energy economy that flows, an army you command from orbit or from one tank's height, and a commander you must not lose. Either side can be played by you, by a scripted AI or by an LLM, and both you and an LLM can have up to three models as generals.
 
 **Play it in the browser: https://runelind.github.io/idavoll/** (you against the script AI, or script against script; LLM players need the server below)
 
@@ -143,7 +143,7 @@ An LLM can play a side in three ways:
 - **A model with generals**: choose a model for one, two or all of the three under "Its generals". They are the same three as [your own](#your-generals). The model on top gives them orders in words and can call them off, and it leads itself what has no general. With all three it gives no orders to units at all.
 - **Three generals that agree**: choose "Nobody: three generals agree" as the model. Each decides for its own part, sees the plans of the others and asks them for what it needs. Tyr speaks to the opponent for all of them.
 
-A model with generals gets a report every 10 seconds unless you choose something else. In test matches it gave fewer and better orders at that pace than at a quicker one, for half the price. "How it should play" goes to the one on top, or to all three when there is none. "Stop the clock" waits for all of them, and then their reports go out together.
+A model with generals gets a report every 10 seconds unless you choose something else, also in a match without a browser. In test matches it gave fewer and better orders at that pace than at a quicker one, for half the price. "How it should play" goes to the one on top, or to all three when there is none. "Stop the clock" waits for all of them, and then their reports go out together.
 
 The card at the right edge has all models of a side: what each is at, its plan, its orders in force, and what they say to each other. Against you it shows only what is said to you, and why a model does not answer, until you tick "Show its plans". The − at the top folds it.
 
@@ -168,7 +168,7 @@ bun scripts/llm-match.ts --a nobody --a-generals economy=claude-haiku-5-5,scouti
 bun scripts/llm-match.ts --size large
 ```
 
-`--a-generals` and `--b-generals` take one model for all three generals, or a model for each one you want: `economy` is Njord, `scouting` Bragi and `war` Tyr. With all three the side itself can be `nobody`. `--gap` is the least number of game seconds between reports to a model that plays alone or has generals. `--size large` plays on a large map. Without `--minutes` a match stops after 12 minutes, or after 25 on a large map. An answer counts from when it would have come, had the match gone on while the model was thinking, so a slow model pays for its time. At the end there is a line for each model with its turns, orders and price. The other options are at the top of the script.
+`--a-generals` and `--b-generals` take one model for all three generals, or a model for each one you want: `economy` is Njord, `scouting` Bragi and `war` Tyr. With all three the side itself can be `nobody`. `--gap` is the least number of game seconds between reports to the model of a side. Without it that is 5 for a model alone and 10 for one with generals. `--size large` plays on a large map. Without `--minutes` a match stops after 12 minutes, or after 25 on a large map. An answer counts from when it would have come, had the match gone on while the model was thinking, so a slow model pays for its time. At the end there is a line for each model with its turns, orders and price. The other options are at the top of the script.
 
 ## Your generals
 

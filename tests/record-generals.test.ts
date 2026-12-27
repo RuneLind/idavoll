@@ -6,6 +6,8 @@ import { called, filterOrders, filterTurns, marksOf, memberName, saidIn, seatNam
 import { Sim } from "../src/sim/sim.ts";
 import { GENERALS, LED, MODEL, PERSON, UNLED, person, staffs, stage } from "./generals.ts";
 import { Doc, El } from "./page.ts";
+import { side as led } from "./sides.ts";
+import { camp } from "./staff.ts";
 
 const browser = { devicePixelRatio: 1, CSS: { escape: (t: string) => t }, HTMLInputElement: class {}, document: new Doc(), ResizeObserver: class { constructor(private seen: () => void) {} observe(e: El) { sized.push([e, this.seen]); } } }, sized: [El, () => void][] = [];
 beforeAll(() => { Object.assign(globalThis, browser); });
@@ -415,3 +417,47 @@ describe("the page of a match with generals", () => {
   });
 });
 
+describe("an order in words that came after the last turn of a general", () => {
+  /** Tyr is at its last turn, and meanwhile it is told something. */
+  const last = async (c: { g: ReturnType<typeof camp>["g"]; sim: Sim; on(n: number): Promise<void>; models: { war: { hold: boolean } }; let(who: "war"): Promise<void> }, told: () => unknown) => { c.models.war.hold = true; c.g("war").turns = c.sim.map.size.turns - 1; await c.on(5); told(); await c.on(10); await c.let("war"); await c.on(3); };
+  test("has its end in the recording, and the page says that it never got it, also while the match goes on", async () => {
+    const c = camp(["war"]); await last(c, () => c.staff.tell("war", "attack H8"));
+    const said = async () => { const p = await page(c.log()); p.open(0, "war", 1); return p.said(); }, want = ["Order 1 from you at 0:00, after its last report, so it never got it: “attack H8”. It had its last turn at 0:01"];
+    expect(await said()).toEqual(want); c.rec.close(); expect(await said()).toEqual(want);
+    expect(readLog(c.log()).lines.filter((l) => l.e === "settled")).toMatchObject([{ side: 0, role: "war", n: 1, how: "late" }]);
+  });
+  test("is one that nobody got in the turn of the top general that gave it", async () => {
+    const c = led({ roles: ["war"] }); c.models.top.next.push({ tell: [{ to: "Tyr", text: "attack H8" }] }); await last(c, () => {}); c.rec.close();
+    const p = await page(c.log()); p.open(0, undefined, 1); expect(p.answer()).toEqual([["Tells Tyr", "attack H8", "Nobody got it. Tyr: it had its last turn before this came"]]);
+    p.pick("turns", "Fjord: Opus 5.6"); expect(p.rows("turns")[1]).toEndWith("11 reached nobody");
+  });
+});
+
+describe("the orders in words of a top general, as the match took them", () => {
+  /** Its turn on the page, its row in the list, and the line in the log. */
+  const turnOf = async (c: ReturnType<typeof led>, n: number, change = (log: string) => log) => { const log = change(c.log()), p = await page(log); p.pick("turns", "Fjord: Opus 5.6"); const row = p.rows("turns").find((r) => r.includes(`Opus 5.6${n}`))!.split(`Opus 5.6${n}`)[1]; p.open(0, undefined, n); return { row, answer: p.answer(), log }; };
+  const TO = 'there is no such general, "to" is Njord, Tyr or "all"';
+  test("say whom they did not reach and why, and only those that somebody got are counted", async () => {
+    const c = led({ roles: ["economy", "war"] });
+    c.models.top.next.push({ tell: [{ to: "Heimdall", text: "watch" }, { to: "Tyr" }, { to: "Tyr", text: "hold F7" }, { to: "Tyr", text: "Hold F7!" }, { to: "Njord and Odin", text: "take m4" }, "attack"], callOff: [{ to: "Tyr", n: 9 }, { to: "Tyr", n: "soon" }] }, { callOff: [{ to: "Tyr", n: 1 }] }, { callOff: { to: "Tyr", n: 1 } });
+    await c.on(320); c.rec.close(); const one = await turnOf(c, 1);
+    expect(one.answer).toEqual([
+      ["Calls off", "Tyr, order 9", "Nothing was called off. Tyr: no such order in force"], ["Calls off", '{"to":"Tyr","n":"soon"}', "Nothing was called off. It cannot be read"],
+      ["Tells Heimdall", "watch", `Nobody got it. Heimdall: ${TO}`], ["Tells Tyr", '{"to":"Tyr"}', "Nobody got it. It cannot be read"], ["Tells Tyr", "hold F7"], ["Tells Tyr", "Hold F7!", "Nobody got it. Tyr: your order 1 says so already, and stands"],
+      ["Tells Njord and Odin", "take m4", `Not everybody got it. Odin: ${TO}`], ["Tells another general", "attack", 'Nobody got it. It does not say whom, "to" is Njord, Tyr or "all"'],
+    ]);
+    expect(one.row).toBe("2 in words"); const [two, three] = [await turnOf(c, 2), await turnOf(c, 3)];
+    expect([two.row, two.answer, three.row, three.answer]).toEqual(["no orders", [["Calls off", "Tyr, order 1: “hold F7”"]], "no orders", [["Calls off", "Tyr, order 1: “hold F7”", "Nothing was called off. Tyr: it was over already"]]]);
+  });
+  test("say which of all has no turns left, and one that only such a general would get is not counted", async () => {
+    const c = led({ roles: ["economy", "war"] }); c.g("war").turns = c.sim.map.size.turns - 1; await c.on(5); expect(c.g("war").spent).toBe(true);
+    c.models.top.next.push({ tell: { to: "all", text: "come home" } }, { tell: "Tyr: attack" }); await c.on(215); c.rec.close();
+    const turns = readLog(c.log()).lines.flatMap((l) => (l.e === "answer" && l.role === undefined && l.text.includes("tell") ? [l.turn] : [])), [all, tyr] = [await turnOf(c, turns[0]!), await turnOf(c, turns[1]!)];
+    expect([all.row, all.answer]).toEqual(["1 in words", [["Tells all", "come home", "Not everybody got it. Tyr: it has no turns left"]]]); expect([tyr.row, tyr.answer]).toEqual(["1 reached nobody", [["Tells Tyr", "attack", "Nobody got it. Tyr: it has no turns left"]]]);
+  });
+  test("are in the log only for a top general that wrote some, and a recording without them reads as it did", async () => {
+    const c = led({ roles: ["economy", "war"] }); c.models.top.next.push({ tell: [{ to: "Heimdall", text: "watch" }, { to: "Tyr", text: "hold F7" }], callOff: [{ to: "Tyr", n: 9 }] }); await c.on(230); c.rec.close();
+    expect(c.lines("orders").filter((l) => !l.role).length).toBeGreaterThan(1); expect(c.lines("words")).toHaveLength(1);
+    const old = await turnOf(c, 1, (log) => log.replace(/.*"e":"words".*\n/g, "")); expect([old.row, old.answer]).toEqual(["3 in words", [["Calls off", "Tyr, order 9"], ["Tells Heimdall", "watch"], ["Tells Tyr", "hold F7"]]]);
+  });
+});

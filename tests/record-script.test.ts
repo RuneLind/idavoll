@@ -31,9 +31,9 @@ chmodSync(join(tmp, "claude"), 0o755);
 type Turn = (n: number, dir: string, fs: typeof import("node:fs"), model: string) => unknown;
 let runs = 0;
 /** Runs the script against the stand-in. `stop` is sent as soon as `when` holds. */
-async function run(turn: Turn, args: string, stop?: { signal: NodeJS.Signals; when: (dir: string, asked: string) => boolean }) {
+async function run(turn: Turn, args: string, stop?: { signal: NodeJS.Signals; when: (dir: string, asked: string) => boolean }, bin = tmp) {
   const n = ++runs, dir = join(tmp, `rec${n}`), asked = join(tmp, `asked${n}-`);
-  const p = Bun.spawn([process.execPath, script, ...args.split(" "), "--a", "claude-haiku-5-5", "--b", "easy"], { env: { ...process.env, PATH: `${tmp}:${process.env.PATH}`, LLM_PROVIDER: "cli", RECORDINGS: dir, ASKED: asked, TURN: `(${turn})` }, stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn([process.execPath, script, ...args.split(" "), "--a", "claude-haiku-5-5", "--b", "easy"], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, LLM_PROVIDER: "cli", RECORDINGS: dir, ASKED: asked, TURN: `(${turn})` }, stdout: "pipe", stderr: "pipe" });
   const said = Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   if (stop) { while (!stop.when(dir, `${asked}claude-haiku-5-5`) && p.exitCode === null) await Bun.sleep(10); p.kill(stop.signal); }
   const late = setTimeout(() => p.kill("SIGKILL"), 15_000);
@@ -80,8 +80,12 @@ describe("generals", () => {
     const r = await run((n, _d, _f, model) => (model.includes("sonnet") ? "no" : undefined), `--a-generals war=${S} --minutes 9`), { lines, end } = whole(r.dir), failed = kind(lines, "failed").filter((l) => l.role === "war");
     expect([r.code, failed.length, end.how, end.tick]).toEqual([1, 13, "left", failed[12]!.tick]); expect(kind(lines, "failed").filter((l) => l.role !== "war").every((l) => l.why === "the match was closed before it answered")).toBe(true);
   }, 20_000);
+  test("make the model over them wait ten seconds from one report to the next, and one alone waits five, unless --gap says something else", async () => {
+    const gaps = async (more: string) => kind(whole((await run(fine, `--a-generals war=${H} --b ${H} --minutes 0.05${more}`)).dir).lines, "match")[0]!.players.map((p) => p.gap);
+    expect([await gaps(""), await gaps(" --gap 3")]).toEqual([[10, 5], [3, 3]]);
+  }, 20_000);
   test("that cannot be played are refused before anything is recorded, with what to write", async () => {
-    for (const [args, why] of [["--b nobody", "--b nobody: that needs all three generals in --b-generals"], [`--b nobody --b-generals war=${H}`, "that needs all three"], [`--b hard --b-generals ${H}`, '"hard" is a script'], [`--b ${H} --b-generals war=gpt`, '"war=gpt" is none'], [`--b ${H} --b-generals air=${H}`, "economy, scouting, war"], ["--b someone", 'no player "someone"']] as const) {
+    for (const [args, why] of [["--b nobody", "--b nobody: that needs all three generals in --b-generals"], [`--b nobody --b-generals war=${H}`, "that needs all three"], [`--b hard --b-generals ${H}`, '"hard" is a script'], [`--b ${H} --b-generals war=gpt`, '"war=gpt" cannot be read'], [`--b ${H} --b-generals air=${H}`, "economy, scouting, war"], ["--b someone", 'no player "someone"']] as const) {
       const r = await run(fine, args); expect([args, r.code, r.err.includes(why), existsSync(r.dir)]).toEqual([args, 1, true, false]);
     }
   }, 20_000);
@@ -181,6 +185,15 @@ describe("a match in the script that stops before its end", () => {
     expect(failed.map((l) => [l.turn, l.text])).toEqual(Array.from({ length: 13 }, (_, i) => [i + 1, "no"]));
     expect(end).toMatchObject({ how: "left", tick: failed[12]!.tick });
     expect(r.out).toContain("recorded in");
+  }, 20_000);
+
+  test("a model that cannot be started: at once, with the error, also when it is a general", async () => {
+    const bin = join(tmp, "broken"); mkdirSync(bin); writeFileSync(join(bin, "claude"), "#!/no/such/program\n"); chmodSync(join(bin, "claude"), 0o755);
+    for (const [args, names] of [["", ["claude-haiku-5-5"]], ["--a-generals war=claude-sonnet-5-6", ["claude-haiku-5-5 with generals, top general", "claude-haiku-5-5 with generals, Tyr (claude-sonnet-5-6)"]]] as [string, string[]][]) {
+      const r = await run(fine, `--minutes 5 ${args}`.trim(), undefined, bin), { lines, end } = whole(r.dir), failed = kind(lines, "failed");
+      expect([r.code, end.how, end.tick < 20]).toEqual([1, "left", true]); expect(r.err).toContain("ENOENT"); expect(r.out).not.toContain("0 failed turns");
+      const said = r.out.split("\n").filter((l) => l.startsWith("turn failed: ")); expect(said.length).toBe(failed.length); expect(said.length).toBeGreaterThan(0); for (const l of said) expect(names.some((n) => l.startsWith(`turn failed: ${n}: `) && l.includes("ENOENT"))).toBe(true);
+    }
   }, 20_000);
 
   for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) test(`${signal} while a model thinks`, async () => {

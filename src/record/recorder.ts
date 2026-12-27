@@ -4,7 +4,7 @@ import { DEFS, type UnitDef } from "../sim/defs.ts";
 import type { Happening, Sim, Unit } from "../sim/sim.ts";
 import { Trail } from "./bytes.ts";
 import { DrawingWriter, EVERY, FORMAT } from "./drawing.ts";
-import { seatKey, type Fate, type Line, type MatchInfo, type Seat, type Settled } from "./log.ts";
+import { seatKey, type Fate, type Line, type MatchInfo, type Reached, type Seat, type Settled } from "./log.ts";
 
 type Entry<L = Line> = L extends Line ? Omit<L, "tick"> : never;
 const r1 = (v: number) => Math.round(v * 10) / 10, r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -154,6 +154,8 @@ export class Recorder {
   }
   /** Somebody says something to a general, or with no role to whoever leads the side. `by`: none for the other side, `LEAD` for whoever leads the generals of its side, and else the role of another general. `n`: the number of an order from the leader. */
   said({ side, role }: Seat, text: string, { by, n }: { by?: string; n?: number } = {}): void { if (!this.ended) this.write({ e: "said", to: side, role, by, n, text }); }
+  /** What became of the orders in words in an answer that has just been carried out, and of what it called off. */
+  words({ side }: Seat, turn: number, tell: Reached[], callOff: Reached[]): void { this.write({ e: "words", side, turn, tell, callOff }); }
   /** The order with that number, which `said` had, is no longer in force. */
   settled({ side, role }: Required<Seat>, n: number, how: Settled): void { if (!this.ended) this.write({ e: "settled", side, role, n, how }); }
 

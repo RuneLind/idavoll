@@ -51,6 +51,8 @@ type Entry =
   | { e: "unused"; turn: number; why: string } & Seat
   // `role`: the general it is said to. None: whoever leads the side, which is its only model, its top general, or the person who plays it. `by`: who said it: "lead" is whoever leads the generals of that side, and any other the role of one of them. None: the other side. `n`: the number of an order in words from the leader, which is not used again for the same general
   | { e: "said"; to: number; role?: string; by?: string; n?: number; text: string }
+  // what became of the orders in words in an answer of a top general and of what it called off, when there were any. Each list goes as those in the answer do, without what could not be read
+  | { e: "words"; turn: number; tell: Reached[]; callOff: Reached[] } & Seat
   // that order is no longer in force. The first of these for an order counts, and later ones change nothing
   | { e: "settled"; side: number; role: string; n: number; how: Settled }
   // a person. `ms` is real time since the start, which goes on in a pause
@@ -79,8 +81,10 @@ export type Line = { tick: number } & Entry;
 export interface Seat { side: number; role?: string }
 /** What tells one model of a match from the others. */
 export const seatKey = ({ side, role }: Seat): string => (role === undefined ? `${side}` : `${side} ${role}`);
-/** The general said that it is done, its leader called it off, too many newer ones came, or it was a question and has its answer. A log can have other texts here. */
-export type Settled = "done" | "calledOff" | "pushedOut" | "answered";
+/** The general said that it is done, its leader called it off, too many newer ones came, it was a question and has its answer, or it came after the general's last report. A log can have other texts here. */
+export type Settled = "done" | "calledOff" | "pushedOut" | "answered" | "late";
+/** `got`: the roles of the generals that an order in words was given to, or that had the one called off. `lost`: whom else it named, and why it was nothing for them, as the model was told. */
+export interface Reached { got: string[]; lost: string[] }
 /** What became of an order in an answer. `why` can also stand with one that was "taken": then it is only a remark. One that cannot be read is given as the model wrote it. */
 export type Fate = Outcome | { order: unknown; got: "unreadable"; why: string };
 
@@ -91,7 +95,7 @@ const has = (shape: Record<string, Is>): Is => { const of = Object.entries(shape
 /** Each value in it, whatever its name. */
 const each = (is: Is): Is => (v) => has({})(v) && Object.values(v as object).every((i) => is(i));
 
-const spot = { x: num, z: num }, thing = { id: num, type: text, side }, seat = { side, role: maybe(text) }, turn = { ...seat, turn: num }, making = maybe(has({ type: text, built: num })), stats = has({ built: num, lost: num, killed: num, metalMade: num, metalKilled: num });
+const spot = { x: num, z: num }, thing = { id: num, type: text, side }, seat = { side, role: maybe(text) }, turn = { ...seat, turn: num }, making = maybe(has({ type: text, built: num })), reached = all(has({ got: all(text), lost: all(text) })), stats = has({ built: num, lost: num, killed: num, metalMade: num, metalKilled: num });
 /** `known`: a number that may not have been given. `id`: one that was, but was too large for a number, as when a model writes 309 digits, or was none. JSON has all of these as null. */
 const known: Is = (v) => v == null || num(v), id: Is = (v) => v === null || num(v), took = { text: maybe(text), ms: known, inTokens: known, outTokens: known }, winner = oneOf(-1, 0, 1), build = has({ def: text, ...spot }), target = has({ target: id }), place = has(spot);
 const order: Is = (v) => has({ t: text })(v) && ((v as { t: string }).t === "build" ? build : "target" in (v as object) ? target : place)(v);
@@ -101,7 +105,7 @@ const of = (all: Record<string, Is>, kind: string): Is | undefined => (Object.ha
 const NEEDS: Record<string, Is> = {
   match: has({ started: text, version: text, seed: id, size: maybe(text), outset: maybe(text), types: each(has({ name: maybe(text), metal: maybe(num) })), players: all(has({ name: text, who: oneOf("person", "script", "model"), level: maybe(text), model: maybe(text), effort: maybe(text), gap: known, style: maybe(text), generals: maybe(all(has({ role: text, name: text, model: text, effort: maybe(text) }))) }), 2) }),
   command: has({ side, cmd: (v) => has({ c: text })(v) && !!of(ORDERS, (v as { c: string }).c)?.(v), refused: maybe(text), took: maybe(all(num)), from: maybe((v) => has({ role: maybe(text) })(v) && (has({ rule: text })(v) || has({ turn: num, order: num })(v))) }),
-  brief: has({ ...seat, text }), said: has({ to: side, text, role: maybe(text), by: maybe(text), n: maybe(num) }), settled: has({ side, role: text, n: num, how: text }), conversation: has({ ...turn, why: text }), report: has({ ...turn, text }), unused: has({ ...turn, why: text }), answer: has({ ...turn, ...took, text }), failed: has({ ...seat, turn: maybe(num), why: text, ...took }),
+  brief: has({ ...seat, text }), said: has({ to: side, text, role: maybe(text), by: maybe(text), n: maybe(num) }), words: has({ ...turn, tell: reached, callOff: reached }), settled: has({ side, role: text, n: num, how: text }), conversation: has({ ...turn, why: text }), report: has({ ...turn, text }), unused: has({ ...turn, why: text }), answer: has({ ...turn, ...took, text }), failed: has({ ...seat, turn: maybe(num), why: text, ...took }),
   orders: has({ ...turn, orders: all((v) => has({ got: oneOf("taken", "part", "refused", "too many", "unreadable"), why: maybe(text) })(v) && ((v as Fate).got === "unreadable" || each(plain)((v as Fate).order))) }),
   started: has({ ...thing, ...spot, built: num }), making: has({ factory: num, type: text, side }), finished: has({ ...thing, ...spot, factory: maybe(num) }), upgraded: has(thing), calledOff: has({ factory: num, type: text, side, built: num, metal: num, energy: num }),
   lost: has({ ...thing, ...spot, built: num, by: maybe(has(thing)), blast: oneOf(undefined, true), making }), fell: has({ ...thing, ...spot, built: num, making }), saw: has({ ...thing, ...spot, by: side }), foundGone: has({ ...thing, by: side }),

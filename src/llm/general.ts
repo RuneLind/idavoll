@@ -18,7 +18,7 @@ export interface Kept { n: number; words: string; text: string; tick: number; fr
 export interface StaffLine { kind: "me" | "say" | "ask" | "note" | "aloud" | "theirs"; who: string; text: string; at: number; idle?: boolean; /** also for the opponent, who may see no other "note" */ open?: boolean }
 interface Request { from: General; text: string }
 /** What a leader that only gets reports has to be told: that an order is over, or what a general says. */
-export type News = { from: General; tick: number } & ({ n: number; words: string; how: Settled | /** it came after its last report */ "late" } | { text: string });
+export type News = { from: General; tick: number } & ({ n: number; words: string; how: Settled } | { text: string });
 
 /** Ticks. Between two reports: at least, and at most when nothing happens. */
 const LEAST = 20, MOST = 120;
@@ -186,8 +186,7 @@ export class General extends Conversation {
     this.spent = true;
     for (const { from, text } of this.requests.splice(0)) staff.unheard(from, [this.post.name], text);
     const late = this.orders.filter((o) => o.fresh);
-    this.orders = this.orders.filter((o) => !o.fresh);
-    for (const { n, words } of late) { staff.write("note", this.post.name, `had its last turn before this order came, so it never got it: “${words}”`); staff.news?.({ from: this, tick: sim.tick, n, words, how: "late" }); }
+    for (const o of late) { staff.write("note", this.post.name, `had its last turn before this order came, so it never got it: “${o.words}”`); this.settle(o, "late"); }
   }
   /** A question waits only for the same one, and not for long: it may still need its answer. */
   private isNew(line: string): boolean { return hasMark(line) ? ![...this.questions].some(([q, at]) => this.sim.tick - at < QUIET && sameQuestion(q, line)) : !this.lately.some((l) => alike(l, line)); }

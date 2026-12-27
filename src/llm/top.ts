@@ -1,5 +1,5 @@
 /** A side that models lead: one model, a top general with others under it, or generals with nobody over them. Nothing here knows of a page. */
-import type { GeneralInfo } from "../record/log.ts";
+import type { GeneralInfo, Reached } from "../record/log.ts";
 import type { Recorder } from "../record/recorder.ts";
 import type { Sim } from "../sim/sim.ts";
 import { modelName } from "./choices.ts";
@@ -52,26 +52,28 @@ export class TopGeneral extends LlmDriver {
   protected override obeyed(r: LlmReply): void {
     const { staff, brain } = this, all = staff.generals, stranger = `there is no such general, "to" is ${toWhom(this.posts)}`;
     this.sent = []; // it has answered, so it has read them
-    for (const { to, n } of r.callOff ?? []) {
-      const { whom, nobody } = staff.whom(to), had = whom.filter((g) => g.orders.some((o) => o.n === n));
-      if (nobody.length) brain.warn(`callOff ${nobody.join(" and ")} ${n}: ${stranger}`);
-      if (whom.length && !had.length) brain.warn(`callOff ${to} ${n}: ${whom.some((g) => g.had(n)) ? "it was over already" : "no such order in force"}`);
+    const callOff = (r.callOff ?? []).map(({ to, n }): Reached => {
+      const { whom, nobody } = staff.whom(to), had = whom.filter((g) => g.orders.some((o) => o.n === n)), lost: string[] = [], no = (who: string, why: string) => { brain.warn(`callOff ${who} ${n}: ${why}`); lost.push(`${who}: ${why}`); };
+      if (nobody.length) no(nobody.join(" and "), stranger);
+      if (whom.length && !had.length) no(to, whom.some((g) => g.had(n)) ? "it was over already" : "no such order in force");
       for (const g of had) g.callOff(n);
-    }
-    for (const { to, text } of r.tell ?? []) {
-      const order = text.trim().slice(0, LONGEST), { whom, nobody } = staff.whom(to), told: General[] = [];
-      if (nobody.length) brain.warn(`tell ${nobody.join(" and ")}: ${stranger}`);
-      else if (!whom.length) brain.warn(`tell ${quoted(order)}: it does not say whom, "to" is ${toWhom(this.posts)}`);
+      return { got: had.map((g) => g.post.id), lost };
+    });
+    const tell = (r.tell ?? []).map(({ to, text }): Reached => {
+      const order = text.trim().slice(0, LONGEST), { whom, nobody } = staff.whom(to), told: General[] = [], lost: string[] = [], no = (g: General, why: string) => { brain.warn(`tell ${g.post.name} ${quoted(order)}: ${why}`); lost.push(`${g.post.name}: ${why}`); };
+      if (nobody.length) { brain.warn(`tell ${nobody.join(" and ")}: ${stranger}`); lost.push(`${nobody.join(" and ")}: ${stranger}`); }
+      else if (!whom.length) { const why = `it does not say whom, "to" is ${toWhom(this.posts)}`; brain.warn(`tell ${quoted(order)}: ${why}`); lost.push(why); }
       for (const g of whom) {
         const old = g.orders.find((o) => plain(o.text) === plain(order));
-        if (g.spent) brain.warn(`tell ${g.post.name} ${quoted(order)}: it has no turns left`);
-        else if (old) brain.warn(`tell ${g.post.name} ${quoted(order)}: your order ${old.n} says so already, and stands`);
+        if (g.spent) no(g, "it has no turns left");
+        else if (old) no(g, `your order ${old.n} says so already, and stands`);
         else told.push(g);
       }
-      if (!told.length) continue;
-      staff.write("me", told.length > 1 && told.length === all.length ? "all" : told.map((g) => g.post.name).join(" and "), order);
+      if (told.length) staff.write("me", told.length > 1 && told.length === all.length ? "all" : told.map((g) => g.post.name).join(" and "), order);
       for (const g of told) g.hear(order, order);
-    }
+      return { got: told.map((g) => g.post.id), lost };
+    });
+    if (r.tell || r.callOff || r.lost?.tell || r.lost?.callOff) this.rec?.words(this, brain.turn, tell, callOff);
     const lost = (k: "tell" | "callOff", how: string) => { if (r.lost?.[k]) brain.warn(`${k} ${r.lost[k].map((v) => JSON.stringify(v).slice(0, 120)).join(", ")}: cannot be read, write it as ${how}`); };
     lost("tell", howToTell(this.posts)); lost("callOff", `"callOff":${JSON.stringify([{ to: all[0]!.post.name, n: 3 }])}`);
     if (r.say) staff.write("aloud", "", r.say.slice(0, 300));
