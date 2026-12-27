@@ -263,6 +263,10 @@ describe("the page of a match with generals", () => {
     expect([p.head(), p.said()[1], heard().scrollTop, p.one.querySelector("pre")!.scrollTop]).toEqual(["Turn 2 of Tyr, Fjord (Opus 5.6)", "Order 1 from its commander at 0:03: “hold the line”. Called off at 0:06", 30, 50]);
     expect([p.rows("turns"), v["turns"]["sidePick"].value, v["orders"]["sidePick"].value]).toEqual([["0:04Fjord: Tyr2failed"], "0 war", "0 war"]);
   });
+  test("read again, the list of turns stays where one has scrolled to, away from the open one", async () => {
+    const p = await page(upTo(PLAYED, 40)), box = p.v["turns"]["rows"].box as unknown as El; box.clientHeight = 60;
+    p.open(0, "war", 2); expect(box.scrollTop).toBeGreaterThan(200); box.scrollTop = 30; p.v.renew(S); expect(box.scrollTop).toBe(30);
+  });
   test("the start of a general stays open when the match is read again", async () => {
     const p = await page(upTo(PLAYED, 40)); p.start(0, "scouting"); p.v.renew(S);
     expect(p.head()).toBe("What Bragi, Fjord (Haiku 5.5), was told at the start");
@@ -283,6 +287,57 @@ describe("the page of a match with generals", () => {
     expect(text()).toContain("No model played in this match"); v.renew(write(plain));
     expect(text()).not.toContain("No model played in this match"); expect((v["turns"]["sidePick"] as unknown as El).children.map((o) => o.textContent)).toContain("Fjord: war");
   });
+  describe("when no turn fits what is chosen", () => {
+    /** Beside the list: the heading of the turn, or all there is when there is none. */
+    const beside = (p: Awaited<ReturnType<typeof page>>) => p.one.querySelector("h3")?.textContent ?? [p.v["turns"]["count"].textContent, ...p.one.querySelectorAll("p, button, pre, h4").map((e) => `${e.tag} ${e.className}: ${e.textContent}`)];
+    const NONE = ["0 turns", "p quiet: No turn to read here."], TYR2 = "Turn 2 of Tyr, Fjord (Opus 5.6)", chosen = (p: Awaited<ReturnType<typeof page>>) => { p.rows("turns"); return p.texts(p.v["turns"]["rows"].box, ".on"); };
+    test("none is shown, whatever one does there, and the one that was open is back when a choice has it again", async () => {
+      const p = await page(PLAYED), { v } = p; p.open(0, "war", 2);
+      p.pick("turns", "Failed", "statePick"); p.pick("turns", "Fjord: Njord"); expect(beside(p)).toEqual(NONE);
+      for (const act of [() => v["go"](45), () => v.step(1), () => v.step(-1), () => { v["show"]("Units"); v["show"]("Turns"); }, () => v.renew(read(PLAYED))]) { act(); expect(beside(p)).toEqual(NONE); }
+      p.pick("turns", "Both sides"); expect([beside(p), chosen(p)]).toEqual([TYR2, ["0:04Fjord: Tyr2failed"]]);
+      p.pick("turns", "Fjord: Njord"); p.pick("turns", "Fjord: Bragi"); expect([beside(p), chosen(p)]).toEqual(["Turn 2 of Bragi, Fjord (Haiku 5.5)", ["0:04Fjord: Bragi2failed"]]);
+    });
+    test("what a model was told at the start is back too", async () => {
+      const p = await page(STAFFS); p.start(0, "scouting");
+      p.pick("turns", "With refused orders", "statePick"); expect(beside(p)).toEqual(NONE);
+      p.v.renew(read(STAFFS)); p.pick("turns", "All turns", "statePick"); expect([beside(p), chosen(p)]).toEqual(["What Bragi, Fjord (Haiku 5.5), was told at the start", ["StartFjord: BragiWhat it was told"]]);
+    });
+    test("reading what is new shows the first that fits, or the one that was open when it does", async () => {
+      for (const open of [1, 2]) {
+        const p = await page(upTo(PLAYED, 40)); p.open(0, "war", open); p.pick("turns", "Fjord: Tyr"); p.pick("turns", "Failed", "statePick"); expect(beside(p)).toEqual(NONE);
+        p.v.renew(read(upTo(PLAYED, 54))); expect(beside(p)).toEqual(NONE);
+        p.v.renew(S); expect([beside(p), chosen(p)]).toEqual([TYR2, ["0:04Fjord: Tyr2failed"]]);
+        p.pick("turns", "All turns", "statePick"); expect(beside(p)).toBe(TYR2);
+      }
+    });
+    test("the first that fits has no order marked that was marked in the one before", async () => {
+      const p = await page(upTo(PLAYED, 19)); p.v["turns"].open(turn(p.v.s, 0, "war", 1), 0); p.pick("turns", "With refused orders", "statePick"); expect(beside(p)).toEqual(NONE);
+      p.v.renew(S); expect([beside(p), p.one.querySelector("li") !== null, p.one.querySelector(".asked .on")]).toEqual(["Turn 1 of Njord, Fjord (Sonnet 5.6)", true, null]);
+    });
+    test("an order still leads to its turn", async () => {
+      const p = await page(PLAYED); p.pick("turns", "Failed", "statePick"); p.pick("turns", "Fjord: Njord");
+      const orders = p.v["orders"]; orders.open(p.v.s.orders[2]!); (orders["more"] as unknown as El).querySelector(".go")!.onclick!({});
+      expect([beside(p), (p.v["turns"]["statePick"] as unknown as El).value, chosen(p)]).toEqual(["Turn 1 of Bragi, Fjord (Haiku 5.5)", "", ["0:01Fjord: Bragi11 order"]]);
+    });
+    test("the keys go on in the list for one who was in the turn", async () => {
+      const p = await page(PLAYED), { document: d } = browser; d.body.replaceChildren(p.v.box as unknown as El);
+      p.open(0, "war", 1); p.pick("turns", "Fjord: Njord"); p.one.querySelector("pre")!.focus(); p.pick("turns", "Failed", "statePick");
+      expect(beside(p)).toEqual(NONE); expect(d.focused).toBe(p.v["turns"]["rows"].box as unknown as El);
+    });
+  });
+  test("a model that is chosen stays chosen when the first general of its side turns up", async () => {
+    const s = stage([MODEL, MODEL]), opus = s.model({ side: 0 }), foe = s.model({ side: 1 }), round = (at: number, ...all: (typeof opus)[]) => { s.until(at); for (const m of all) { m.report(); m.answers({ orders: [{ do: "stop", who: `#${s.units[0].tank.id}` }] }); m.obeys(); } };
+    round(10, opus, foe); round(20, opus, foe); s.until(30); const tyr = s.model({ side: 0, role: "war" }); round(30, tyr); round(40, tyr); s.rec.close();
+    for (const side of ["Fjord", "Ember"]) {
+      const p = await page(upTo(s.log(), 29)), { v } = p, what = (of: "turns" | "orders") => { const { sidePick: box, count } = v[of] as unknown as Record<"sidePick" | "count", El>; return [box.children.find((o) => o.value === box.value)?.textContent, count.textContent]; };
+      expect(p.options("turns")).toEqual(["Both sides", "Fjord: Opus 5.6", "Ember: Opus 5.6"]);
+      p.pick("turns", `${side}: Opus 5.6`); p.pick("orders", `${side}: Opus 5.6`); p.open(side === "Fjord" ? 0 : 1, undefined, 2);
+      const was = [p.head(), what("turns")]; expect(was).toEqual([`Turn 2 of ${side} (Opus 5.6)`, [`${side}: Opus 5.6`, "2 turns"]]);
+      v.renew(read(s.log())); expect(p.options("turns")).toEqual(["Both sides", "Fjord: Opus 5.6", "Fjord: war", "Ember: Opus 5.6"]);
+      expect([p.head(), what("turns")]).toEqual(was); expect(what("orders")).toEqual([`${side}: Opus 5.6`, side === "Fjord" ? "4 orders" : "2 orders"]); // the orders of the whole side
+    }
+  });
   test("the header has what the models of each side cost together, and the list who played", async () => {
     const { Matches } = await import("../src/ui/matches.ts"), root = new El("main"), m = new Matches(root as unknown as HTMLElement, () => false, () => undefined, () => {});
     await m["open"]("a file", async () => ({ log: PLAYED }));
@@ -290,6 +345,7 @@ describe("the page of a match with generals", () => {
     // a long name is cut in a narrow list, so it can be read by pointing at it
     const names = (m["line"]({ name: "m", state: "ready", glance: glance(STAFFS)! }) as unknown as El[])[2]!;
     expect([names.textContent, ...names.querySelectorAll("b").map((b) => b.title)]).toEqual(["Opus 5.6 with generals against Three generals", "Fjord: Opus 5.6 with generals", "Ember: Three generals"]);
+    expect(names.title).toBe("Fjord: Opus 5.6 with generals against Ember: Three generals"); // or the second name is cut away, and there is nothing of it to point at
   });
 });
 

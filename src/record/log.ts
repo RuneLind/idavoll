@@ -37,7 +37,7 @@ export interface Economy {
 }
 type Entry =
   | { e: "match"; format: number; /** when it began */ started: string; /** of the map. None: the usual one, as in logs from before there was a choice. One this game does not have is refused by `sizeOf` */ size?: string; /** what the sides had at the start. None: only their commanders */ outset?: string; types: Record<DefId, TypeInfo> } & MatchInfo
-  // orders, from anyone. `refused`: why. `took`: who has the order, when that is not all of them. `from`: the turn of a model, and the place of the order in its answer, or the rule of the game that gave it for a general
+  // orders, from anyone. `refused`: why. `took`: who has the order, when that is not all of them. `from`: the turn of a model, and the place of the order in its answer, or the rule of the game that gave it for a general. Between the commands of one answer there can be others, by a rule, a person or another model
   | { e: "command"; side: number; cmd: Command; refused?: string; took?: number[]; from?: From }
   // a model. Each counts its own turns, so several of a side can have the same number
   | { e: "brief"; text: string } & Seat

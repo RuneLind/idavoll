@@ -164,11 +164,13 @@ class TimeLine {
 
 /** What a model starts with, before its first turn. */
 interface Start extends Seat { start: true; tick: number }
+const keyOf = (t: Turn | Start) => ("start" in t ? seatKey(t) : turnKey(t));
 class TurnsView implements View {
   readonly box: HTMLElement;
   private rows: Rows<Turn | Start>;
   private page = el("div", { className: "turn" });
   private items: (Turn | Start)[] = [];
+  /** what is shown, and with an empty list what was, for a choice that has it again */
   private on: Turn | Start | undefined; private place: number | undefined;
   private filter: TurnFilter = {};
   /** the whole answer is unfolded, and stays so from turn to turn */
@@ -191,27 +193,33 @@ class TurnsView implements View {
     const { s, box, side, page } = this, { models } = s;
     if (models.length && !box.contains(side)) box.replaceChildren(side, page);
     box.classList.toggle("led", s.sides.some((p) => p.roles.length));
-    const of = this.who.offer([BOTH, ...models.map((m): [Whose, string] => [{ side: m.side, role: m.role ?? (inStaff(s, m) ? null : undefined) }, `${HOUSE[m.side]}: ${memberName(s, m)}`])], this.filter);
+    const of = this.who.offer([BOTH, ...models.map((m): [Whose, string] => [{ side: m.side, role: m.role ?? null }, `${HOUSE[m.side]}: ${memberName(s, m)}`])], this.filter); // null also for the only model of a side: it stays the same choice when a general turns up
     this.filter = { ...of, state: this.filter.state };
     this.sidePick.hidden = models.length < 2;
   }
   shown(): void { this.rows.show(this.on ? this.items.indexOf(this.on) : -1); }
   home(): HTMLElement { return (this.place === undefined ? undefined : this.page.querySelectorAll<HTMLElement>("ol")[0]) ?? this.rows.box; }
   renew(s: Story): void {
-    const key = (t: Turn | Start) => ("start" in t ? seatKey(t) : turnKey(t)), { on } = this;
+    const there = this.items.includes(this.on!);
     this.s = s;
     this.offer();
-    this.list((items) => this.rows.renew(items, key));
-    inPlace(this.page, () => this.draw(on && ("start" in on ? this.items.find((t) => key(t) === key(on)) ?? on : s.turns.find((t) => key(t) === key(on))), this.place));
+    this.list((items) => this.rows.renew(items, keyOf));
+    inPlace(this.page, () => this.settle(this.place, there));
   }
   private list(put = (items: (Turn | Start)[]) => this.rows.set(items, this.on)): void {
-    const { side, role, state } = this.filter, turns = filterTurns(this.s, this.filter);
+    const { side, role, state } = this.filter, turns = filterTurns(this.s, this.filter), was = this.on && keyOf(this.on);
     this.items = [...(state ? [] : this.s.models.filter((m) => ofWhom({ side, role }, m)).map((m) => ({ side: m.side, role: m.role, start: true as const, tick: 0 }))), ...turns];
+    this.on = this.items.find((t) => keyOf(t) === was) ?? this.on; // a start is made anew with each list, and a turn when the match is read again
     this.count.textContent = many(turns.length, "turn");
     put(this.items);
   }
-  /** After another choice of what to list: the first of them, when the open one is not among them. */
-  private narrow(): void { this.list(); const [first] = this.items; if (first && !this.items.includes(this.on!)) { this.rows.show(0); this.draw(first); } else this.draw(this.on); }
+  private narrow(): void { this.list(); this.settle(); }
+  /** Shows the open one when it is in the list, and else the first there. `there`: it was in the list before too, which then stays at its place. */
+  private settle(place?: number, there = false): void {
+    const { items, on } = this, has = items.includes(on!), t = has ? on : items[0];
+    if (t && !(has && there)) this.rows.show(items.indexOf(t));
+    this.draw(t, place);
+  }
   open(t: Turn, place?: number): void {
     if (!this.items.includes(t)) {
       const { side, role, state } = this.filter, f: TurnFilter = this.filter = Object.assign({}, ...[{ side, role }, { state }].filter((one) => filterTurns(this.s, one).includes(t)));
@@ -234,9 +242,10 @@ class TurnsView implements View {
 
   private draw(t: Turn | Start | undefined, place?: number): void { const here = this.page.contains(document.activeElement); onward(() => this.fill(t, place), (was) => (here ? same(this.page, was) ?? this.rows.box : null)); }
   private fill(t: Turn | Start | undefined, place?: number): void {
-    this.on = t; this.place = place;
+    this.place = place;
     this.unfolded = this.page.querySelector("details")?.open ?? this.unfolded;
-    if (!t) { this.page.replaceChildren(); return; }
+    if (!t) { this.page.replaceChildren(el("p", { className: "quiet", textContent: "No turn to read here." })); return; }
+    this.on = t;
     this.seen(t.tick);
     const { s } = this, p = s.sides[t.side]!, m = s.models.find((v) => v.side === t.side && v.role === t.role)!, staff = inStaff(s, t), i = this.items.indexOf(t), steps = el("span", { className: "steps" }, button("Previous turn", () => this.step(-1), { title: "Previous turn (left arrow)", disabled: i <= 0 }), button("Next turn", () => this.step(1), { title: "Next turn (right arrow)", disabled: i < 0 || i >= this.items.length - 1 }));
     const by = ({ by, n }: Said) => (by === "lead" ? `${n === undefined ? "From" : `Order ${n} from`} its commander` : by !== undefined ? `From ${generalName(s, t.side, by)}` : staff ? "From the opponent" : "Said to it");

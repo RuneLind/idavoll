@@ -291,10 +291,10 @@ describe("\"Read what is new\"", () => {
   test("keeps the chosen turn and its order, also when its answer is what is new, and the moment in the line of time", async () => {
     const p = await served({ playing: true }), [report, ...rest] = round(31); await p.open(0, jsonl([HEAD, ...rounds(30), report!]));
     const v = p.m["view"]!, turns = () => p.m["view"]!["turns"]; turns()["rows"].box["clientHeight" as never] = 300 as never;
-    const state = turns()["sidePick"] as unknown as El; state.value = "0"; state.onchange!();
+    const state = turns()["sidePick"] as unknown as El; state.value = "0!"; state.onchange!();
     turns().open(v.s.turns.at(-1)!); const text = () => (turns()["page"] as unknown as El).querySelector(".report")!; text().scrollTop = 33; expect(turns()["page"].textContent).toContain("There is no answer.");
     await p.again(jsonl([HEAD, ...rounds(30), report!, ...rest]));
-    expect([turns()["sidePick"].value, turns()["count"].textContent]).toEqual(["0", "31 turns"]);
+    expect([turns()["sidePick"].value, turns()["count"].textContent]).toEqual(["0!", "31 turns"]);
     expect(turns()["page"].textContent).toContain("Turn 31 of Fjord (Haiku 5.5)"); expect(turns()["page"].textContent).toContain("no such type"); expect(text().scrollTop).toBe(33);
     const s = p.m["view"]!.s; turns().open(s.turns[4]!, 1); p.m["view"]!["go"](530); turns().open(s.turns[4]!, 1); p.m["view"]!["time"].mark(777);
     await p.again(jsonl([HEAD, ...rounds(33)]));
