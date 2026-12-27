@@ -34,6 +34,8 @@ const asks = (o: Kept) => /\?\s*$/.test(o.words);
 const words = (s: string) => new Set(s.toLowerCase().match(/\p{L}{3,}/gu) ?? []);
 /** Do two lines say about the same, and of the same places? */
 const alike = (a: string, b: string) => { if (placesIn(a) !== placesIn(b)) return false; const x = words(a), y = words(b); let n = 0; for (const w of x) n += +y.has(w); return a === b || n / Math.max(1, Math.min(x.size, y.size)) > 0.6; };
+/** What comes after a name when the sentence is about that general, and not for it. */
+const ABOUT_ONE = /^\s*(&|(['’]s|and|or|needs|wants|has|had|is|was|asks|asked|says|said|got|lost)(?![\p{L}\p{N}]))/iu;
 /** Types as a player reads them. */
 const tidy = (s: string, most: number) => s.trim().slice(0, most).replaceAll("_", " ");
 
@@ -51,8 +53,6 @@ export class General extends Conversation {
   /** from when the pause between two reports counts */
   private from = -LEAST;
   private seen = "";
-  /** there is something that it should hear at once */
-  private stirred = true;
   private spoke: number;
   private lately: string[] = [];
   /** its questions to whoever leads it, and when each was last shown */
@@ -71,7 +71,6 @@ export class General extends Conversation {
     const o: Kept = { n: ++this.count, words: said, text, tick: this.sim.tick, fresh: true };
     this.orders.push(o);
     this.rec?.said({ side: this.side, role: this.role }, text, { by: LEAD, n: o.n });
-    this.stirred = true;
     if (this.orders.length <= ORDERS) return;
     const [old] = this.orders;
     this.settle(old!, "pushedOut");
@@ -83,11 +82,11 @@ export class General extends Conversation {
     if (!o) return;
     this.settle(o, "calledOff");
     if (o.fresh && !this.sent.orders.includes(o)) return;
-    this.calledOff.push(o); this.stirred = true;
+    this.calledOff.push(o);
   }
   private settle(o: Kept, how: Settled): void { this.orders = this.orders.filter((v) => v !== o); this.rec?.settled({ side: this.side, role: this.duty.id }, o.n, how); }
   /** Asks another general for something. */
-  asks(g: General, text: string): void { g.requests.push({ from: this, text }); g.stirred = true; this.rec?.said({ side: this.side, role: g.role }, text, { by: this.duty.id }); }
+  asks(g: General, text: string): void { g.requests.push({ from: this, text }); this.rec?.said({ side: this.side, role: g.role }, text, { by: this.duty.id }); }
 
   /** What would make a report worth while: when this changes there is something to think about. */
   private look(): string {
@@ -101,20 +100,23 @@ export class General extends Conversation {
   }
   private underFire(): boolean { const jarl = this.sim.commander(this.side); return !!jarl && this.sim.tick - jarl.lastHit < 50; }
 
+  /** Has its leader said something that no report has had? */
+  private get told(): boolean { return this.calledOff.length > 0 || this.orders.some((o) => o.fresh); }
+
   /** Before every step of the match. */
   tick(): void {
-    const { sim } = this, since = sim.tick - this.from;
+    const { sim } = this, since = sim.tick - this.from, atOnce = this.told || this.requests.length > 0 || this.fails > 0;
     if (sim.over || this.spent) return;
     if (this.ready) return this.obey();
-    if (!this.busy && ((this.stirred && since >= 0) || since >= MOST || (since >= LEAST && sim.tick % 5 === 0 && this.look() !== this.seen))) this.go();
+    if (!this.busy && ((atOnce && since >= 0) || since >= MOST || (since >= LEAST && sim.tick % 5 === 0 && this.look() !== this.seen))) this.go();
   }
   /** While the match stands still: only what its leader has said is heard and answered, or two generals could talk for as long as that lasts. */
   inPause(): void {
     if (this.sim.over || this.spent) return;
     if (this.ready) return this.obey();
-    if (!this.busy && this.fails < 2 && (this.calledOff.length || this.orders.some((o) => o.fresh))) this.go();
+    if (!this.busy && this.fails < 2 && this.told) this.go();
   }
-  private go(): void { this.from = this.sim.tick; this.stirred = false; this.seen = this.look(); void this.ask(); }
+  private go(): void { this.from = this.sim.tick; this.seen = this.look(); void this.ask(); }
 
   protected system(): string { return roleBrief(this.sim, this.side, this.duty, this.staff.generals.map((g) => g.duty), this.staff.leader); }
   /** The last lines of its report. */
@@ -134,7 +136,7 @@ export class General extends Conversation {
   protected failed(why: string): void {
     this.sent = { orders: [], calledOff: [], requests: [] };
     this.calledOff = this.calledOff.filter((o) => !o.fresh);
-    this.from = this.sim.tick + Math.min(300, 20 * this.fails); this.stirred = true;
+    this.from = this.sim.tick + Math.min(300, 20 * this.fails);
     if (this.fails === 2) this.staff.write("note", this.duty.name, `does not answer: ${why.slice(0, 200)}`);
   }
 
@@ -213,9 +215,11 @@ export class Staff {
     sim.watch = (h) => { before?.(h); this.heard(h); };
   }
 
-  /** @param who "economy" and so on, or "" for all. A general that the text begins with goes before that. @param here what "here" and "these" mean now */
-  tell(who: string, text: string, here = ""): void {
-    const call = (g: General) => new RegExp(`^\\s*${g.duty.name}\\b[\\s,.:!]*`, "i"), named = this.generals.find((g) => call(g).test(text)), words = (named && text.replace(call(named), "")) || text, whom = named ? [named] : this.generals.filter((g) => !who || g.role === who), able = whom.filter((g) => !g.spent);
+  /** @param who "economy" and so on, or "" for all. A general that the text begins with goes before that, unless the sentence is about it. @param here what "here" and "these" mean now. @returns the general when the text is only its name: that is no order, and nothing is written */
+  tell(who: string, text: string, here = ""): General | undefined {
+    const after = (g: General) => new RegExp(`^\\s*${g.duty.name}\\b([^]*)`, "i").exec(text)?.[1], named = this.generals.find((g) => { const rest = after(g); return rest !== undefined && !ABOUT_ONE.test(rest); }), words = named ? after(named)!.replace(/^[\s,.:!]+/, "") : text;
+    if (named && !words) return named;
+    const whom = named ? [named] : this.generals.filter((g) => !who || g.role === who), able = whom.filter((g) => !g.spent);
     this.write("me", whom.length === 1 ? whom[0]!.duty.name : "all", words);
     if (!able.length) this.write("note", whom.map((g) => g.duty.name).join(" and "), "can take no more orders: the turn limit is reached");
     for (const g of able) g.hear(words, here ? `${text} (${here})` : text);

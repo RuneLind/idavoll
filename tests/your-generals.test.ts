@@ -137,6 +137,16 @@ describe("5: when a report goes out", () => {
     const c = camp(["economy", "war"]); await c.on(33); c.models.war.reports.length = 0; c.models.economy.next.push({ ask: [{ to: "Tyr", text: "a scout" }] }); c.staff.tell("economy", "scout"); await c.on(3);
     expect(c.models.war.reports.length).toBe(1); expect(c.last("war")).toContain('REQUEST FROM ANOTHER GENERAL Njord: "a scout"');
   });
+  test("not again for what was written or asked while the conversation opened: the first report has it", async () => {
+    const c = camp(["economy", "war"]), { war } = c.models, open = c.slowly(); await c.on(2); c.staff.tell("war", "hold"); c.g("economy").asks(c.g("war"), "a scout"); await c.on(3); await open(); await c.on(10);
+    expect(war.reports.length).toBe(1); expect(listed(c.last("war"))).toEqual(["1 NEW"]); expect(c.last("war")).toContain('Njord: "a scout"');
+  });
+  test("not for an order that was called off before any report had it", async () => {
+    const c = camp(["war"]), { war } = c.models; await c.quiet(); war.hold = true; c.staff.tell("war", "one"); await c.on(1); c.staff.tell("war", "two"); c.g("war").callOff(2); await c.let("war"); await c.on(10); expect(war.reports.length).toBe(1);
+  });
+  test("again after a failed turn when its wait is over, also with nothing new", async () => {
+    const c = camp(["war"]), { war } = c.models; await c.quiet(); war.next.push(trouble("x")); c.g("war")["from"] = c.sim.tick - 120; await c.on(19); expect(war.reports.length).toBe(1); await c.on(3); expect(war.reports.length).toBe(2);
+  });
   test("when what it leads has changed, but not within 20 ticks, and in any case after 120", async () => {
     const c = camp(["war"]), { war } = c.models; for (let i = 0; i < 3; i++) await c.on(1);
     c.hand({ c: "produce", factory: c.mine.factory.id, def: "tank", count: 1 }); c.staff.giveBack(); await c.on(16); expect(war.reports.length).toBe(1);
@@ -150,7 +160,7 @@ describe("6: how much they say", () => {
   /** What it says at these ticks, in which it is asked for nothing. */
   const says = async (all: [number, object][], before?: (c: ReturnType<typeof camp>) => void) => {
     const c = camp(["war"]); await c.on(1); before?.(c); await c.on(2);
-    for (const [tick, a] of all) { while (c.sim.tick < tick) { c.g("war")["from"] = c.sim.tick; c.g("war")["stirred"] = false; await c.on(1); } c.g("war")["stirred"] = true; c.models.war.next.push(a); await c.on(2); }
+    for (const [tick, a] of all) { while (c.sim.tick < tick) { c.g("war")["from"] = c.sim.tick; await c.on(1); } c.g("war")["from"] = c.sim.tick - 120; c.models.war.next.push(a); await c.on(2); }
     return c.talk("say").map((l) => l.slice(5));
   };
   test("unasked at most every 200 ticks, and about an order at most every 100", async () => {
@@ -325,6 +335,17 @@ test("a text that begins with a name goes to that one, whoever is chosen, and on
   const c = camp(); c.staff.tell("war", "bragi, look at F7"); c.staff.tell("", "come home"); await c.on(1);
   expect(c.staff.generals.map((g) => g.orders.map((o) => o.words))).toEqual([["come home"], ["look at F7", "come home"], ["come home"]]);
   expect(c.talk("me")).toEqual(["Bragi: look at F7", "all: come home"]); expect(c.last("scouting")).toContain('1 NEW "bragi, look at F7"'); // word for word
+});
+
+describe("a name at the beginning of a text", () => {
+  /** Who has it, and as what, when Njord is chosen. */
+  const told = (text: string) => { const c = camp(["economy", "war"]); c.staff.tell("economy", text); return [c.staff.generals.flatMap((g) => g.orders.map((o) => `${g.duty.name}: ${o.words}`)), c.talk("me")].flat(); };
+  test("is not whom it is for when the sentence is about that general", () => {
+    for (const next of ["'s", "’s", " and Njord,", " or Njord,", " & Njord,", "& Njord,", " needs", " wants", " has", " had", " is", " was", " asks", " asked", " says", " said", " got", " lost", " NEEDS"]) { const text = `Tyr${next} two engineers`; expect(told(text)).toEqual(Array(2).fill(`Njord: ${text}`)); }
+  });
+  test("is whom it is for before any other word, and always before , : . and !", () => {
+    for (const text of ["Tyr attack F7", "Tyr, needs must", "Tyr: is it safe", "Tyr. Has it begun", "Tyr! And hurry", "tyr , and hurry", "Tyr order the tanks home", "Tyr island first", "Tyr isär", "Tyr 'stop' them"]) expect(told(text)).toEqual(Array(2).fill(`Tyr: ${text.replace(/^tyr[ ,:.!]*/i, "")}`));
+  });
 });
 
 test("a scout master reads which sectors nobody has seen", async () => {

@@ -40,8 +40,8 @@ export class El {
   scrollIntoView() {}
   click() { this.onclick?.({}); }
   /** Nothing comes of it for what cannot have the focus. */
-  focus(o?: { preventScroll?: boolean }) { const d = doc(); if (!d || !d.body.contains(this) || this.closest(SHUT) || (this.tabIndex === undefined && !/^(button|input|select|a|summary)$/.test(this.tag))) return; if (!o?.preventScroll) d.jumps++; d.on = this; this.onfocus?.(); }
-  blur() { const d = doc(); if (d?.on === this) d.on = null; }
+  focus(o?: { preventScroll?: boolean }) { const d = doc(); if (!d || !d.body.contains(this) || this.closest(SHUT) || (this.tabIndex === undefined && !/^(button|input|select|a|summary)$/.test(this.tag))) return; if (!o?.preventScroll) d.jumps++; if (d.on === this) return; d.on?.blur(); d.on = this; this.onfocus?.(); }
+  blur() { const d = doc(); if (d?.on !== this) return; d.on = null; this.onblur?.(); }
   get isConnected(): boolean { return !!doc()?.body.contains(this); }
   contains(e: El | null): boolean { return e === this || (!!e?.up && this.contains(e.up)); }
   /** It goes off the page. */
@@ -73,7 +73,9 @@ export class El {
   private heard: ((e: object) => void)[] = [];
   addEventListener(_: string, f: (e: object) => void) { this.heard.push(f); }
   press(key: string, more = {}) { for (const f of this.heard) f({ key, repeat: false, ctrlKey: false, metaKey: false, altKey: false, ...more }); }
-  innerHTML = ""; placeholder = ""; onfocus: (() => void) | null = null;
+  innerHTML = ""; placeholder = ""; onfocus: (() => void) | null = null; onblur: (() => void) | null = null; onmousedown: ((e: object) => void) | null = null;
+  /** The mouse clicks on it. The focus goes to it before that, unless the page says no. */
+  mouse() { let stays = false; this.onmousedown?.({ preventDefault: () => { stays = true; } }); if (!stays) this.focus(); this.onclick?.({ stopPropagation() {}, preventDefault() {} }); }
   /** A picture remembers its colours. */
   getContext() { return new Proxy(ink, { set: (_, k, v) => { if (k === "fillStyle") this.src += v; return true; } }); }
   toDataURL() { return this.src; }

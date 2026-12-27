@@ -42,6 +42,8 @@ export class StaffPanel {
   private to: string;
   private last: StaffLine | undefined;
   private here = "";
+  /** has the field been left since `here` was taken? */
+  private left = true;
   private sig = "";
   private over = false;
   private off = new AbortController();
@@ -51,16 +53,17 @@ export class StaffPanel {
   constructor(private sim: Sim, private scene: Pick<Scene3D, "cam">, private ctl: Pick<Controls, "selection" | "side" | "pointed">, private staff: Staff) {
     const { signal } = this.off, { generals } = staff;
     this.to = generals[0]!.role!;
-    // the page takes the focus from what lies here when a button is clicked, but this click gives it to the field
-    const chooses = (b: HTMLElement, to: string) => { b.onclick = (e) => { e.stopPropagation(); this.to = to; this.input.focus(); }; return b; };
+    // the page takes the focus from what lies here when a button is clicked, but this click gives it to the field, or leaves it there
+    const chooses = (b: HTMLElement, to: string) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = (e) => { e.stopPropagation(); this.to = to; this.input.focus(); }; return b; };
     this.rows = generals.map((g) => {
       const st = el("span", { className: "st" }), plan = el("span", { className: "plan" }), { name, title } = g.duty;
       return { g, st, plan, list: el("ul"), sig: "", row: chooses(el("button", { type: "button", className: "gen", title: `Talk to ${name}` }, el("b", { textContent: name }), el("span", { textContent: ` ${title}` }), st, plan), g.role!) };
     });
     chooses(this.all, "").hidden = generals.length < 2;
     this.form = el("form", {}, this.input, el("button", { textContent: "Send" })) as HTMLFormElement;
-    this.form.onsubmit = (e) => { e.preventDefault(); const text = this.input.value.trim(); if (text) staff.tell(this.to, text, this.here); this.input.value = ""; this.input.blur(); };
-    this.input.onfocus = () => { this.here = this.where(); };
+    this.form.onsubmit = (e) => { e.preventDefault(); const text = this.input.value.trim(), named = text ? staff.tell(this.to, text, this.here) : undefined; if (named) this.to = named.role!; this.input.value = ""; this.input.blur(); };
+    this.input.onfocus = () => { if (this.left) this.here = this.where(); this.left = false; };
+    this.input.onblur = () => { this.left = document.activeElement !== this.input; }; // when only the window loses the focus the field is still the active element
     this.input.onkeydown = (e) => { if (e.key !== "Escape" || e.isComposing) return; e.preventDefault(); e.stopPropagation(); this.input.blur(); };
     this.fold.onclick = () => this.set({ folded: !this.prefs.folded });
     this.hand.onclick = () => staff.giveBack();

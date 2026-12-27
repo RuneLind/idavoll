@@ -21,7 +21,7 @@ async function open(roles?: RoleId[]) {
   const panel = new StaffPanel(c.sim, { cam } as never, ctl, c.staff), box = (document as unknown as { getElementById(id: string): El }).getElementById("staff"), field = box.querySelector("form input")!, form = box.querySelector("form")! as El & { onsubmit(e: object): void };
   const draw = () => panel.update(), rows = () => box.querySelectorAll(".gen"), text = (path: string) => path.split(" ").reduce((all, what) => all.flatMap((e) => e.querySelectorAll(what)), [box]).map((e) => e.textContent), stop = { stopPropagation() {}, preventDefault() {} };
   draw();
-  return { ...c, panel, box, field, draw, rows, text, flown, ctl, cam, choose: (n: number) => { rows()[n]!.onclick!(stop); draw(); }, write: (t: string) => { field.focus(); field.value = t; form.onsubmit(stop); draw(); }, enter: (e: object = {}) => { let used = false; doc.fire("keydown", { key: "Enter", target: doc.body, preventDefault: () => { used = true; }, ...e }); return used; } };
+  return { ...c, panel, box, field, draw, rows, text, flown, ctl, cam, choose: (n: number) => { rows()[n]!.mouse(); draw(); }, send: () => { form.onsubmit(stop); draw(); }, write: (t: string) => { field.focus(); field.value = t; form.onsubmit(stop); draw(); }, enter: (e: object = {}) => { let used = false; doc.fire("keydown", { key: "Enter", target: doc.body, preventDefault: () => { used = true; }, ...e }); return used; } };
 }
 
 describe("the start screen", () => {
@@ -65,6 +65,26 @@ describe("the panel", () => {
     p.ctl.pointed = { x: -50, z: 5 }; p.write("beside the map"); p.draw();
     expect(p.g("war").orders.map((o) => o.text)).toEqual([`hold (I look at ${at(x, z)})`, `go here (my pointer is at ${at(900, 900)}; I have selected #${p.mine.tank.id} ${p.mine.tank.def.id})`, `beside the map (I look at ${at(x, z)})`]);
     expect(p.text("li span")).toEqual(["hold", "go here", "beside the map"]);
+  });
+  describe("what 'here' means", () => {
+    const M3 = { x: 900, z: 900 }, start = async () => { const p = await open(["economy", "war"]), at = sectorOf(M3.x, M3.z, p.sim.map.size); p.ctl.pointed = M3; p.enter(); p.field.value = "go here"; return { ...p, first: `go here (my pointer is at ${at})`, later: `go here (I look at ${sectorOf(p.cam.x, p.cam.z, p.sim.map.size)})` }; };
+    test("stays while one writes, also when another general is chosen", async () => {
+      const p = await start(); p.ctl.pointed = null; p.choose(1); expect(doc.activeElement === p.field).toBe(true); p.send(); expect(p.g("war").orders.map((o) => o.text)).toEqual([p.first]);
+    });
+    test("stays when one was away in another window, where the page keeps what has the focus", async () => {
+      const p = await start(); p.ctl.pointed = null; p.field.onblur?.(); p.field.onfocus!(); p.send(); expect(p.g("economy").orders.map((o) => o.text)).toEqual([p.first]);
+    });
+    test("is taken again when one has left the field, also with a text in it", async () => {
+      const leave: [string, (p: Awaited<ReturnType<typeof start>>) => void][] = [["Esc", (p) => (p.field as unknown as { onkeydown(e: object): void }).onkeydown({ key: "Escape", preventDefault() {}, stopPropagation() {} })], ["the map", () => win.fire("pointerdown", { target: doc.body })], ["another button", (p) => p.box.querySelector(".fold")!.mouse()]];
+      for (const [how, go] of leave) { const p = await start(); go(p); p.ctl.pointed = null; p.enter(); p.send(); expect([how, ...p.g("economy").orders.map((o) => o.text)]).toEqual([how, p.later]); p.panel.close(); }
+      const p = await start(); p.send(); p.ctl.pointed = null; p.enter(); p.field.value = "go here"; p.send(); expect(p.g("economy").orders.map((o) => o.text)).toEqual([p.first, p.later]);
+    });
+    test("goes along when the button sends it", async () => { const p = await start(); p.ctl.pointed = null; p.box.querySelector("form button")!.mouse(); p.send(); expect(p.g("economy").orders.map((o) => o.text)).toEqual([p.first]); });
+  });
+  test("only a name and Enter chooses that general, and is no order", async () => {
+    const p = await open(["economy", "war"]); for (const [text, to] of [["Tyr", "Tyr"], ["njord!", "Njord"], ["Tyr, ", "Tyr"]] as const) { p.write(text); expect([p.field.placeholder, p.field.value]).toEqual([`To ${to}: press Enter`, ""]); }
+    expect([p.staff.generals.flatMap((v) => v.orders.map((o) => o.words)), p.staff.log]).toEqual([[], []]);
+    p.write("hold"); p.write("Njord, more power"); expect(p.field.placeholder).toBe("To Tyr: press Enter"); expect(p.g("war").orders.map((o) => o.words)).toEqual(["hold"]);
   });
   test("a place in the talk takes the camera there, and what is no place is text", async () => {
     const p = await open(["war"]), [spot] = p.sim.map.spots, { tank } = p.mine; p.staff.write("say", "Tyr", `from F7 to m1 with #${tank.id}, not #9999, m99, Q3 or F17`); p.draw();
