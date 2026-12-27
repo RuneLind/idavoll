@@ -12,7 +12,7 @@ import { side as match } from "./sides.ts";
 
 const OPUS = "claude-opus-5-6", HAIKU = "claude-haiku-5-5", MODELS = [OPUS, HAIKU], ROLES3 = ["economy", "scouting", "war"] as const;
 let doc: Doc, kept: Map<string, string>, touch: boolean;
-const g = globalThis as Record<string, unknown>, NAMES = ["document", "matchMedia", "localStorage", "getSelection"], was = NAMES.map((k) => Object.getOwnPropertyDescriptor(g, k)), set = (k: string, value: unknown) => Object.defineProperty(g, k, { configurable: true, writable: true, value });
+const g = globalThis as Record<string, unknown>, NAMES = ["document", "matchMedia", "localStorage", "getSelection", "ResizeObserver"], was = NAMES.map((k) => Object.getOwnPropertyDescriptor(g, k)), set = (k: string, value: unknown) => Object.defineProperty(g, k, { configurable: true, writable: true, value });
 beforeEach(() => { doc = new Doc(); kept = new Map(); touch = false; set("document", doc); set("matchMedia", () => ({ matches: touch })); set("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) }); set("getSelection", () => null); });
 afterAll(() => NAMES.forEach((k, i) => (was[i] ? Object.defineProperty(g, k, was[i]!) : delete g[k])));
 const llm = (more: Partial<Side> = {}): Side => ({ who: "llm", level: "normal", model: OPUS, effort: "low", style: "", gap: 5, ...more }), three = { economy: HAIKU, scouting: HAIKU, war: OPUS };
@@ -69,9 +69,34 @@ describe("the start screen of a side that models lead", () => {
   });
 });
 
-test("the note about the models stays at the lower edge together with the button that starts the match", async () => {
-  const read = (f: string) => Bun.file(new URL(`../${f}`, import.meta.url)).text(), page = await read("index.html"), foot = /<div id="foot">([^]*?)<\/section>/.exec(page)?.[1] ?? "";
-  for (const id of ["llm-note", "start"]) expect(foot).toContain(`id="${id}"`); expect(await read("src/ui/style.css")).toMatch(/\.high #foot \{ position: sticky;/);
+describe("the lower row of the start screen", () => {
+  const read = (f: string) => Bun.file(new URL(`../${f}`, import.meta.url)).text();
+  test("has the note about the models and the button that starts the match, and lies whole over what is behind it", async () => {
+    const foot = /<div id="foot">([^]*?)<\/section>/.exec(await read("index.html"))?.[1] ?? ""; for (const id of ["llm-note", "start"]) expect(foot).toContain(`id="${id}"`);
+    // the page has a padding below, so at bottom: 0 a strip under the row would show what lies there
+    const rule = /\n\.high #foot \{([^}]*)\}/.exec(await read("src/ui/style.css"))![1]!; for (const part of ["position: sticky", "bottom: calc(-1 * var(--pad))", "margin-bottom: calc(-1 * var(--pad))", "padding-bottom: var(--pad)", "background: var(--ink)"]) expect(` ${rule}`).toContain(` ${part};`);
+  });
+  test("is set up from the page, which says there are models to choose only when the server has some", async () => {
+    const main = await read("src/main.ts"); expect(main).toContain('\nkeepFoot($("menu"), $("foot"));\n'); expect(main).toMatch(/modelsForm\(s, llm\.models, pick, .*, !!llm\.provider\)\);/);
+  });
+  /** The page, 700 high with 1000 in it, and its row from 600 down. A field in it lies `top` below the edge of the window. */
+  const page = async (high = 1000) => {
+    const { keepFoot } = await import("../src/ui/foot.ts"), heard: Record<string, () => void> = {}; let sized = () => {}; const seen: object[] = [];
+    set("ResizeObserver", class { constructor(f: () => void) { sized = f; } observe(e: object) { seen.push(e); } });
+    const part = new El("section"), menu = Object.assign(new El("main"), { clientHeight: 700, addEventListener: (kind: string, f: () => void) => { heard[kind] = f; } }), row = Object.assign(new El("div"), { getBoundingClientRect: () => ({ top: 600, bottom: 700 }) }); let all = high; Object.defineProperty(menu, "scrollHeight", { get: () => all });
+    menu.append(part); keepFoot(menu as never, row as never); sized();
+    const focus = (top: number, inSide = true) => { doc.on = Object.assign(new El("textarea"), { getBoundingClientRect: () => ({ top: top - menu.scrollTop, bottom: top + 62 - menu.scrollTop }), matches: (what: string) => what === ".side *" && inSide }); heard.focusin?.(); return menu.scrollTop; };
+    return { menu, part, seen, heard, focus, size: (to: number) => { all = to; sized(); } };
+  };
+  test("stays at the edge only while the rest is higher than the window", async () => {
+    const p = await page(), stays = () => p.menu.className === "high"; expect(p.seen).toEqual([p.menu, p.part]); expect(stays()).toBe(true); p.size(700); expect(stays()).toBe(false); p.size(701); expect(stays()).toBe(true);
+  });
+  test("never lies over what has the focus, and nothing moves for what is in sight", async () => {
+    const p = await page(); expect([p.focus(100), p.focus(538)]).toEqual([0, 0]); // the last one ends where the row begins
+    expect(p.focus(560)).toBeGreaterThanOrEqual(22); p.menu.scrollTop = 0; expect(p.focus(800)).toBeGreaterThanOrEqual(262); p.menu.scrollTop = 0; expect(p.focus(640, false)).toBe(0); // in the row itself
+    p.focus(560); p.menu.scrollTop = 0; p.heard.input?.(); expect(p.menu.scrollTop).toBeGreaterThanOrEqual(22); p.menu.scrollTop = 0; p.size(1000); expect(p.menu.scrollTop).toBeGreaterThanOrEqual(22); // it was moved away and one goes on writing, or the window got lower
+    p.focus(560); p.menu.scrollTop = 580; p.heard.input?.(); expect(p.menu.scrollTop).toBeLessThanOrEqual(560); expect(p.menu.scrollTop).toBeGreaterThan(500); // or it is cut by the upper edge
+  });
 });
 
 describe("the name of a side", () => {

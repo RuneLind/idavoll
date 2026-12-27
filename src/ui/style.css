@@ -198,6 +198,8 @@ dialog { background: #10171b; color: var(--text); border: 1px solid var(--line2)
 #hud.tight.played { --all: calc(2 * var(--wide) + 8px); } .tight.played #right { flex-direction: row-reverse; align-items: flex-start; } .tight.played :is(#staff, #llms) { width: var(--wide); } .tight.played #llms { margin: 50px auto 0 0; }
 .tight.played #stall { left: max(0px, calc(50% - 50vw + var(--clock) + 10px)); transform: none; }
 @media (pointer: coarse) { #hud.tight.played { --wide: 230px; } }
+/* two columns beside the clock where they would reach over it */
+@media (max-width: 799px) { #hud.tight.played { --wide: min(230px, calc((100vw - var(--clock) - 34px) / 2)); } }
 @media (max-width: 1100px) { .tight.played #llms { margin-top: 0; } .tight.played #stall { left: calc(50% - 50vw + 10px); top: calc(var(--below) + 6px); margin: 0; } }
 @media (max-width: 1100px) and (pointer: fine) { .tight.played #toasts { top: calc(var(--below) + 40px); } }
 /* in the narrowest window it is always below the clock, and what is new below it */
@@ -206,8 +208,10 @@ dialog { background: #10171b; color: var(--text); border: 1px solid var(--line2)
 .tight #graphs { position: fixed; left: 10px; top: calc(var(--below) + 8px); width: 270px; } .tight #graphs canvas { height: clamp(32px, calc((100dvh - var(--below) - 602px) / 4), 56px); }
 @media (pointer: coarse) { .tight #graphs canvas { height: clamp(32px, calc((100dvh - var(--below) - 650px) / 4), 56px); } }
 .tight:has(#graphs:not([hidden])) #toasts { left: calc(var(--clock) + 20px); top: 88px; max-width: calc(100% - var(--clock) - var(--all) - 40px); }
-@media (max-width: 880px) { .tight #graphs { top: calc(var(--below) + 40px); } #hud.tight:not(.played) #toasts { left: calc(var(--clock) + 20px); top: 88px; max-width: calc(100% - var(--clock) - var(--all) - 40px); } }
-@media (max-height: 789px), (max-height: 890px) and (pointer: coarse) {
+@media (max-width: 1100px) { .tight #graphs { top: calc(var(--below) + 40px); } .tight #graphs canvas { height: clamp(32px, calc((100dvh - var(--below) - 634px) / 4), 56px); } }
+@media (max-width: 1100px) and (pointer: coarse) { .tight #graphs canvas { height: clamp(32px, calc((100dvh - var(--below) - 682px) / 4), 56px); } }
+@media (max-width: 880px) { #hud.tight:not(.played) #toasts { left: calc(var(--clock) + 20px); top: 88px; max-width: calc(100% - var(--clock) - var(--all) - 40px); } }
+@media (max-height: 789px), (max-height: 869px) and (max-width: 1100px), (max-height: 890px) and (pointer: coarse), (max-height: 959px) and (max-width: 1100px) and (pointer: coarse) {
   .tight #graphs { left: 230px; right: calc(var(--wide) + 20px); top: auto; bottom: 10px; width: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 12px; } .tight:has(#panel:not([hidden])) #graphs { bottom: 150px; }
   .tight #graphs header { grid-column: 1 / -1; } .tight #graphs h4 { flex-wrap: wrap; gap: 0 6px; } .tight #graphs h4 span { flex-basis: 100%; } .tight #graphs .key { min-width: 0; } .tight #graphs canvas { height: 32px; } .tight #graphs footer { display: none; }
 }

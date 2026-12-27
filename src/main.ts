@@ -18,6 +18,7 @@ import { Shown, clock, waitsFor } from "./ui/clock.ts";
 import { Ending } from "./ui/ending.ts";
 import { keepEsc, toggleFull } from "./ui/full.ts";
 import { Column } from "./ui/column.ts";
+import { keepFoot } from "./ui/foot.ts";
 import { History } from "./ui/graphs.ts";
 import { Matches } from "./ui/matches.ts";
 import { load, save } from "./ui/saved.ts";
@@ -73,9 +74,7 @@ function sidesForm(): void {
   ($("start") as HTMLButtonElement).disabled = uses && !llm.provider;
 }
 function changed(): void { save("setup", setup); sidesForm(); }
-/** The lower row stays at the edge only when the rest is higher than the window: a browser draws letters a shade differently in what can stick. */
-const higher = new ResizeObserver(() => { const m = $("menu"); m.classList.toggle("high", m.scrollHeight > m.clientHeight); });
-for (const e of [$("menu"), ...$("menu").children]) higher.observe(e);
+keepFoot($("menu"), $("foot"));
 
 function preview(): void {
   const cv = $<HTMLCanvasElement>("preview"), c = cv.getContext("2d")!, m = generateMap(setup.seed, setup.size), k = 512 / m.size.world;

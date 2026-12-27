@@ -100,12 +100,12 @@ test("the column is shared out in every frame, after what is in it was written, 
 describe("the style sheet", () => {
   const sheet = () => Bun.file(new URL("../src/ui/style.css", import.meta.url)).text();
   const rules = async () => { const css = (await sheet()).replace(/\/\*.*?\*\//gs, ""); return [...css.matchAll(/([^{};]+)\{([^{}]*)\}/g)].map((m) => ({ who: m[1]!.trim(), what: m[2]!.trim() })); };
-  /** What the sheet says last of one element, in a window so wide. */
+  /** What the sheet says last of one element, in a window so wide and so high. */
   const says = async (who: string, prop: string) => {
     const css = (await sheet()).replace(/\/\*.*?\*\//gs, ""), found: { media: string[]; what: string }[] = [], open: string[] = [];
     for (const [part, head] of css.matchAll(/([^{};]*)\{|\}|[^{};]+/g)) if (head !== undefined) open.push(head.trim()); else if (part === "}") open.pop(); else if (open.at(-1)?.split(/,\s*/).includes(who) && part.trim().startsWith(`${prop}:`)) found.push({ media: open.slice(0, -1), what: part.trim().slice(prop.length + 1).trim() });
-    const holds = (media: string, width: number, finger: boolean) => media.replace("@media ", "").split(", ").some((one) => one.split(" and ").every((c) => (c.startsWith("(max-width: ") ? width <= parseInt(c.slice(12)) : c === `(pointer: ${finger ? "coarse" : "fine"})`)));
-    return (width: number, finger = false) => found.filter((f) => f.media.every((m) => holds(m, width, finger))).at(-1)?.what;
+    const holds = (media: string, width: number, finger: boolean, high: number) => media.replace("@media ", "").split(", ").some((one) => one.split(" and ").every((c) => (c.startsWith("(max-width: ") ? width <= parseInt(c.slice(12)) : c.startsWith("(max-height: ") ? high <= parseInt(c.slice(13)) : c === `(pointer: ${finger ? "coarse" : "fine"})`)));
+    return (width: number, finger = false, high = 900) => found.filter((f) => f.media.every((m) => holds(m, width, finger, high))).at(-1)?.what;
   };
   test("ends the column above the panel of what is selected at every width, and lower for somebody who watches", async () => {
     // so many buttons beside each other: 6, 4 and 3 for a builder, 7 and 5 in a factory
@@ -115,6 +115,21 @@ describe("the style sheet", () => {
     const end = await says(".played #right", "bottom"), watched = await says("#right", "bottom");
     for (const finger of [false, true]) for (let w = 700; w <= 1300; w++) { const high = parseFloat(end(w, finger)!); expect([w, finger, high >= needs(w, finger)]).toEqual([w, finger, true]); }
     expect([watched(800), watched(1300)]).toEqual(["8px", "8px"]);
+  });
+  /** The pixels of a length in the sheet, where these names stand for so much. */
+  const px = (what: string, names: Record<string, number>) => new Function("min", "clamp", `return ${Object.entries(names).reduce((t, [k, v]) => t.replaceAll(k, String(v)), what).replace(/calc|px/g, "")}`)(Math.min, (a: number, b: number, c: number) => Math.max(a, Math.min(b, c))) as number;
+  test("keeps the graphs below the clock off the box that says whose eyes one looks through, at every size", async () => {
+    const top = await says(".tight #graphs", "top"), high = await says(".tight #graphs canvas", "height"), start = await says("#clock", "top"), all: string[] = [];
+    for (const finger of [false, true]) for (let w = 700; w <= 1300; w += 10) for (let h = 640; h <= 1300; h++) {
+      const at = top(w, finger, h)!; if (at === "auto") continue; // in the row along the lower edge
+      // measured on the page: the clock is 68 high and 105 for a finger, the graphs are 171 without their pictures, and the box begins so far above the lower edge
+      const below = parseFloat(start(w, finger)!) + (finger ? 105 : 68), names = { "var(--below)": below, "100dvh": h }, end = px(at, names) + 171 + 4 * px(high(w, finger, h)!, names); if (end > h - (finger ? 450 : 398)) all.push(`${w}x${h} ${finger}`);
+    }
+    expect(all).toEqual([]);
+  });
+  test("puts the card beside your panel to the right of the clock, however narrow the window is", async () => {
+    const wide = await says("#hud.tight.played", "--wide"), clock = await says(":root", "--clock");
+    for (const finger of [false, true]) for (let w = 700; w <= 1100; w++) { const c = parseFloat(clock(w, finger)!), one = px(wide(w, finger) ?? "230px", { "var(--clock)": c, "100vw": w }); expect([w, finger, w - 10 - (2 * one + 8) >= 10 + c]).toEqual([w, finger, true]); expect(one).toBeGreaterThan(175); }
   });
   test("leaves no place for a side without a card, nor for a talk without a line, and the map gets the clicks beside what is there", async () => {
     const all = await rules(), of = (who: string) => all.filter((r) => r.who.split(/,\s*/).includes(who)).map((r) => r.what).join(" "); expect(of("#llms:empty")).toBe("display: none;"); expect(of(".llm .talk:has(> div > div:empty)")).toBe("display: none;");
