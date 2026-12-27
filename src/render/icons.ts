@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { DEFS, DEF_IDS, type DefId } from "../sim/defs.ts";
+import { DEFS, DEF_IDS, isCommander, type DefId } from "../sim/defs.ts";
 
 export const ICON_BLIP = DEF_IDS.length, ICON_SPOT = DEF_IDS.length + 1, ICON_WRECK = DEF_IDS.length + 2;
 /** The sheet of symbols grows a row at a time, so that there is always a place for the last one. */
@@ -40,7 +40,7 @@ const draw: Record<DefId, (c: Ctx) => void> = {
   heavy_fighter: (c) => { tri(c); ink(c, 6); line(c, 0, -10, 0, 15); line(c, -11, 8, 0, -3, 11, 8); },
   heavy_bomber: (c) => { tri(c); ink(c); dot(c, 0, -4, 5.5); dot(c, -9, 10, 5.5); dot(c, 9, 10, 5.5); },
   mex: (c) => { square(c, 15); ink(c); poly(c, [[0, -9], [9, 7], [-9, 7]]); c.fill(); },
-  mex_2: (c) => draw.mex(c),
+  commander_2: (c) => draw.commander(c), mex_2: (c) => draw.mex(c),
   solar: (c) => { square(c, 15); ink(c, 4); line(c, 3, -11, -5, 1, 5, 0, -3, 11); },
   fusion: (c) => { square(c, 21); ink(c, 6); line(c, 5, -16, -7, 1, 7, 0, -5, 16); },
   fabricator: (c) => { square(c, 15); ink(c, 4); c.strokeRect(-7, -7, 14, 14); },
@@ -157,7 +157,7 @@ export class Sprites {
 
 export const iconSize = (id: DefId): number => {
   const d = DEFS[id];
-  if (id === "commander") return 17;
+  if (isCommander(d)) return d.level === 2 ? 19 : 17;
   if (d.level === 3 && d.cls !== "building") return 19;
   return (d.cls === "building" ? (d.size >= 5 ? 15 : d.size === 3 ? 11 : 9.5) : 11) * (d.level === 2 ? 1.25 : 1); // room for the bars
 };

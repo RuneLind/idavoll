@@ -703,6 +703,16 @@ describe("route preview", () => {
     }
   });
 
+  test("one sent to help a Jarl who builds something during his upgrade is shown where it then goes", () => {
+    for (const t of ["guard", "repair"] as const) {
+      const s = duel(), r = routes(s), b = s.commander(0)!, step = (n: number, until = () => false) => { for (let i = 0; i < n && !until(); i++) { for (const p of s.players) Object.assign(p, { metal: 900, energy: 900 }); s.step(); } };
+      order(s, [b], { t: "build", def: "land_factory", ...s.findPlacement("land_factory", b.x + 90, b.z)! }); expect(s.issue(0, { c: "produce", factory: b.id, def: "commander_2", count: 1 })).toBeNull(); step(20);
+      const from = free(s, b.x - 350, b.z + 200), e = s.spawn("engineer", 0, from.x, from.z, 1); order(s, [e], { t, target: b.id });
+      const end = spots(r.plan(0, [e], [], true).legs[0]!).at(-1)!, site = s.units.find((u) => u.def.id === "land_factory")!; step(2000, () => !!e.job);
+      expect([t, e.job, site.progress < 1, !!b.making, Math.hypot(e.x - end.x, e.z - end.z) < 15]).toEqual([t, { kind: "site", id: site.id }, true, true, true]);
+    }
+  });
+
   test("one sent to help an extractor is shown on its way from the moment the upgrade is ordered, not only when it has begun", () => {
     const s = duel(), r = routes(s), q = free(s, 1100, 380), e = s.spawn("engineer", 0, q.x, q.z, 1), at = free(s, 1500, 380), m = s.spawn("mex", 0, at.x, at.z, 1), shown = () => r.plan(0, [e], [], true).stops.map((p) => [p.t, p.x, p.z]);
     order(s, [e], { t: "repair", target: m.id });

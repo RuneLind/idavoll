@@ -8,10 +8,10 @@
  * The size of the armies changes who wins, so the limits are for the sum over all five, or over the sizes a pair has of its own.
  * So does the order of the kinds, because the first stands in front: tank+sniper wins 68% against heavy_tank on maps 1-40, sniper+tank 7%.
  */
-import { DEFS, DEF_IDS, type DefId } from "../src/sim/defs.ts";
+import { DEFS, DEF_IDS, isCommander, type DefId } from "../src/sim/defs.ts";
 import { Sim } from "../src/sim/sim.ts";
 
-const SIZES = [2800, 3500, 4200, 5600, 7000], AT_ONCE = 10, KINDS: DefId[] = DEF_IDS.filter((id) => id !== "commander");
+const SIZES = [2800, 3500, 4200, 5600, 7000], AT_ONCE = 10, KINDS: DefId[] = DEF_IDS.filter((id) => !isCommander(DEFS[id]));
 /** How far an army's price may be from its size. Only whole units can be bought. */
 const OFF = 0.15;
 /** When one army is dearer than the other by more than this, both prices are shown beside the result. */

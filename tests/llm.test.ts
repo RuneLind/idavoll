@@ -129,7 +129,7 @@ describe("report", () => {
     expect(DEFS.artillery.vision * 2).toBeLessThan(DEFS.artillery.weapon!.range); expect(DEFS.mobile_radar.role).toContain(`within ${DEFS.mobile_radar.radar},`);
     expect(a).toContain("one for every 3 or 4 of their aircraft, and at least one. flak for the same metal does much worse. If they have ground units too, make the rest of the army heavy_tank"); expect(a).toContain("Only a land_factory_2 makes it: until you have one, make flak.");
     expect(a).toContain("forge makes: jotun, fenrir."); expect(a).toContain("4 aa_tower beside a bastion stop them. Against tanks, bomber does more for the same metal. For the same metal, one or two fenrir beat heavy_tank, but lose to laser_tower, and to sniper behind tanks or heavy_tank. One or two jotun beat all of those. bomber beats both giants. Units fire");
-    expect(a).toContain("Builders (commander, engineer, engineer_2, armed_engineer) can build: mex, solar, land_factory, air_factory, laser_tower, aa_tower, radar, silo, fabricator. Only an engineer_2 can start: bastion, fusion, forge. Any builder can assist one that has begun. An engineer_2 builds 3 times as fast as an engineer.\n");
+    expect(a).toContain("Builders (commander, commander_2, engineer, engineer_2, armed_engineer) can build: mex, solar, land_factory, air_factory, laser_tower, aa_tower, radar, silo, fabricator. Only a commander_2 or an engineer_2 can start: bastion, fusion. Only an engineer_2 can start: forge. Any builder can assist one that has begun. An engineer_2 builds 3 times as fast as an engineer.\n");
     expect(a).toContain("One engineer_2 is enough for bastions, a fusion and a forge. Unless you want bastions sooner, it is of little use before about 40 M/s. A fusion costs 2200 M and 9000 E, and gives as much as 22 solars.");
     expect(a).toContain("air_factory makes: fighter, bomber."); expect(a).toContain("air_factory_2 makes: fighter, bomber, heavy_fighter, heavy_bomber.");
     expect(a).toContain('A finished air_factory becomes an air_factory_2 with {"do":"produce","who":"#31","what":"air_factory_2"}.');
@@ -138,7 +138,7 @@ describe("report", () => {
     expect(a).toContain('A finished land_factory becomes a land_factory_2 with {"do":"produce","who":"#31","what":"land_factory_2"}.');
     for (const id of ["land_factory_2", "heavy_tank", "sniper"]) expect(a).toContain(`- ${id}: `);
     expect(a).toContain("only as much as your storage has room for: usually most of the energy of an extractor's upgrade, and less than half of a factory's."); // what a cancelled upgrade gives back
-    expect(a).toContain('who="#5,m17"'); expect(a).toContain("Without who, count is how many buildings");
+    expect(a).toContain('who="#5,m17"'); expect(a).toContain("For the commander, its own id. Without who, count is how many take an upgrade, nearest home first.");
     expect(a).toContain('A finished mex becomes a mex_2 with {"do":"produce","who":"#31","what":"mex_2"}.');
     expect(a).toContain("The line EXTRACTORS in the report has both. A radar goes on scanning during its upgrade; the line RADARS has the ids and sectors."); expect(a).toContain('For radars, who="#5,#8" or "all", or where="F7" for one in that sector.'); expect(a).not.toContain("no id for it"); expect(a).toContain('A finished radar becomes a radar_2'); expect(a).toContain("It costs 700 M and 6000 E and stops that factory for 45 seconds, less if assisted."); expect(a).toContain("Upgrading extractors paid from an income of about 25 M/s,"); expect(a).toContain("an extractor goes on mining"); expect(a).toContain("An extractor upgrade costs 260 M and earns it back in about 87 seconds."); expect(a).not.toContain("mex makes:"); expect(a).not.toContain("mex_2 makes:");
   });
@@ -745,15 +745,16 @@ describe("orders", () => {
     });
 
     test("is refused to the others, and the model hears what it takes", () => {
-      const why = (what: string, have: string) => `only an engineer_2 can start a ${what}: ${have}. Any builder can assist one that has begun`;
+      const why = (what: string, have: string) => `only ${what === "forge" ? "" : "a commander_2 or "}an engineer_2 can start a ${what}: ${have}. Any builder can assist one that has begun`;
       for (const what of ["fusion", "forge"] as const) {
+        const makes = what === "forge" ? "a land_factory_2 makes one" : "a commander becomes one or a land_factory_2 makes one";
         const none = crew(false), one = crew(); none.s.spawn("engineer_2", 1, 1024, 1024, 1);
-        for (const [t, have] of [[none, "a land_factory_2 makes one"], [one, `you have #${one.two!.id}`]] as const) for (const who of [t.id(t.b), t.id(t.e), t.id(t.b, t.e), "commander"]) {
+        for (const [t, have] of [[none, makes], [one, `you have #${one.two!.id}`]] as const) for (const who of [t.id(t.b), t.id(t.e), t.id(t.b, t.e), "commander"]) {
           expect(t.say(t.by(who, what))).toEqual([`build ${what} by ${who} at home: ${why(what, have)}`]);
           expect(t.all.map((u) => t.work(u))).toEqual(t.all.map(() => ["move"]));
         }
-        expect(none.say(none.by("builders", what))).toEqual([`build ${what} by builders at home: ${why(what, "a land_factory_2 makes one")}`]);
-        for (const [t, have] of [[none, "a land_factory_2 makes one"], [one, `you have #${one.two!.id}`]] as const) {
+        expect(none.say(none.by("builders", what))).toEqual([`build ${what} by builders at home: ${why(what, makes)}`]);
+        for (const [t, have] of [[none, makes], [one, `you have #${one.two!.id}`]] as const) {
           // the same for a tank, for one still being made, and when nobody is named
           const half = t.s.spawn("engineer", 0, 1024, 930, 0.5), foe = t.s.spawn("engineer_2", 1, 1024, 960, 1);
           for (const who of [t.id(t.s.spawn("tank", 0, 1024, 900, 1)), "engineer", t.id(half), `gamma, ${t.id(t.e)}`]) expect(t.say(t.by(who, what))).toEqual([`build ${what} by ${who} at home: ${why(what, have)}`]);
@@ -763,14 +764,15 @@ describe("orders", () => {
         }
         // what any builder can start takes no special one
         expect(none.say(none.by("#999", "solar"))).toEqual(['build solar by #999 at home: nobody matches "#999"']);
-        expect(none.say(none.by(none.id(none.e), what), none.by(none.id(none.e), "solar"))).toEqual([expect.stringContaining("only an engineer_2")]); expect(none.work(none.e)).toEqual(["solar"]);
+        expect(none.say(none.by(none.id(none.e), what), none.by(none.id(none.e), "solar"))).toEqual([expect.stringContaining(why(what, makes))]); expect(none.work(none.e)).toEqual(["solar"]);
       }
     });
 
     test("is refused with where a Sindre is on order, so that no second one is ordered", () => {
       const t = crew(false), { s, b, e } = t, put = (dx: number, owner = 0) => s.spawn("land_factory_2", owner, b.x + dx, b.z + 90, 1), [f, g] = [put(90), put(200)], theirs = put(300, 1);
-      const why = () => /: (?:only an engineer_2 can start a fusion: )(.*)\. Any builder/.exec(t.say(t.by(t.id(e), "fusion")).join())?.[1];
-      theirs.queue = [{ def: "engineer_2", n: 1 }]; f.queue = [{ def: "tank", n: 1 }]; expect(why()).toBe("a land_factory_2 makes one");
+      const why = () => /: (?:only a commander_2 or an engineer_2 can start a fusion: )(.*)\. Any builder/.exec(t.say(t.by(t.id(e), "fusion")).join())?.[1];
+      theirs.queue = [{ def: "engineer_2", n: 1 }]; f.queue = [{ def: "tank", n: 1 }]; expect(why()).toBe("a commander becomes one or a land_factory_2 makes one");
+      b.making = { def: "commander_2", progress: 0.5 }; expect(why()).toBe(`one is on order in #${b.id}`); b.making = null; // the Jarl is on the way to be one
       g.queue = [{ def: "tank", n: 1 }, { def: "engineer_2", n: 1 }]; expect(why()).toBe(`one is on order in #${g.id}`);
       g.queue = []; g.making = { def: "engineer_2", progress: 0.5 }; expect(why()).toBe(`one is on order in #${g.id}`);
       f.queue = [{ def: "engineer_2", n: 1 }]; expect(why()).toBe(`one is on order in #${f.id}, #${g.id}`);
@@ -842,8 +844,9 @@ describe("orders", () => {
 
   test("a type goes by its id or by the name on the screen, in any case and in the plural", () => {
     const s = duel(), c = new LlmCommander(s, 0), b = s.commander(0)!, tell = (o: LlmReply["orders"][number]) => { c.report(); c.execute({ plan: "", orders: [o] }); return c.failed.join(); };
-    // no factory stands, so the refusal says which type was understood
-    for (const id of DEF_IDS) for (const what of [id, `${id}s`, DEFS[id].name, DEFS[id].name.toUpperCase(), `${DEFS[id].name.toLowerCase()}s`]) expect([what, tell({ do: "produce", what })]).toEqual([what, expect.stringMatching(new RegExp(` (makes|to upgrade to) ${id}$`))]);
+    // no factory stands, so the refusal says which type was understood. The Jarl does stand, and takes his upgrade
+    for (const what of ["commander_2", "High Jarls"]) { expect([tell({ do: "produce", what }), b.queue]).toEqual(["", [{ def: "commander_2", n: 1 }]]); b.queue = []; }
+    for (const id of DEF_IDS) if (id !== "commander_2") for (const what of [id, `${id}s`, DEFS[id].name, DEFS[id].name.toUpperCase(), `${DEFS[id].name.toLowerCase()}s`]) expect([what, tell({ do: "produce", what })]).toEqual([what, expect.stringMatching(new RegExp(` (makes|to upgrade to) ${id}$`))]);
     expect(tell({ do: "produce", what: "fusion planet" })).toContain('no unit called "fusion planet"');
     const two = s.spawn("engineer_2", 0, b.x + 40, b.z + 40, 1), tank = s.spawn("tank", 0, b.x + 60, b.z + 40, 1);
     expect([tell({ do: "build", who: "Sindre", what: "fusion plant", where: "home" }), two.orders]).toEqual(["", [expect.objectContaining({ t: "build", def: "fusion" })]]);

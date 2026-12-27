@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Controls } from "../src/input/controls.ts";
 import type { LlmDriver } from "../src/llm/driver.ts";
 import type { Scene3D } from "../src/render/scene.ts";
-import { DEFS, SIZES, type DefId } from "../src/sim/defs.ts";
+import { DEFS, SIZES, isCommander, type DefId } from "../src/sim/defs.ts";
 import type { GameMap } from "../src/sim/map.ts";
 import { Sim, type Unit } from "../src/sim/sim.ts";
 import { ALL, BOTH } from "../src/render/sight.ts";
@@ -85,6 +85,22 @@ test("the panel upgrades a factory, shows how far it has come and calls it off",
   // the higher of the two decides, wherever it stands in the selection, and the other can still be upgraded with the button
   const g = s.spawn("land_factory", 0, f.x + 90, f.z + 90, 1);
   for (const both of [[f, g], [g, f]]) { h.ctl.selection = both; h.draw(); expect([keys(), h.click("Upgrade", () => {})]).toEqual(["QWERASDZ", ["queue land_factory_2 1"]]); }
+});
+
+test("the panel upgrades the Jarl beside what he builds, says both how far that is and what he does, and tells when it is done", async () => {
+  const { s, b } = setup(), h = await panel(s, [b]), up = () => h.button("Upgrade"), two = DEFS.commander_2, says = () => { h.draw(); return $("info").children.at(-1)!.textContent; };
+  expect([up().textContent, up().title.includes("goes on with all it does"), up().title.includes("makes nothing"), up().title.includes("Shift")]).toEqual([`IUpgrade${two.metal} · ${two.energy}`, true, false, false]);
+  expect(h.click("Upgrade", () => { b.hp -= 50; })).toEqual(["queue commander_2 1"]);
+  up().oncontextmenu!({ preventDefault() {}, shiftKey: false }); expect(h.asked.splice(0)).toEqual(["queue commander_2 -1"]);
+  const touch = { pointerType: "touch" }; up().onpointerdown!(touch); await new Promise((r) => setTimeout(r, 420)); up().onclick!({}); expect(h.asked.splice(0)).toEqual(["queue commander_2 -1"]); // a finger that lies on it
+  expect(h.click(DEFS.solar.name, () => {})).toEqual(["place solar"]); // the rest is placed, as before
+  expect(says()).toBe("Idle"); b.making = { def: "commander_2", progress: 0.42 }; expect(says()).toBe(`Becoming a ${two.name}, 42%`);
+  expect(up().children.at(-1)!.textContent).toBe("1"); expect(h.button(DEFS.solar.name).children.at(-1)!.textContent).toBe("");
+  b.orders = [{ t: "move", x: 1, z: 1 }]; expect(says()).toBe(`Becoming a ${two.name}, 42%. Moving`);
+  b.making = null; b.orders = []; b.def = two; s.players[0]!.news.push({ tick: s.tick + 1, kind: "built", def: "commander_2", text: "", x: 0, z: 0 }); s.tick++; expect(says()).toBe("Idle");
+  expect([!!up(), !!h.button(DEFS.bastion.name), !!h.button(DEFS.fusion.name), !!h.button(DEFS.forge.name), !!h.button("Overcharge")]).toEqual([false, true, true, false, true]);
+  expect($("toasts").children.at(-1)!.textContent).toBe(`${two.name} finished`);
+  s.players[0]!.news.push({ tick: s.tick + 1, kind: "attacked", def: "commander_2", text: "", x: 0, z: 0 }); s.tick++; h.draw(); expect($("toasts").children.at(-1)!.textContent).toBe(`${two.name} under attack`);
 });
 
 test("the panel says that a radar goes on scanning during its upgrade", async () => {
@@ -170,8 +186,10 @@ test("the panel shows what the builder of the highest level can build, whichever
   const menu = (...sel: Unit[]) => { h.ctl.selection = sel; h.draw(); return $("build").children.map((x) => `${x.children[0]!.textContent}${x.title.split(":")[0]}`); };
   const name = (id: DefId, i: number) => `${"QWERASDFZXCV"[i]}${DEFS[id].name}`, all = DEFS.engineer_2.build!.options.map(name), more = [`D${DEFS.bastion.name}`, `C${DEFS.fusion.name}`, `V${DEFS.forge.name}`], less = all.filter((t) => !more.includes(t));
   expect([all.length, less.length]).toEqual([12, 9]);
-  for (const sel of [[b], [e], [e, e2], [b, e]]) expect(menu(...sel)).toEqual(less);
-  for (const sel of [[one], [e, one], [one, e], [b, one], [one, b], [one, two]]) expect(menu(...sel)).toEqual(all);
+  // the upgrade of the Jarl comes after them, whoever else is selected
+  const up = `IUpgrade to ${DEFS.commander_2.name}`;
+  for (const sel of [[b], [e], [e, e2], [b, e]]) expect(menu(...sel)).toEqual([...less, ...(sel.includes(b) ? [up] : [])]);
+  for (const sel of [[one], [e, one], [one, e], [b, one], [one, b], [one, two]]) expect(menu(...sel)).toEqual([...all, ...(sel.includes(b) ? [up] : [])]);
   // the Sindre dies during a slow click: the button is gone, and the engineer's menu is there
   menu(e, one); expect(h.click(DEFS.fusion.name, () => { h.ctl.selection = [e]; })).toEqual([]); expect(menu(e)).toEqual(less);
   menu(e, one, two); expect(h.click(DEFS.fusion.name, () => { h.ctl.selection = [e, two]; })).toEqual(["place fusion"]);
@@ -478,7 +496,7 @@ test("after the match the panel tells of a unit, but offers no orders that nobod
 
 test("the tips of the first two graphs name all that makes metal and energy", async () => {
   const { s } = setup(); await panel(s, [], { ...WATCH, overlay: { viewer: ALL, place: null, showOrders: false, plans: false } });
-  const tip = (i: number) => $("graphs").children[i]!.title.toLowerCase(), makers = (what: "metal" | "energy") => Object.values(DEFS).filter((d) => d.makes?.[what] || (what === "metal" && d.convert)).map((d) => d.id === "commander" ? d.id : d.name.toLowerCase());
+  const tip = (i: number) => $("graphs").children[i]!.title.toLowerCase(), makers = (what: "metal" | "energy") => Object.values(DEFS).filter((d) => d.makes?.[what] || (what === "metal" && d.convert)).map((d) => isCommander(d) ? "commander" : d.name.toLowerCase());
   expect(makers("metal").length).toBeGreaterThan(2);
   expect(makers("metal").filter((n) => !tip(1).includes(n))).toEqual([]);
   expect(makers("energy").filter((n) => !tip(2).includes(n))).toEqual([]);

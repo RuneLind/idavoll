@@ -116,6 +116,29 @@ export const units: Partial<Record<DefId, Plan>> = {
     },
   },
 
+  /** The same one in heavier armour, so that one sees who it is and that it has been upgraded. */
+  commander_2: {
+    ty: 11.2,
+    body: (k) => units.commander!.body(k),
+    turret: (k) => { units.commander!.turret!(k); k.seed = 0; units.commander_2!.extra!(k); },
+    extra: (k) => {
+      k.both((b) => {
+        // a second layer over each shoulder, with a horn that points up and out
+        for (let i = 0; i < 3; i++) { const a = -0.02 + i * 0.5, x = 5.6 + Math.sin(a) * 4.1, y = 4.6 + Math.cos(a) * 3.6; b.box(2.5, 0.8, 7.4 - i * 0.5, x, y, 0, HULL, { rz: -a, bevel: 0.2 }).box(1.7, 0.3, 6 - i * 0.5, x + Math.sin(a) * 0.5, y + Math.cos(a) * 0.5, 0, WHITE, { ...TEAM, rz: -a, bevel: 0.1 }).box(0.4, 0.95, 7.7 - i * 0.5, x + Math.cos(a) * 1.25, y - Math.sin(a) * 1.25, 0, BRASS, { ...M, rz: -a }); }
+        for (const z of [-2.1, 2.1]) b.lathe([[0, 0], [0.95, 0], [0.95, 0.5], [0.7, 0.8], [0.42, 2.5], [0, 4.1]], 7, 8.3, z, BRASS, { rz: -0.5, skin: PLAIN });
+        // a plate on each side of the chest, and one that hangs down over each hip
+        b.box(3.1, 3.1, 0.8, 2.75, 5.2, 4.75, HULL, { rx: -0.5, ry: 0.2, bevel: 0.25 }).box(2, 0.45, 0.4, 2.8, 5.75, 5.05, WHITE, { ...shine(1.5), rx: -0.5, ry: 0.2 });
+        b.box(0.7, 4.4, 4.6, 4.7, -0.6, 0, HULL, { rz: 0.16, taper: [1, 0.75], bevel: 0.2 }).box(0.3, 2.9, 3, 5.15, -0.6, 0, WHITE, { ...TEAM, rz: 0.16, bevel: 0.1 });
+        // a reactor of its own on either side of the pack
+        b.lathe([[0, -0.4], [1.2, -0.4], [1.55, 0.2], [1.55, 4.4], [1.2, 5], [0.7, 5.2], [0, 5.2]], 4.3, 2.6, -5.4, DARK, { skin: PLAIN }).ring(1.6, 0.2, 4.3, 3.9, -5.4, BRASS, { lod: 1 }).ring(1.6, 0.2, 4.3, 6.3, -5.4, BRASS, { lod: 1 }).cyl(1.62, 1.62, 1.2, 4.3, 5.1, -5.4, WHITE, { ...shine(1.6), lod: 1 });
+      });
+      // a collar behind the head, and the crest of a jarl over it
+      k.prism([[-2.6, 7], [-1.4, 7], [-1.7, 9.6], [-2.4, 10]], 5.4, 0, 0, 0, HULL, { bevel: 0.2 });
+      k.prism([[-2.9, 9.8], [1.2, 10.3], [1.7, 11.4], [0.2, 12.6], [-2.2, 13], [-3.6, 12]], 0.7, 0, 0, 0, BRASS, { bevel: 0.15 }).both((b) => b.prism([[-1.2, 0], [0.6, 0], [0.3, 1.7], [-0.7, 3]], 0.45, 1.5, 9.7, 0.2, BRASS, { rz: -0.35 }));
+    },
+    get legs() { return units.commander!.legs!; },
+  },
+
   engineer: {
     ty: 5.2,
     body: (k) => {

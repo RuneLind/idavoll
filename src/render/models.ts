@@ -12,7 +12,7 @@ export interface Model {
   ty?: number;
   /** how far in front of the middle it turns */
   tz?: number;
-  /** what an upgrade puts on the building it comes from */
+  /** what an upgrade puts on what it comes from: on the turret, if that can walk */
   extra?: THREE.BufferGeometry;
   legs?: Legs & { parts: Record<"thigh" | "shin" | "foot", THREE.BufferGeometry> };
 }

@@ -1,4 +1,4 @@
-import { DEFS, isEngineer, type WeaponKind } from "../sim/defs.ts";
+import { DEFS, isCommander, isEngineer, type UnitDef, type WeaponKind } from "../sim/defs.ts";
 import type { Fx, News, Sim } from "../sim/sim.ts";
 import { building, inSight } from "../render/sight.ts";
 
@@ -34,6 +34,8 @@ export interface Cue {
 export const QUIET = 0.035;
 /** Buildings from this size are announced when they stand, as in the text messages. */
 const BIG = 5;
+/** What has an alert when it is finished, and so no sound of its own as well. */
+const announced = (d: UnitDef) => d.size >= BIG || isCommander(d);
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 /** How far to the right a place is, from -1 to 1. */
@@ -78,7 +80,7 @@ export function listen(sim: Sim, viewer: number, ear: Ear, random: () => number)
     // a beam is drawn if either end is in sight, and heard from the gun, or else from what it hits
     const at = f.k !== "beam" ? f : inSight(sim, viewer, f.x0, f.z0, f.owner) ? { x: f.x0, z: f.z0 } : { x: f.x1, z: f.z1 };
     // only what your own side finishes concerns you, and the big ones come as an alert
-    if (f.k === "done" && viewer >= 0 && (f.owner !== viewer || DEFS[f.def].size >= BIG)) continue;
+    if (f.k === "done" && viewer >= 0 && (f.owner !== viewer || announced(DEFS[f.def]))) continue;
     if (!inSight(sim, viewer, at.x, at.z, "owner" in f ? f.owner : -1)) continue;
     const d = Math.hypot(at.x - ear.x, at.z - ear.z, ear.dist), gain = v.gain * falloff(d);
     if (gain < QUIET) continue;
@@ -108,9 +110,9 @@ export function fresh(cues: Cue[], last: Map<string, number>, now: number): Cue[
 export function alertFor(n: Pick<News, "kind" | "def">): SoundId | null {
   const d = n.def && DEFS[n.def];
   if (!d) return null;
-  if (n.kind === "built") return d.size >= BIG ? "built" : null;
+  if (n.kind === "built") return announced(d) ? "built" : null;
   if (n.kind !== "attacked" && n.kind !== "lost") return null;
-  if (d.id === "commander") return null; // see underFire; losing him ends the match, which has its own sound
+  if (isCommander(d)) return null; // see underFire; losing him ends the match, which has its own sound
   return d.cls === "building" || isEngineer(d) ? "warning" : null;
 }
 /** Has the player's commander been hit since that tick? The match news tells only when an attack begins. */
