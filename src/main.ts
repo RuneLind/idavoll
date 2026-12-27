@@ -4,7 +4,9 @@ import { Sound, type SoundPrefs } from "./audio/audio.ts";
 import { Controls } from "./input/controls.ts";
 import type { WheelPrefs } from "./input/wheel.ts";
 import { GAPS, modelName } from "./llm/choices.ts";
+import { throughServer } from "./llm/conversation.ts";
 import { LlmDriver } from "./llm/driver.ts";
+import { Staff } from "./llm/general.ts";
 import { mapTag } from "./record/log.ts";
 import { pack } from "./record/pack.ts";
 import { Recorder } from "./record/recorder.ts";
@@ -13,16 +15,17 @@ import { Scene3D, TEAM, prepare } from "./render/scene.ts";
 import { BARE, OUTSETS, SIZES, TICK, USUAL, isOutset, isSize, type OutsetName, type SizeName } from "./sim/defs.ts";
 import { generateMap } from "./sim/map.ts";
 import { Sim } from "./sim/sim.ts";
-import { Shown, clock } from "./ui/clock.ts";
+import { Shown, clock, waitsFor } from "./ui/clock.ts";
 import { keepEsc, toggleFull } from "./ui/full.ts";
 import { History } from "./ui/graphs.ts";
 import { Matches } from "./ui/matches.ts";
 import { load, save } from "./ui/saved.ts";
 import { Tree, owned } from "./ui/tree.ts";
 import { $, Hud, drawMap, el, mmss } from "./ui/hud.ts";
+import { PERSON, StaffPanel, generalsForm, generalsOf, type Chosen } from "./ui/staff.ts";
 
 type Who = "you" | "script" | "llm";
-interface Side { who: Who; level: Level; model: string; effort: string; style: string; gap: number }
+interface Side { who: Who; level: Level; model: string; effort: string; style: string; gap: number; generals?: Chosen }
 interface Setup { sides: [Side, Side]; seed: number; size: SizeName; outset: OutsetName; wait: boolean }
 
 /** The code this page was made from. Bun's development server changes a page piece by piece, and then nobody knows. */
@@ -40,6 +43,8 @@ let served = true; // false on a static host such as GitHub Pages, where nothing
 let match: Match | null = null;
 const shelf = new Shelf(() => { for (const id of ["end-save", "menu-save"]) $(id).hidden = !shelf.offer; });
 
+/** The models that can play now. */
+const models = () => (llm.provider ? llm.models : []);
 const nameOf = (s: Side) => (s.who === "you" ? "You" : s.who === "llm" ? modelName(s.model) : `Script AI (${s.level})`);
 
 // ---------------------------------------------------------------- start screen
@@ -68,7 +73,7 @@ function sidesForm(): void {
       kids.push(el("label", {}, "How it should play", t));
     }
     const { mex, solar } = OUTSETS[setup.outset];
-    if (s.who === "you") kids.push(el("p", { textContent: mex ? `You start with a commander, ${mex} extractors and ${solar} solar arrays. Build a land factory, then take more metal spots.` : "You start with a commander. Build extractors on the metal spots, solar arrays, then a land factory." }));
+    if (s.who === "you") kids.push(el("p", { textContent: mex ? `You start with a commander, ${mex} extractors and ${solar} solar arrays. Build a land factory, then take more metal spots.` : "You start with a commander. Build extractors on the metal spots, solar arrays, then a land factory." }), ...generalsForm(s.generals, models(), pick, (role, model) => { s.generals = { ...s.generals, [role]: model }; }));
     box.replaceChildren(...kids);
   });
   const uses = setup.sides.some((s) => s.who === "llm");
@@ -110,6 +115,8 @@ class Match {
   readonly history: History;
   readonly rec: Recorder;
   private scripts: SkirmishAI[] = [];
+  private staff: Staff | null = null;
+  private panel: StaffPanel | null = null;
   paused = false;
   speed = 1;
   private acc = 0;
@@ -118,20 +125,21 @@ class Match {
   private busy = 0;
   private raf = 0;
   private ended = false;
+  /** has the match ended while somebody wrote, so that its last screen is yet to come? */
+  private due = false;
 
   constructor(readonly s: Setup) {
     // a WebGL context cannot be handed to a new renderer, so every match gets a fresh canvas
     const old = $("world"), canvas = old.cloneNode() as HTMLCanvasElement;
     old.replaceWith(canvas);
-    const names = s.sides.map(nameOf);
+    const names = s.sides.map(nameOf), me = s.sides.findIndex((p) => p.who === "you"), generals = generalsOf(s.sides[me]?.generals, models());
     this.sim = new Sim(s.seed, s.sides.map((p, i) => ({ name: names[i]!, incomeMul: p.who === "script" ? levelIncome(p.level) : 1 })), s.size, s.outset);
     this.history = new History(this.sim);
     this.rec = new Recorder(this.sim, {
       version: VERSION, seed: s.seed, wait: s.wait,
-      players: s.sides.map((p, i) => ({ name: names[i]!, incomeMul: this.sim.players[i]!.incomeMul, ...(p.who === "you" ? { who: "person" } : p.who === "script" ? { who: "script", level: p.level } : { who: "model", model: p.model, effort: p.effort, gap: p.gap, style: p.style }) })),
+      players: s.sides.map((p, i) => ({ name: names[i]!, incomeMul: this.sim.players[i]!.incomeMul, ...(p.who === "you" ? { who: "person", ...(generals.length && { generals }) } : p.who === "script" ? { who: "script", level: p.level } : { who: "model", model: p.model, effort: p.effort, gap: p.gap, style: p.style }) })),
     });
-    shelf.begin(this.rec, { seed: s.seed, size: this.sim.map.size.name, players: s.sides.map((p) => (p.who === "script" ? `script-${p.level}` : p.who === "llm" ? p.model : "you")) }, served);
-    const me = s.sides.findIndex((p) => p.who === "you");
+    shelf.begin(this.rec, { seed: s.seed, size: this.sim.map.size.name, players: s.sides.map((p) => (p.who === "script" ? `script-${p.level}` : p.who === "llm" ? p.model : generals.length ? "you-with-generals" : "you")) }, served);
     s.sides.forEach((p, i) => {
       if (p.who === "script") this.scripts.push(new SkirmishAI(this.sim, i, p.level));
       if (p.who === "llm") this.drivers.push(new LlmDriver(this.sim, i, { ...p, wait: s.wait }, this.rec));
@@ -142,6 +150,11 @@ class Match {
     });
     this.hud = new Hud(this.sim, this.scene, this.ctl, this.drivers, names, this.history);
     this.hud.resize();
+    if (generals.length) {
+      const staff = (this.staff = new Staff(this.sim, me, generals, PERSON, this.rec, throughServer));
+      this.panel = new StaffPanel(this.sim, this.scene, this.ctl, staff);
+      this.hud.leader = (u) => staff.leads(u);
+    }
     const at = this.sim.map.starts[Math.max(0, me)]!;
     if (me >= 0) { this.scene.cam.jump(at.x, at.z, this.sim.map.size.opening); this.scene.cam.flyTo(at.x, at.z, 360); this.ctl.select([this.sim.commander(me)!.id]); }
     canvas.focus();
@@ -156,25 +169,28 @@ class Match {
     this.raf = requestAnimationFrame((t) => this.frame(t));
     const all = Math.max(0, (now - this.last) / 1000), dt = Math.min(0.1, all);
     this.last = now;
-    const waiting = this.s.wait && this.drivers.some((d) => d.busy) && !this.sim.over;
-    const { run, paused } = clock({ paused: this.paused, help: ["controls", "tree"].some((id) => $<HTMLDialogElement>(id).open), waiting });
+    const waiting = this.s.wait && waitsFor([...this.drivers, ...(this.staff?.generals ?? [])]) && !this.sim.over;
+    const { run, paused } = clock({ paused: this.paused, help: ["controls", "tree"].some((id) => $<HTMLDialogElement>(id).open), waiting }), speed = this.panel?.slow ? this.speed / 5 : this.speed;
     if (run) {
-      this.acc += dt * this.speed;
+      this.acc += dt * speed;
       let n = 0;
       while (this.acc >= TICK && n++ < 10) { this.step(); this.acc -= TICK; }
       if (this.acc >= TICK) this.acc = 0; // too slow to keep up: let the match lag, not the page
-    }
+    } else this.staff?.inPause();
     this.ctl.update(dt);
     const { cam } = this.scene;
     sound.frame(this.sim, this.ctl.overlay.viewer, this.ctl.eyes, { x: cam.x, z: cam.z, dist: cam.dist, wide: (cam.unitsPerPixel * cam.w) / 2, turn: cam.turn }, run && !this.sim.over);
     this.scene.render(Math.min(1, this.acc / TICK), dt, this.ctl.overlay, { all, page: this.busy, seen: shown.ask() });
-    this.rec.look({ selected: this.ctl.overlay.selected, cam, viewer: this.ctl.overlay.viewer, paused, speed: this.speed });
-    this.hud.update(dt, { paused: this.paused, speed: this.speed, waiting });
+    this.rec.look({ selected: this.ctl.overlay.selected, cam, viewer: this.ctl.overlay.viewer, paused, speed });
+    this.panel?.update();
+    this.hud.update(dt, { paused: this.paused, speed, waiting });
     if (this.sim.over && !this.ended) { this.ended = true; setTimeout(() => this === match && this.finish(), 2600); }
+    if (this.due && !this.panel?.writing) { this.due = false; setTimeout(() => this === match && this.result(), 1000); } // not at once, or the tap or the key that left the field would press a button of it
     this.busy = (performance.now() - t0) / 1000;
   }
 
   private step(): void {
+    this.staff?.tick();
     for (const d of this.drivers) d.tick();
     for (const a of this.scripts) a.tick();
     this.sim.step();
@@ -192,12 +208,15 @@ class Match {
     this.rec.end("over");
     shelf.ended();
     sound.play(me < 0 || w === me ? "won" : "lost");
+    if (this.panel?.writing) this.due = true; else this.result(); // it would take the keys from somebody who writes
+  }
+  private result(): void {
     for (const id of ["controls", "tree"]) $<HTMLDialogElement>(id).close(); // or it would lie under this one, and Esc would close it first
     $<HTMLDialogElement>("end").showModal();
   }
 
   resize(): void { this.scene.resize(); this.hud.resize(); }
-  stop(): void { this.rec.close(); cancelAnimationFrame(this.raf); sound.reset(); this.ctl.dispose(); for (const d of this.drivers) d.close(); this.scene.dispose(); }
+  stop(): void { this.rec.close(); cancelAnimationFrame(this.raf); sound.reset(); this.ctl.dispose(); for (const d of this.drivers) d.close(); this.staff?.close(); this.panel?.close(); this.scene.dispose(); }
 }
 
 function start(): void {

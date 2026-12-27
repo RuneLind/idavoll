@@ -14,13 +14,11 @@ export class Sessions {
 
   /** Begins one, and gives back its id. Null: it is full, and all have been used within the last minute. */
   open(begin: () => Session): string | null {
-    if (this.all.size >= MOST) {
-      const [oldest] = this.unused(SPARE).sort((a, b) => a.used - b.used);
-      if (!oldest) return null;
-      this.drop(oldest.id);
-    }
-    const id = crypto.randomUUID();
-    this.all.set(id, { s: begin(), used: this.now(), busy: false });
+    const [oldest] = this.unused(SPARE).sort((a, b) => a.used - b.used), full = this.all.size >= MOST;
+    if (full && !oldest) return null;
+    const id = crypto.randomUUID(), s = begin(); // when that throws, nobody has lost a conversation for it
+    if (full) this.drop(oldest!.id);
+    this.all.set(id, { s, used: this.now(), busy: false });
     return id;
   }
   get(id: string): { readonly busy: boolean } | undefined { return this.all.get(id); }

@@ -10,7 +10,7 @@ A real-time strategy game for the browser, in the spirit of Supreme Commander an
 
 ## Run
 
-You need [Bun](https://bun.sh). A match against the script AI needs nothing more; for LLM players, see [below](#llm-players).
+You need [Bun](https://bun.sh). A match against the script AI needs nothing more; for LLM players and generals, see [below](#llm-players).
 
 ```sh
 bun install
@@ -144,6 +144,26 @@ bun scripts/llm-match.ts --size large
 
 `--gap` is the least number of game seconds between reports. `--size large` plays on a large map. Without `--minutes` a match stops after 12 minutes, or after 25 on a large map. The other options are at the top of the script.
 
+## Your generals
+
+Up to three Claude models can each lead a part of your side and take orders in plain words, in any language. This needs the server and a way to a model, as [LLM players](#llm-players) do, so it is not on the public page. Choose a model for each under "You" before the match. What has no general is yours to lead.
+
+| General | Leads |
+| --- | --- |
+| Njord, quartermaster | the builders, the extractors, the radars, and the Jarl near home |
+| Bragi, scout master | the scouts |
+| Tyr, marshal | the fighting units and the factories |
+
+Press **Enter** in the match, write "take the metal in the north" or "scout their base", and press Enter again. Click a name to choose whom you write to, or begin with it: "Tyr, hold here". "Here" is where your pointer is, or the middle of the view, and "these" is what you have selected. The match runs at a fifth of its speed while you write, unless you turn that off, and you can also write in a pause. A click on a place in what they say takes you there.
+
+- An order stands in the list until the general says that it is done, or you call it off with ×. Each general keeps eight, and a ninth pushes out the oldest. A question is over when it has been answered.
+- A unit that you give an order yourself is yours: its panel says "Follows you". Builders and buildings go back to their general after ten seconds with nothing to do, the army and the scouts when you press "Give back".
+- The Jarl stays within two sectors of home while Njord leads it. Take it further yourself, and it stays yours.
+- They ask each other for what they need, and what is asked of a general you do not have is said to you.
+- Each has as many turns as an LLM player. After the last one its units are yours. "Stop the clock" does not wait for them.
+
+The recording has all of it: each report and answer, what you wrote and how each order ended, what they said, and who gave each command.
+
 ## Recordings
 
 Every match in the browser and every `scripts/llm-match.ts` match is recorded, in a folder of its own under `recordings/`, such as `2026-12-05_21-14-03_map7_opus-5-6_vs_script-hard`. On a large map the name says `map7-large`. There is nothing to turn on. The recordings stay on the machine that runs the server, and are sent nowhere else. If you open the game from another machine, that is still where they end up. Once a match is over, its folder can be deleted.
@@ -189,7 +209,7 @@ bun film/film.ts --pictures      # large pictures with the game's name on them, 
 |---|---|
 | `src/sim/` | the game itself: no browser, no clock, no `Math.random`. The same seed and orders give the same match |
 | `src/ai/` | the scripted opponent |
-| `src/llm/` | report, brief, reply format and order translation for LLM players |
+| `src/llm/` | report, brief, reply format and order translation for LLM players and generals |
 | `src/record/` | writes a match down, and reads it again. The log is described in `log.ts`, the drawing in `drawing.ts`, and `story.ts` turns a log into turns, orders, units and totals |
 | `src/audio/` | the sounds, computed in code; what is heard, how loud and from which side |
 | `src/render/` | three.js: terrain, instanced models, strategic icons, particles, camera |
