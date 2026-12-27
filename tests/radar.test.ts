@@ -197,8 +197,19 @@ describe("a Vor", () => {
         attack(t, [...front, v, late], 700); attack(t, [...front, v, late], 1000, true); t.run(290, () => { most = Math.max(most, v.x); back = Math.max(back, most - v.x); });
         expect([id, from, gap, back < 30, Math.min(...front.map((u) => d2(u, v))) < 60]).toEqual([id, from, gap, true, true]);
       }
-      const t = field(), front = three(t, 300), v = t.put("mobile_radar", 0, 200), late = t.put("tank", 0, -150); attack(t, [...front, v, late], 700); // also when it got something else to do there
-      t.until(() => front.every((u) => !u.orders.length)); t.order(front, { t: "move", x: t.x + 700, z: t.z + 350 }); t.run(60); expect([v.orders, v.x > t.x + 660]).toEqual([[], true]);
+    });
+
+    test("it does not go on alone to where they have been: it comes along when they turn back, and stops when they are sent away", () => {
+      for (const id of ["tank", "raider"] as const) for (const dx of [600, 900]) {
+        const t = field(), us = [0, 1, 2, 3].map((i) => t.put(id, 0, 0, 25 * i)), v = t.put("mobile_radar", 0, -40); let most = 0;
+        attack(t, [...us, v], dx); attack(t, [...us, v], 0, true); expect(t.until(() => { most = Math.max(most, v.x - t.x); return us.every((u) => u.orders.length < 2); }, 400)).toBe(true); const at = v.x - t.x;
+        expect(t.until(() => { most = Math.max(most, v.x - t.x); return !v.orders.length; }, 900)).toBe(true); expect([id, dx, at < dx - 60, most < (at + dx) / 2 + 60, v.x < t.x + 100]).toEqual([id, dx, true, true, true]); // it goes to meet them
+      }
+      const t = field(), us = [0, 1, 2].map((i) => t.put("raider", 0, 0, 25 * i)), v = t.put("mobile_radar", 0, -40); attack(t, [...us, v], 900);
+      t.until(() => us.every((u) => !u.orders.length)); t.run(20); expect([v.orders.length, v.x < t.x + 700]).toEqual([1, true]); // on its way to them, as they stand there
+      t.order(us, { t: "move", x: t.x, z: t.z + 300 }); t.run(60); const stop = v.x; t.run(60); expect([v.orders.length, v.x - stop, v.x < t.x + 800]).toEqual([0, 0, true]);
+      const w = field(), them = [0, 1].map((i) => w.put("raider", 0, 0, 25 * i)), u = w.put("mobile_radar", 0, -40), late = w.put("tank", 0, -480); attack(w, [...them, u, late], 900); // one that is still coming takes it along then
+      w.until(() => them.every((r) => !r.orders.length)); expect(d2(u, late)).toBeGreaterThan(300); w.order(them, { t: "move", x: w.x, z: w.z + 300 }); w.run(320); expect([d2(u, late) < 150, u.x > w.x + 640]).toEqual([true, true]);
     });
 
     test("one that has other things to do first does not hold it back, wherever that one stands in the list", () => {
@@ -238,10 +249,13 @@ describe("a Vor", () => {
       t.run(200); expect([v.orders.length, Math.abs(v.x - t.x) < 60]).toEqual([0, true]);
     });
 
-    test("when what they attack has fallen it goes nowhere, also when one of them still has that order in its queue", () => {
-      const t = field(), foe = t.post("bastion", 420), v = t.put("mobile_radar", 0, 0), other = t.put("tank", 0, 0, 60), front = three(t, 60); t.run(5); busy(t, other); foe.hp = 300;
-      t.order([v, other, ...front], { t: "attack", target: foe.id }, true); expect(t.until(() => foe.dead, 400)).toBe(true); t.run(3); const { x, z } = v; t.run(60);
-      expect([other.orders.at(-1)?.t, v.orders.length, d2(v, { x, z }) < 10]).toEqual(["attack", 0, true]);
+    test("when what they attack has fallen or got away it goes nowhere, also when one of them still has that order in its queue", () => {
+      for (const how of ["falls", "gets away"]) {
+        const t = field(), foe = t.post(how === "falls" ? "bastion" : "raider", how === "falls" ? 420 : 180), v = t.put("mobile_radar", 0, 0), other = t.put("tank", 0, 0, 60), front = three(t, 60); t.run(5); busy(t, other, 30); if (how === "falls") foe.hp = 300;
+        t.order([v, other, ...front], { t: "attack", target: foe.id }, true); if (how !== "falls") t.s.issue(1, { c: "order", units: [foe.id], order: { t: "move", x: t.x + 1050, z: t.z - 380 } });
+        expect([t.until(() => front.every((u) => !u.orders.length), 600), foe.dead]).toEqual([true, how === "falls"]); t.run(3); const { x, z } = v; t.run(60);
+        expect([how, other.orders.at(-1)?.t, v.orders.length, d2(v, { x, z }) < 10, Math.min(...front.map((u) => d2(u, v))) < 200]).toEqual([how, "attack", 0, true, true]);
+      }
     });
   });
 

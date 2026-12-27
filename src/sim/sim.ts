@@ -4,8 +4,8 @@ import { INF, Nav } from "./nav.ts";
 import { Rng } from "./rng.ts";
 
 export type Order =
-  | { t: "move" | "attackMove" | "patrol"; x: number; z: number; /** shared goal of the group */ fx?: number; fz?: number; /** for one that has no weapon: those it goes along with, and the order each of them got */ with?: [Unit, Order][]; /** the one of them that it keeps behind */ lead?: Unit; /** the unit got there. One that has no way, or is stuck, is done with it too */ got?: true }
-  | { t: "attack" | "guard" | "repair" | "overcharge"; target: number }
+  | { t: "move" | "attackMove" | "patrol"; x: number; z: number; /** shared goal of the group */ fx?: number; fz?: number; /** for one that has no weapon: those it goes along with, and the order each of them got */ with?: [Unit, Order][]; /** the one of them that it keeps behind */ lead?: Unit; /** the unit got there, or gave up: nobody took the order from it */ over?: true }
+  | { t: "attack" | "guard" | "repair" | "overcharge"; target: number; /** what it was to attack has fallen, or got away */ over?: true }
   | { t: "reclaim"; target: number }
   /** Keep extractors on the metal spots around here, until told otherwise. `at`: the spot it is busy with. `shut`: those it could not get to, and until which tick it leaves them alone. `wait`: where it waits when a tower covers the middle */
   | { t: "hold"; x: number; z: number; at?: string; shut?: Record<string, number>; wait?: { x: number; z: number } }
@@ -725,18 +725,18 @@ export class Sim {
         if (v) { this.go(u, v.x, v.z, 0); return; }
         if (o.with && !this.alone(u, o, o.with)) return;
         this.go(u, o.x, o.z, u.def.cls === "air" ? 60 : 6, o.fx, o.fz);
-        if (u.arrived) { if (o.t === "patrol") u.orders.push(o); else if (dist(u.x - o.x, u.z - o.z) < 100) o.got = true; this.done(u); }
+        if (u.arrived) { if (o.t === "patrol") u.orders.push(o); else o.over = true; this.done(u); }
         return;
       }
       case "attack": {
         const v = this.get(o.target);
-        if (!v || v.owner === u.owner) return this.done(u);
+        if (!v || v.owner === u.owner) { o.over = true; return this.done(u); }
         u.target = v.id;
         if (this.detects(u.owner, v)) this.engage(u, v);
         else {
           const g = this.players[u.owner]!.ghosts.get(v.id);
           if (g) this.go(u, g.x, g.z, REACH.look(u));
-          else if (!u.hasGoal || u.arrived) return this.done(u); // lost it: finish the walk to where it was
+          else if (!u.hasGoal || u.arrived) { o.over = true; return this.done(u); } // lost it: finish the walk to where it was
         }
         return;
       }
@@ -800,19 +800,22 @@ export class Sim {
   }
 
   /**
-   * One without a weapon would walk on past the others when they stop to fight. So it keeps behind one of those who are on their way with the same order, for as
-   * long as that one is, and changes only to one near it that shoots further: if it could change back, it might go to and fro between two for ever. Then it goes
-   * with the nearest, or to its own place if some have got to theirs and that is nearer. Those who have other orders to do first count only while nobody is on the
-   * way or has got there. When nobody is left, its order ends where it is. True when it goes by itself.
+   * One without a weapon would walk on past the others when they stop to fight, and it is not to be alone where they have been. So it keeps behind one of those
+   * who are on their way with the same order, for as long as that one is, and changes only to one near it that shoots further: if it could change back, it might go
+   * to and fro between two for ever. Then it goes with the nearest. But when some have finished the order, and its own place is nearer than that one, it does what it
+   * has to do next, or goes to its place if they still stand there. Those who have other orders to do first count only while nobody is on the way or has finished.
+   * When nobody is left, its order ends where it is. True when it goes by itself.
    */
   private alone(u: Unit, o: { x: number; z: number; lead?: Unit }, company: [Unit, Order][]): boolean {
-    const far = (p: { x: number; z: number }) => dist(p.x - u.x, p.z - u.z), all = company.filter(([v]) => !v.dead), there = all.some(([, q]) => "got" in q);
-    const have = all.filter(([v, q]) => v.orders.includes(q) && (q.t !== "attack" || this.get(q.target))), on = have.filter(([v, q]) => v.orders[0] === q || (q.t === "patrol" && v.orders[0]!.t === "patrol"));
-    const us = (on.length || there ? on : have).map(([v]) => v);
+    const far = (p: { x: number; z: number }) => dist(p.x - u.x, p.z - u.z), all = company.filter(([v]) => !v.dead), did = all.filter(([, q]) => "over" in q), have = all.filter(([v, q]) => v.orders.includes(q));
+    const on = have.filter(([v, q]) => v.orders[0] === q || (q.t === "patrol" && v.orders[0]!.t === "patrol")), us = (on.length || did.length ? on : have).map(([v]) => v);
     let lead = us.find((v) => v === o.lead);
     if (!lead) {
       for (const v of us) if (!lead || far(v) < far(lead)) lead = v;
-      if (there && (!lead || far(o) < far(lead))) return true;
+      if (did.length && (!lead || far(o) < far(lead))) {
+        if (u.orders.length > 1) lead = undefined;
+        else if (did.some(([v, q]) => "x" in q && dist(v.x - q.x, v.z - q.z) < 100)) return true;
+      }
       if (!lead) { this.done(u); return false; }
     }
     for (const v of us) if (far(v) < NEAR && v.def.weapon!.range > lead.def.weapon!.range) lead = v;
