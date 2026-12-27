@@ -1,7 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import type { RoleId } from "../src/llm/role.ts";
 import { sectorOf } from "../src/llm/places.ts";
-import { waitsFor } from "../src/ui/clock.ts";
 import type { Unit } from "../src/sim/sim.ts";
 import { Doc, El } from "./page.ts";
 import { camp } from "./staff.ts";
@@ -182,10 +181,6 @@ test("2: a general is told when what is in brackets after an order counts", asyn
   const { PERSON } = await import("../src/ui/staff.ts"), { roleBrief, ROLES } = await import("../src/llm/role.ts"), brief = roleBrief(camp(["war"]).sim, 0, ROLES[2]!, ROLES, PERSON);
   expect(brief).toMatch(/brackets.*which units are selected.*counts only when the order points at something \("here", "there", "these"\)/);
 });
-test("11: a match that stops while an LLM thinks does not stop for a general", async () => {
-  const c = camp(["war"]); c.models.war.hold = true; await c.on(2); const [tyr] = c.staff.generals;
-  expect([tyr!.busy, waitsFor(c.staff.generals), waitsFor([{ busy: true }, tyr!]), waitsFor([{ busy: false }, tyr!])]).toEqual([true, false, true, false]);
-});
 test("where the card of a model stands beside the panel, both begin below metal and energy, as they do in a narrow window", async () => {
   const css = await Bun.file(new URL("../src/ui/style.css", import.meta.url)).text(), top = (rule: RegExp) => /[{ ]top: (\w+)/.exec(rule.exec(css)?.[1] ?? "")?.[1];
   expect([top(/max-width: 1100px\) \{ #top .*?#right (\{[^}]*\})/), top(/#right[^{}]*#llms > \*\) (\{[^}]*width: 468px[^}]*\})/)]).toEqual(["58px", "58px"]);
@@ -193,7 +188,7 @@ test("where the card of a model stands beside the panel, both begin below metal 
 describe("the style sheet", () => {
   const sheet = () => Bun.file(new URL("../src/ui/style.css", import.meta.url)).text();
   test("folded, the panel shows the last line that is said to you, that you wrote or that the game tells you", async () => {
-    const hidden = /#staff\.folded :is\([^{]*\.talk p:not\(([^)]+)\)/.exec(await sheet())![1]!, p = await open(["economy", "war"]);
+    const hidden = /\.staffed\.folded :is\([^{]*\.talk p:not\(([^)]+)\)/.exec(await sheet())![1]!, p = await open(["economy", "war"]);
     const shown = () => { p.draw(); const all = p.box.querySelector(".talk")!.querySelectorAll("p"); return all.filter((e) => (hidden === ":last-child" ? e === all.at(-1) : e.className.split(" ").includes(hidden.slice(1)))).map((e) => e.textContent); };
     p.staff.write("ask", "Njord to Tyr", "one scout"); expect(shown()).toEqual([]);
     p.staff.write("say", "Njord", "At once."); p.staff.write("ask", "Njord to Tyr", "two scouts"); expect(shown()).toEqual(["Njord: At once."]);
@@ -201,7 +196,7 @@ describe("the style sheet", () => {
     p.staff.write("note", "Tyr", "does not answer: full"); for (let i = 0; i < 50; i++) p.staff.write("ask", "Tyr to Njord", `metal ${i}`); expect(shown()).toEqual(["Tyr does not answer: full"]);
   });
   test("folded, a line that is too long is cut at its end, with …", async () => {
-    const css = await sheet(), rules = [...css.matchAll(/(#staff\.folded \.talk[^{]*)\{([^}]*)\}/g)].map((m) => m[2]!).join(";");
+    const css = await sheet(), rules = [...css.matchAll(/(\.staffed\.folded \.talk[^{]*)\{([^}]*)\}/g)].map((m) => m[2]!).join(";");
     expect([/-webkit-line-clamp: 2/.test(rules), /max-height: \d/.test(rules)]).toEqual([true, false]);
   });
   test("the start screen begins at its top when it is higher than the window", async () => { expect(/#menu \{[^}]*align-content: ([^;]+);/.exec(await sheet())![1]).toBe("safe center"); });

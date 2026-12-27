@@ -1,0 +1,108 @@
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { readLog } from "../src/record/log.ts";
+import { called, keptBack, saidIn, tell } from "../src/record/story.ts";
+import { Folder } from "../src/record/folder.ts";
+import type { Side } from "../src/ui/sides.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Doc, El } from "./page.ts";
+import { side as match } from "./sides.ts";
+
+const OPUS = "claude-opus-5-6", HAIKU = "claude-haiku-5-5", MODELS = [OPUS, HAIKU], ROLES3 = ["economy", "scouting", "war"] as const;
+let doc: Doc, kept: Map<string, string>, touch: boolean;
+const g = globalThis as Record<string, unknown>, NAMES = ["document", "matchMedia", "localStorage", "getSelection"], was = NAMES.map((k) => Object.getOwnPropertyDescriptor(g, k)), set = (k: string, value: unknown) => Object.defineProperty(g, k, { configurable: true, writable: true, value });
+beforeEach(() => { doc = new Doc(); kept = new Map(); touch = false; set("document", doc); set("matchMedia", () => ({ matches: touch })); set("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) }); set("getSelection", () => null); });
+afterAll(() => NAMES.forEach((k, i) => (was[i] ? Object.defineProperty(g, k, was[i]!) : delete g[k])));
+const llm = (more: Partial<Side> = {}): Side => ({ who: "llm", level: "normal", model: OPUS, effort: "low", style: "", gap: 5, ...more }), three = { economy: HAIKU, scouting: HAIKU, war: OPUS };
+
+describe("the start screen of a side that models lead", () => {
+  const form = async (s: Side) => {
+    const { modelsForm } = await import("../src/ui/sides.ts"), draw = () => { const rows: { label: string; value: string; options: [string, string][]; set: (v: string) => void }[] = [], kids = modelsForm(s, MODELS, (label, value, options, set) => { rows.push({ label, value, options, set }); return new El("label") as never; }, () => {}) as unknown as El[]; return { rows, text: kids.map((k) => k.textContent).join("|") }; };
+    return { s, draw, choose: (label: string, value: string) => { const r = draw().rows.find((v) => v.label.startsWith(label))!; expect(r.options.map(([v]) => v)).toContain(value); r.set(value); }, value: (label: string) => draw().rows.find((v) => v.label.startsWith(label))?.value };
+  };
+  test("is one model unless something else is chosen, and can have nobody on top as the last choice", async () => {
+    const f = await form(llm()), { rows, text } = f.draw();
+    expect(rows.map((r) => [r.label.split(":")[0], r.value])).toEqual([["Model", OPUS], ["Njord, quartermaster", ""], ["Bragi, scout master", ""], ["Tyr, marshal", ""], ["Reports to it", "5"]]);
+    expect(rows[0]!.options.at(-1)).toEqual(["", "Nobody: three generals agree"]); expect(rows[1]!.options[0]).toEqual(["", "Nobody: it does it itself"]); expect(text).toContain("Its generals"); expect(text).toContain("How it should play");
+  });
+  test("with nobody on top each general has a model, and there is no pace to choose", async () => {
+    const f = await form(llm({ under: { war: HAIKU } })); f.choose("Model", "");
+    expect([f.value("Njord"), f.value("Bragi"), f.value("Tyr"), f.value("Reports to it")]).toEqual([OPUS, OPUS, HAIKU, undefined]); for (const r of f.draw().rows.slice(1)) expect(r.options.map(([v]) => v)).toEqual(MODELS);
+    f.choose("Model", HAIKU); expect([f.value("Njord"), f.value("Reports to it"), f.draw().rows[1]!.options[0]![0]]).toEqual([OPUS, "10", ""]);
+  });
+  test("a general makes the reports to the top one come every 10 seconds at most, until somebody changes it back", async () => {
+    const f = await form(llm({ gap: 3 })); f.choose("Tyr", HAIKU); expect(f.value("Reports to it")).toBe("10"); f.choose("Reports to it", "5"); expect(f.value("Reports to it")).toBe("5"); f.choose("Tyr", ""); expect(f.value("Reports to it")).toBe("5");
+    const slow = await form(llm({ gap: 20 })); slow.choose("Tyr", HAIKU); expect(slow.value("Reports to it")).toBe("20");
+  });
+  test("what was saved is read as it can be played now", async () => {
+    const { generalsIn, mend } = await import("../src/ui/sides.ts"), read = (s: Partial<Side>) => { const v = llm(s); mend(v, MODELS); return [v.model, generalsIn(v, MODELS).map((x) => `${x.role} ${x.model}`)]; };
+    expect(read({})).toEqual([OPUS, []]); expect(read({ generals: three })).toEqual([OPUS, []]); // of a person who played this side before
+    expect(read({ under: three })).toEqual([OPUS, ["economy claude-haiku-5-5", "scouting claude-haiku-5-5", "war claude-opus-5-6"]]); expect(read({ model: "", under: three })[0]).toBe("");
+    expect(read({ model: "claude-gone-1", under: three })).toEqual([OPUS, []]); expect(read({ model: "", under: { economy: HAIKU, war: HAIKU } })).toEqual([OPUS, []]); expect(read({ model: "", under: { ...three, war: "claude-gone-1" } })).toEqual([OPUS, []]);
+    expect(read({ under: { war: "claude-gone-1", air: HAIKU, economy: HAIKU } as never })).toEqual([OPUS, ["economy claude-haiku-5-5"]]);
+  });
+});
+
+describe("the name of a side", () => {
+  const all: [Side, string, string][] = [[llm(), "Opus 5.6", "opus-5-6"], [llm({ under: { war: HAIKU } }), "Opus 5.6 with generals", "opus-5-6-with-generals"], [llm({ model: "", under: three }), "Three generals", "three-generals"], [llm({ who: "you", generals: three }), "You", "you-with-generals"], [llm({ who: "you" }), "You", "you"], [llm({ who: "script" }), "Script AI (normal)", "script-normal"]];
+  test("is the same in the match, in its folder and on the page of recorded matches", async () => {
+    const { folderOf, nameOf, playedBy } = await import("../src/ui/sides.ts"), under = mkdtempSync(join(tmpdir(), "idavoll-test-"));
+    try { for (const [s, name, folder] of all) { expect(nameOf(s, MODELS)).toBe(name); expect(Folder.make(7, [folderOf(s, MODELS), "x"], under).path).toContain(`_${folder}_vs_x`); if (s.who === "llm") expect(called({ name: nameOf(s, MODELS), ...playedBy(s, MODELS) })).toBe(name); } } finally { rmSync(under, { recursive: true }); }
+    expect(playedBy(all[2]![0], MODELS)).toEqual({ who: "model", style: "", generals: expect.any(Array) }); expect(playedBy(all[1]![0], MODELS)).toMatchObject({ who: "model", model: OPUS, gap: 5, generals: [{ role: "war", name: "Tyr", model: HAIKU }] }); expect(playedBy(all[0]![0], MODELS)).toEqual({ who: "model", model: OPUS, effort: "low", gap: 5, style: "" });
+  });
+  test("goes into a sentence", async () => {
+    const { verb, whose } = await import("../src/ui/names.ts"); expect(["You", "Three generals", "Opus 5.6 with generals", "Opus 5.6"].map((n) => `${whose(n)} commander fell. ${n} ${verb(n, "wins", "win")}`)).toEqual(["Your commander fell. You win", "Three generals' commander fell. Three generals win", "Opus 5.6 with generals' commander fell. Opus 5.6 with generals wins", "Opus 5.6's commander fell. Opus 5.6 wins"]);
+  });
+});
+
+describe("the card of a side with generals", () => {
+  const open = async (o: Parameters<typeof match>[0] = {}, watch = false) => {
+    const { Card } = await import("../src/ui/card.ts"), c = match(o), flown: number[][] = [], ctl = { side: watch ? -1 : 1, me: watch ? -1 : 1 }, card = new Card(c.sim, { cam: { flyTo: (...a: number[]) => void flown.push(a) } } as never, ctl, c.all, "Opus 5.6 with generals"), box = card.box as unknown as El;
+    const draw = () => card.update(), said = () => { draw(); return box.querySelector(".talk")!.querySelectorAll("p").map((e) => e.textContent); }; doc.body.append(box); draw();
+    return { ...c, card, box, ctl, flown, draw, said, show: () => { box.querySelector("label")!.querySelector("input")!.checked = true; draw(); }, rows: () => box.querySelectorAll(".gen").map((r) => r.children.map((e) => e.textContent.trim())), gens: () => box.querySelector(".gens")! };
+  };
+  const busy = async (c: Awaited<ReturnType<typeof open>>) => { c.models.top.next.push({ plan: "win early", say: "You are late, look at F7.", tell: [{ to: "Tyr", text: "hold F7" }] }); c.models.war.next.push({ plan: "tanks" }, { plan: "tanks", say: "On our way.", ask: { to: "Njord", text: "one engineer" } }); c.all.hear("hello"); await c.on(12); };
+  test("against a person it shows only what is said between them, until its plans are asked for", async () => {
+    const c = await open(); await busy(c);
+    expect(c.said()).toEqual(["You: hello", "Opus 5.6 to you: You are late, look at F7."]); expect(c.gens().hidden).toBe(true); expect(c.box.querySelector("details")!.hidden).toBe(true); expect(c.box.textContent).not.toContain("hold F7");
+    c.show(); expect(c.said()).toEqual(["You: hello", "Opus 5.6 to Tyr: hold F7", "Opus 5.6 to you: You are late, look at F7.", "Tyr: On our way.", "Tyr to Njord: one engineer"].map((l) => (l.startsWith("Tyr: ") ? `${l} No order given yet.` : l))); expect(c.gens().hidden).toBe(false);
+    expect(c.box.querySelector(".ask")!.textContent).toBe("Tyr to Njord: one engineer");
+  });
+  test("has the top general and each general with state, plan and orders in force, and no way to call one off", async () => {
+    const c = await open({}, true); await busy(c); c.draw();
+    expect(c.rows()).toEqual([["Opus 5.6", "top general", "next report in 10 s", "win early"], ["Njord", "quartermaster", "", "Getting ready"], ["Bragi", "scout master", "", "Getting ready"], ["Tyr", "marshal", "", "tanks"]]);
+    expect(c.box.querySelectorAll("li").map((l) => l.textContent)).toEqual(["hold F7"]); c.box.querySelector(".place")!.click(); expect(c.flown).toHaveLength(1); expect(c.said()).toContain("Opus 5.6 to the opponent: You are late, look at F7.");
+  });
+  test("adds up turns and price, with each model's own in the tooltip", async () => {
+    const c = await open({}, true); await busy(c); c.draw(); const small = c.box.querySelector("small")!, n = c.all.models.reduce((s, m) => s + m.turns, 0);
+    expect(small.textContent).toBe(`${n} turns, 1.0 s each, about $${(n / 100).toFixed(2)} at API prices`); expect(small.title.split("\n").map((l) => l.split(":")[0])).toEqual(["Opus 5.6", "Njord", "Bragi", "Tyr"]); expect(small.title).toContain("Opus 5.6: 1 turns, 1.0 s each, about $0.01");
+  });
+  test("folds, and stays so in the next match. With a finger it begins folded", async () => {
+    const c = await open(), folded = (b: El) => b.className.split(" ").includes("folded"); expect(folded(c.box)).toBe(false); c.box.querySelector(".fold")!.click(); expect(folded(c.box)).toBe(true); expect(folded((await open()).box)).toBe(true); kept.clear(); touch = true; expect(folded((await open()).box)).toBe(true);
+  });
+  test("of three with nobody on top has no row for one, and Tyr speaks to the opponent", async () => {
+    const c = await open({ top: false }); c.all.hear("hello"); c.models.war.next.push({ say: "Go home." }, { say: "Go home." }); await c.on(130); expect(c.said()).toEqual(["You: hello", "Tyr to you: Go home."]); c.show(); expect(c.rows().map((r) => r[0])).toEqual(["Njord", "Bragi", "Tyr"]); expect(c.box.textContent).not.toContain("top general");
+  });
+  test("a place that a finger is on stays until it has been lifted", async () => {
+    const c = await open({}, true); await busy(c); c.draw(); const place = c.box.querySelector(".place")!; c.box.onpointerdown!({}); c.staff.write("note", "Tyr", "x"); c.draw(); expect(c.box.contains(place)).toBe(true); c.box.onclick!({}); c.draw(); expect(c.box.contains(place)).toBe(false);
+  });
+});
+
+describe("the recording", () => {
+  test("of a top general with three generals tells who gave each order, and what was said", async () => {
+    const c = match(); c.models.top.next.push({ tell: [{ to: "Tyr", text: "hold F7" }], say: "Hi." }, { callOff: [{ to: "Tyr", n: 1 }], tell: { to: "all", text: "come home" } }); c.models.war.next.push({}, { say: "Holding.", orders: [{ do: "stop", who: `#${c.mine.tank.id}` }] }, {}, { say: "Holding." }); c.all.hear("give up"); await c.on(260); c.rec.close();
+    const s = tell(readLog(c.log())), of = (role?: string) => s.models.find((m) => m.side === 0 && m.role === role)!; expect(s.how).toBe("left");
+    expect(of("war").said.map((v) => [v.by, v.n, v.text, v.over?.how])).toEqual([["lead", 1, "hold F7", "calledOff"], ["lead", 2, "come home", undefined]]); expect(of().said.map((v) => [v.by, v.text])).toEqual([[undefined, "give up"], ["war", "Holding."]]);
+    expect(s.orders.find((o) => o.cmd?.c === "stop")).toMatchObject({ side: 0, role: "war" });
+    const back = s.turns.filter((t) => t.role === "war" && t.side === 0 && saidIn(t.text).say).map((t) => keptBack(s, t, "Holding.")); expect(back).toEqual([false, true]);
+  });
+  test("of an answer says what a top general tells and calls off, in every form it is read in", () => {
+    expect(saidIn('{"tell":[{"to":"Tyr","text":"hold F7"}],"callOff":[{"to":"all","n":2}]}')).toMatchObject({ tell: [{ to: "Tyr", text: "hold F7" }], callOff: [{ to: "all", n: 2 }] });
+    expect(saidIn('{"tell":"Tyr: hold F7","callOff":"Tyr: 2"}')).toMatchObject({ tell: [{ to: "Tyr", text: "hold F7" }], callOff: [{ to: "Tyr", n: 2 }] }); expect(saidIn('{"callOff":[{"to":"Tyr"}]}').callOff).toEqual(['{"to":"Tyr"}']);
+  });
+  test("of three with nobody on top has the requests and the opponent's words to Tyr", async () => {
+    const c = match({ top: false }); c.models.economy.next.push({ ask: { to: "Tyr", text: "one engineer" } }); c.all.hear("give up"); await c.on(20); c.rec.close(); const s = tell(readLog(c.log()));
+    expect(s.models.filter((m) => m.side === 0).map((m) => m.role)).toEqual([...ROLES3]); expect(s.models.find((m) => m.side === 0 && m.role === "war")!.said.map((v) => [v.by, v.text])).toEqual([[undefined, "give up"], ["economy", "one engineer"]]);
+  });
+});

@@ -3,6 +3,7 @@ import { iconUrl } from "../render/icons.ts";
 import { DEFS, DEF_IDS, TICK, type DefId, type UnitDef } from "../sim/defs.ts";
 import type { Sim } from "../sim/sim.ts";
 import { el } from "./hud.ts";
+import { verb } from "./names.ts";
 
 /** What one of these can make, or turn into. */
 const gives = (d: UnitDef): DefId[] => d.build?.options ?? (d.grows ? [d.grows.to] : []);
@@ -111,7 +112,7 @@ export class Tree {
     const groups = GROUPS.map(({ name, ids }) => { const { x, y, w, h } = box(ids); return el("div", { className: "group", style: `left:${x}px;top:${y}px;width:${w}px;height:${h}px` }, name); });
     const names = ([["Land", "land_factory"], ["Air", "air_factory"]] as const).map(([name, id]) => { const { x, y } = spot(id); return el("div", { className: "band", style: `left:${x}px;top:${y - 18}px` }, name); });
     this.dialog.replaceChildren(
-      el("header", {}, el("h2", { textContent: "Tech tree" }), el("p", { textContent: side ? `The number is how many ${you ? "you have" : `${side.name} has`}. What is pale takes something ${you ? "you do" : "it does"} not have yet.` : "Point at something to see the way to it, and what that costs." }), el("button", { type: "button", className: "go", onclick: () => this.dialog.close() }, side ? "Back to the match" : "Close")),
+      el("header", {}, el("h2", { textContent: "Tech tree" }), el("p", { textContent: side ? `The number is how many ${you ? "you have" : `${side.name} ${verb(side.name, "has", "have")}`}. What is pale takes something ${you ? "you do" : verb(side.name, "it does", "they do")} not have yet.` : "Point at something to see the way to it, and what that costs." }), el("button", { type: "button", className: "go", onclick: () => this.dialog.close() }, side ? "Back to the match" : "Close")),
       el("div", { className: "wide" }, el("div", { className: "chart", style: `width:${COL.at(-1)! + W + 14}px;height:${ROW.at(-1)! + H + 8}px` }, ...levels, ...groups, ...names, this.lines, ...this.tiles.values())),
       this.about,
     );
@@ -126,7 +127,7 @@ export class Tree {
     for (const [k, b] of this.tiles) { b.classList.toggle("way", way.includes(k)); b.classList.toggle("on", k === id); }
     this.lines.innerHTML = lines(way);
     const sum = (what: "metal" | "energy") => many(left.reduce((s, k) => s + DEFS[k][what], 0)), all = `it costs ${sum("metal")} metal and ${sum("energy")} energy`;
-    const now = [n ? `${side!.name === "You" ? "You have" : `${side!.name} has`} ${n}.` : "", first.length ? (have ? `First: ${first.join(", then ")}. With ${first.length > 1 ? "those" : "that"} ${all}.` : `With all that comes before it, ${all}.`) : have && !n && can(id, have) ? "Nothing has to come first." : ""].filter(Boolean).join(" ");
+    const now = [n ? `${side!.name} ${verb(side!.name, "has", "have")} ${n}.` : "", first.length ? (have ? `First: ${first.join(", then ")}. With ${first.length > 1 ? "those" : "that"} ${all}.` : `With all that comes before it, ${all}.`) : have && !n && can(id, have) ? "Nothing has to come first." : ""].filter(Boolean).join(" ");
     this.about.replaceChildren(
       el("img", { src: iconUrl(id, this.color), alt: "" }),
       el("div", {}, el("h3", { textContent: d.name }), el("p", { textContent: d.role }), el("p", { className: first.length ? "yet" : "fine", textContent: now })),

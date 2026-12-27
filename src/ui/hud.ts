@@ -4,13 +4,15 @@ import { shortOf } from "../sim/short.ts";
 import type { Sim, Unit } from "../sim/sim.ts";
 import { builderMenu, factories, factoryMenu, foreman, makers, type Choice, type Controls, type Mode } from "../input/controls.ts";
 import { HOLD, isFinger } from "../input/touch.ts";
-import type { LlmDriver } from "../llm/driver.ts";
 import { LETTERS, sectorSide } from "../llm/places.ts";
+import type { ModelSide } from "../llm/top.ts";
 import { iconUrl } from "../render/icons.ts";
 import { ORDER_COLOR, TEAM, type Scene3D } from "../render/scene.ts";
 import { badges, type Stop } from "../render/routes.ts";
 import { ALL, lookers } from "../render/sight.ts";
+import { Card } from "./card.ts";
 import { Graphs, type History } from "./graphs.ts";
+import { verb } from "./names.ts";
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export const el = (tag: string, props: Record<string, unknown> = {}, ...kids: (Node | string)[]) => {
@@ -21,12 +23,6 @@ export const el = (tag: string, props: Record<string, unknown> = {}, ...kids: (N
 };
 export const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 export const num = (n: number) => (n >= 99950 ? `${Math.round(n / 1000)}k` : n >= 10000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)));
-
-/** Whether any of the text in there is marked, perhaps to be copied. New text would undo that. */
-const marked = (e: HTMLElement) => {
-  const s = getSelection(), t = e.firstChild as Text | null, r = s && !s.isCollapsed ? s.getRangeAt(0) : null;
-  return !!r && !!t?.length && r.comparePoint(t, 1) < 1 && r.comparePoint(t, t.length - 1) > -1; // it ends after the first letter and starts before the last. What only touches the text marks none of it
-};
 
 /** Flat picture of the terrain for the minimap and the start screen. */
 export function drawMap(c: CanvasRenderingContext2D, map: GameMap, size: number): void {
@@ -96,7 +92,7 @@ export class Hud {
   private filled = new Map<string, string>();
   private newsAt = 0;
   private slowT = 0;
-  private cards: { d: LlmDriver; st: HTMLElement; meta: HTMLElement; talk: HTMLElement; told: HTMLDetailsElement; report: HTMLElement; ask: HTMLElement; reveal: HTMLInputElement; n: number; shown: boolean }[] = [];
+  private cards: Card[];
   private lastToast = new Map<string, number>();
   /** the buttons that choose whose eyes one looks through, and the choice they show */
   private looks: { v: number; b: HTMLElement }[];
@@ -113,15 +109,15 @@ export class Hud {
   /** the side whose news is on show, or -1 */
   private told = -2;
   /** the general who leads a unit, "you" when it was taken from one, or "" */
-  leader: (u: Unit) => string = () => "";
+  whose: (u: Unit) => string = () => "";
 
-  constructor(private sim: Sim, private scene: Scene3D, private ctl: Controls, drivers: LlmDriver[], private names: string[], history: History) {
+  constructor(private sim: Sim, private scene: Scene3D, private ctl: Controls, sides: ModelSide[], private names: string[], history: History) {
     const { world, cols } = sim.map.size;
     this.fogCtx = Object.assign(document.createElement("canvas"), { width: cols, height: cols }).getContext("2d")!;
     this.miniBg.width = this.miniBg.height = 400;
     drawMap(this.miniBg.getContext("2d")!, sim.map, 400);
     this.looks = [-1, ...sim.players.keys()].map((v) => {
-      const own = v === ctl.side, b = el("button", { textContent: v < 0 ? "Both sides" : names[v]!, title: v < 0 ? "All that both sides have (V)" : own ? "Back to your own side (V)" : `What ${names[v]} sees and has on order (V)${ctl.side >= 0 ? ". Spoils the surprise" : ""}`, onclick: () => ctl.look(v) });
+      const own = v === ctl.side, b = el("button", { textContent: v < 0 ? "Both sides" : names[v]!, title: v < 0 ? "All that both sides have (V)" : own ? "Back to your own side (V)" : `What ${names[v]} ${verb(names[v]!, "sees and has", "see and have")} on order (V)${ctl.side >= 0 ? ". Spoils the surprise" : ""}`, onclick: () => ctl.look(v) });
       if (v >= 0) b.style.setProperty("--c", TEAM[v]!);
       return { v, b };
     });
@@ -133,31 +129,13 @@ export class Hud {
     this.graphs = new Graphs(history, names);
     this.bar = { box: $("touch"), queue: el("button", { textContent: "Queue", onclick: () => ctl.setQueue(!ctl.queue) }), off: el("button") };
     this.bar.box.replaceChildren(el("button", { textContent: "Idle builder", onclick: () => ctl.nextIdle() }), el("button", { textContent: "Army", onclick: () => ctl.army() }), this.bar.queue, this.bar.off);
-    $("llms").replaceChildren();
+    this.cards = sides.map((s) => new Card(sim, scene, ctl, s, names[s.side]!));
+    $("llms").replaceChildren(...this.cards.map((c) => c.box));
     $("toasts").replaceChildren();
-    for (const d of drivers) this.addCard(d, names[d.side]!);
     const m = $("mini");
     const jump = (e: PointerEvent) => { const r = m.getBoundingClientRect(); scene.cam.flyTo(((e.clientX - r.left) / r.width) * world, ((e.clientY - r.top) / r.height) * world, scene.cam.overview ? 700 : undefined); };
     m.onpointerdown = (e) => { m.setPointerCapture(e.pointerId); jump(e); };
     m.onpointermove = (e) => { if (e.buttons & 1 && !document.querySelector("dialog[open]")) jump(e); }; // the pointer that went down on it is still its own when a dialog opens
-  }
-
-  private addCard(d: LlmDriver, name: string): void {
-    const st = el("span", { className: "st" }), talk = el("div", { className: "talk" }), meta = el("small"), human = this.ctl.side >= 0;
-    const report = el("pre"), told = el("details", { className: "told", hidden: true }, el("summary", { textContent: "The last report it got" }), report) as HTMLDetailsElement;
-    const reveal = el("input", { type: "checkbox", checked: !human }) as HTMLInputElement;
-    const card = el("section", { className: "llm" }, el("header", {}, el("h3", { textContent: name }), st), talk);
-    card.style.setProperty("--c", TEAM[d.side]!);
-    if (human) {
-      const input = el("input", { type: "text", maxLength: 300, placeholder: "Say something to it" }) as HTMLInputElement;
-      const form = el("form", {}, input, el("button", { textContent: "Send" })) as HTMLFormElement;
-      form.onsubmit = (e) => { e.preventDefault(); if (input.value.trim()) d.hear(input.value.trim()); input.value = ""; input.blur(); };
-      card.append(form);
-    }
-    const ask = el("label", {}, reveal, human ? "Show its plans (spoils the surprise)" : "Show its plans");
-    card.append(ask, told, meta);
-    $("llms").append(card);
-    this.cards.push({ d, st, meta, talk, told, report, ask, reveal, n: -1, shown: reveal.checked });
   }
 
   resize(): void { const r = Math.min(devicePixelRatio || 1, 2); this.over.width = innerWidth * r; this.over.height = innerHeight * r; this.o2.setTransform(r, 0, 0, r, 0, 0); }
@@ -186,7 +164,7 @@ export class Hud {
     this.panel();
     this.touch();
     this.news();
-    this.llm();
+    for (const c of this.cards) c.update();
   }
 
   /** Something else is on show. What was told to one side is not for another, but it stays as long as that side's news is on show. */
@@ -289,7 +267,7 @@ export class Hud {
   private panel(): void {
     const { ctl, sim } = this, sel = ctl.selection, hint = $("hint"), p = ctl.overlay.place, away = ctl.side >= 0 && ctl.me < 0 && !sim.over;
     hint.hidden = !(ctl.mode || p || ctl.buildKeys || away || ctl.queue);
-    const tip = away ? `You see what ${this.names[this.viewer]} sees. Press V to go back and give orders` : ctl.mode ? HINTS[ctl.mode] : p ? `Place ${DEFS[p.def].name}. ${p.def === "mex" ? "It snaps to metal spots." : "Drag for a row."} Shift places more` : ctl.buildKeys ? "Press the letter of a structure" : "Orders are queued, and a unit you tap is added";
+    const tip = away ? `You see what ${this.names[this.viewer]} ${verb(this.names[this.viewer] ?? "", "sees", "see")}. Press V to go back and give orders` : ctl.mode ? HINTS[ctl.mode] : p ? `Place ${DEFS[p.def].name}. ${p.def === "mex" ? "It snaps to metal spots." : "Drag for a row."} Shift places more` : ctl.buildKeys ? "Press the letter of a structure" : "Orders are queued, and a unit you tap is added";
     if (!hint.hidden) hint.textContent = ctl.finger ? byFinger(tip) : tip;
     $("panel").hidden = !sel.length;
     if (!sel.length) { this.sig = ""; return; }
@@ -303,7 +281,7 @@ export class Hud {
     const q = (id: DefId) => takers.reduce((n, f) => n + f.queue.reduce((m, e) => m + (e.def === id ? e.n : 0), 0) + (f.making?.def === id ? 1 : 0), 0);
     const next = u && !mine && (this.viewer < 0 || u.owner === this.viewer) ? DEF_IDS.map((id) => [u.queue.reduce((n, e) => n + (e.def === id ? e.n : 0), 0), DEFS[id].name] as const).filter(([n]) => n).map(([n, name]) => `${n} ${name}`).join(", ") : "";
     const live = !seen ? "unseen" : u ? `${Math.ceil(u.hp)}/${u.def.hp}/${Math.round(u.progress * 100)}/${u.orders[0]?.t ?? ""}${u.orders.length}/${u.making ? Math.round(u.making.progress * 100) : ""}` : "";
-    const lead = u && !sim.over ? this.leader(u) : "";
+    const lead = u && !sim.over ? this.whose(u) : "";
     const sig = [[...kinds].join(), lead, live, next, ctl.mode, p?.def, ctl.buildKeys, (builder ?? fac)?.id, fac?.repeat, options.map(({ def: d }) => `${fac ? q(d) : ""}${pl && pl.metal < DEFS[d].metal * 0.25 ? "p" : ""}`).join()].join("|");
     if (sig === this.sig) return;
     this.sig = sig;
@@ -379,25 +357,6 @@ export class Hud {
       $("toasts").append(b);
       while ($("toasts").children.length > 5) $("toasts").firstElementChild!.remove();
       setTimeout(() => b.remove(), 7000);
-    }
-  }
-
-  private llm(): void {
-    for (const c of this.cards) {
-      const { d } = c;
-      c.st.textContent = d.status;
-      c.st.className = `st${d.error ? " err" : d.busy ? " busy" : ""}`;
-      c.meta.textContent = d.turns ? `${d.turns} turns, ${(d.avgMs / 1000).toFixed(1)} s each${d.cost ? `, about $${d.cost.toFixed(2)} at API prices` : ""}` : "";
-      const secret = this.ctl.me >= 0; // as long as one plays against it and looks through one's own eyes
-      c.told.hidden = secret || !d.report;
-      if (!c.told.hidden && c.report.textContent !== d.report && !(c.told.open && marked(c.report))) c.report.textContent = d.report;
-      const all = this.ctl.side >= 0 && !secret; // its plans stand on the map too, so there is nothing to choose
-      c.ask.hidden = all;
-      const show = c.reveal.checked || all, n = d.log.length ? d.log[d.log.length - 1]!.at + d.log.length : 0;
-      if (n === c.n && show === c.shown) continue;
-      c.n = n; c.shown = show;
-      c.talk.replaceChildren(...d.log.filter((l) => show || l.kind !== "plan").slice(-14).map((l) => el("p", { className: l.kind, textContent: l.kind === "me" ? `You: ${l.text}` : l.text })));
-      c.talk.scrollTop = c.talk.scrollHeight;
     }
   }
 }
