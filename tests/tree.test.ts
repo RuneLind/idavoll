@@ -21,7 +21,7 @@ describe("the way to each thing", () => {
   });
 
   test("who can make it: for a building of level 1 every builder, for a bastion only a Sindre", () => {
-    expect([tree.makersOf("solar"), tree.makersOf("bastion"), tree.makersOf("tank"), tree.makersOf("mex_2"), tree.makersOf("commander")]).toEqual([["commander", "engineer", "engineer_2"], ["engineer_2"], ["land_factory", "land_factory_2"], ["mex"], []]);
+    expect([tree.makersOf("solar"), tree.makersOf("bastion"), tree.makersOf("tank"), tree.makersOf("mex_2"), tree.makersOf("commander")]).toEqual([["commander", "engineer", "engineer_2", "armed_engineer"], ["engineer_2"], ["land_factory", "land_factory_2"], ["mex"], []]);
   });
 
   test("what is left of it goes by what a side has, and nothing is asked for that it can do without", () => {
@@ -103,7 +103,7 @@ describe("the dialog", () => {
     expect([about().includes("You have 4."), box.textContent.includes("how many you have. What is pale takes something you do not have yet.")]).toEqual([true, true]);
     expect(tiles().map((b) => [b.kids[1], (b.kids[2] as El).textContent]).filter(([, n]) => n)).toEqual([[DEFS.commander.name, "1"], [DEFS.land_factory.name, "1"], [DEFS.engineer.name, "4"]]);
     const far = tiles().filter((b) => b.className.includes("far")).map((b) => b.kids[1]);
-    expect(far.sort()).toEqual((["bomber", "fighter", "air_factory_2", "heavy_bomber", "heavy_fighter", "heavy_tank", "sniper", "engineer_2", "heavy_flak", "mex_2", "radar_2", "bastion", "fusion", "forge", "jotun", "fenrir"] as const).map((id) => DEFS[id].name).sort());
+    expect(far.sort()).toEqual((["bomber", "fighter", "air_factory_2", "heavy_bomber", "heavy_fighter", "heavy_tank", "sniper", "engineer_2", "armed_engineer", "heavy_flak", "mex_2", "radar_2", "bastion", "fusion", "forge", "jotun", "fenrir"] as const).map((id) => DEFS[id].name).sort());
     expect(says("bastion")).toContain(`First: ${DEFS.land_factory_2.name}, then ${DEFS.engineer_2.name}. With those it costs`);
     expect(says("fighter")).toContain(`First: ${DEFS.air_factory.name}. With that it costs`);
     for (const id of ["land_factory_2", "air_factory", "tank"] as const) expect([id, says(id).includes("Nothing has to come first.")]).toEqual([id, true]);

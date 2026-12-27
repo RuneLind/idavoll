@@ -1,12 +1,14 @@
 import { BARE, CELL, DEFS, OUTSETS, OVERCHARGE, TICK, UNIT_CAP, USUAL, WRECK_SHARE, offers, wasOnce, oneOf, worth, type DefId, type OutsetName, type SizeName, type UnitDef, type WeaponKind } from "./defs.ts";
 import { generateMap, heightAt, SEA, type GameMap, type MetalSpot } from "./map.ts";
-import { Nav } from "./nav.ts";
+import { INF, Nav } from "./nav.ts";
 import { Rng } from "./rng.ts";
 
 export type Order =
   | { t: "move" | "attackMove" | "patrol"; x: number; z: number; /** shared goal of the group */ fx?: number; fz?: number }
   | { t: "attack" | "guard" | "repair" | "overcharge"; target: number }
   | { t: "reclaim"; target: number }
+  /** Keep extractors on the metal spots around here, until told otherwise. `at`: the spot it is busy with. `shut`: those it could not get to, and until which tick it leaves them alone. `wait`: where it waits when a tower covers the middle */
+  | { t: "hold"; x: number; z: number; at?: string; shut?: Record<string, number>; wait?: { x: number; z: number } }
   | { t: "build"; def: DefId; x: number; z: number; site?: number };
 
 export type Command =
@@ -117,6 +119,7 @@ export function backOff(p: { x: number; z: number }, v: { x: number; z: number }
 }
 /** Distance to a unit counts from its body, not its centre. */
 export const gap = (u: { x: number; z: number }, v: Unit) => dist(u.x - v.x, u.z - v.z) - v.def.radius * 0.7;
+const shootsGround = (v?: Unit) => !!v?.def.weapon && v.def.weapon.hits !== "air" && v.progress >= 1;
 const isBuilding = (v?: Unit) => v?.def.cls === "building";
 const bombReach = (u: Unit, v: Unit) => u.def.weapon!.range + v.def.radius * 0.5;
 /** Seconds ahead in which a bomber keeps its bomb for a building. With 1.5, two on guard broke only about 40 of 120 buildings that had tanks 80 from the edge. */
@@ -124,6 +127,8 @@ const KEEP_BOMB = 2;
 
 /** Orders a unit can hold. */
 export const MAX_ORDERS = 40;
+/** How near the middle of the area it holds a unit waits, and how many ticks it leaves a spot alone that it could not get to. */
+const WAIT = 30, SHUT = 300;
 /** Side of the squares in which it looks for the units near a place. */
 const GRID = 64;
 
@@ -434,6 +439,13 @@ export class Sim {
         const bs = us.filter((u) => u.def.build);
         if (!bs.length) return "only builders reclaim";
         return bs.map((u) => give(u, { ...o }));
+      }
+      case "hold": {
+        const x = clampW(o.x, this.world), z = clampW(o.z, this.world), hs = us.filter((u) => u.def.holds);
+        if (!hs.length) return "those units cannot hold an area";
+        const able = hs.filter((u) => this.spotsAround(u, { x, z }).length);
+        if (!able.length) return "there is no metal spot in that area";
+        return able.map((u) => give(u, { t: "hold", x, z }));
       }
       default: {
         const x = clampW(o.x, this.world), z = clampW(o.z, this.world), at = slots ?? this.formation(us, x, z);
@@ -755,7 +767,105 @@ export class Sim {
         return;
       }
       case "build": return this.build(u, o);
+      case "hold": return this.hold(u, o);
     }
+  }
+
+  /** The metal spots in the area this unit holds around a place. */
+  spotsAround(u: Unit, p: { x: number; z: number }): MetalSpot[] { return this.map.spots.filter((s) => dist(s.x - p.x, s.z - p.z) <= (u.def.holds ?? 0)); }
+
+  /** Whether a tower this side knows of can hit something there. `r` is how much nearer than its middle the thing can be hit, as in `gap`. */
+  private covered(side: number, p: { x: number; z: number }, r: number): boolean {
+    for (const g of this.players[side]!.ghosts.values()) { const w = g.def.weapon; if (w && w.hits !== "air" && dist(g.x - p.x, g.z - p.z) <= w.range + r) return true; }
+    return false;
+  }
+
+  /**
+   * Where it waits: in the middle of the area. If a tower it knows of covers that, at the nearest place on foot that none covers: in the area if
+   * there is one there, and not where another one of its side waits. It keeps to that place until it has had work to do, and finds another within
+   * 30 ticks when a tower covers that too.
+   */
+  private post(u: Unit, o: Extract<Order, { t: "hold" }>): { x: number; z: number } {
+    const { nav } = this, r = u.def.radius * 0.7;
+    if (!this.covered(u.owner, o, r + WAIT)) return o;
+    if (o.wait && ((this.tick + u.id) % 30 || !this.covered(u.owner, o.wait, r + CELL))) return o.wait;
+    const others = this.units.flatMap((v) => { const q = v.orders[0]; return v !== u && v.owner === u.owner && q?.t === "hold" && q.wait ? [q.wait] : []; });
+    const way = nav.field(Math.max(0, nav.nearestFree(u.x, u.z))).dist;
+    let best = { x: u.x, z: u.z }, least = Infinity;
+    for (let i = 0; i < way.length; i++) {
+      if (way[i]! >= INF) continue;
+      const p = nav.center(i), near = way[i]! + (dist(p.x - o.x, p.z - o.z) <= u.def.holds! ? 0 : INF);
+      if (near >= least || this.covered(u.owner, p, r + CELL)) continue;
+      const d = near + (others.some((q) => dist(p.x - q.x, p.z - q.z) < 2 * CELL) ? 2 * INF : 0);
+      if (d < least) { least = d; best = p; }
+    }
+    return (o.wait = best);
+  }
+
+  /**
+   * What there is to do at a metal spot for whoever holds the area: at an extractor of its own side, against one of the enemy, or a new one to
+   * build. It goes by what the player knows, and leaves alone what a tower the player knows of can hit.
+   */
+  private wants(u: Unit, s: MetalSpot): { own: Unit } | { foe: Ghost } | "build" | null {
+    if (this.covered(u.owner, s, DEFS.mex.radius * 0.7)) return null;
+    const { ghosts, visible } = this.players[u.owner]!;
+    let foe: Ghost | undefined;
+    // one that is gone before its side's eyes counts no more, though its ghost may stay for some ticks
+    for (const g of ghosts.values()) if (wasOnce(g.def, "mex") && dist(g.x - s.x, g.z - s.z) < CELL && (this.get(g.id) || !visible[this.nav.cell(g.x, g.z)])) foe = g;
+    if (foe) return { foe };
+    const own = this.get(this.spotTaken.get(s.id) ?? 0);
+    if (own?.owner !== u.owner) return "build";
+    return this.need(own) ? { own } : null;
+  }
+
+  private hold(u: Unit, o: Extract<Order, { t: "hold" }>): void {
+    // what can shoot it comes before an extractor, and before anything else it shoots at, also when it comes later
+    if ((this.tick + u.id) % 4 === 0 && !shootsGround(this.get(u.target))) u.target = this.acquire(u, u.def.weapon!.range, shootsGround) || u.target;
+    let s = o.at ? this.map.spots.find((q) => q.id === o.at) : undefined, want = s && this.wants(u, s);
+    if (!want && o.at) { o.at = undefined; u.hasGoal = false; }
+    // while it waits it looks around twice a second
+    if (!want && (!u.hasGoal || (this.tick + u.id) % 5 === 0 || (u.arrived && u.orders.length > 1))) {
+      // the nearest one, but first those that nobody else of its side is busy with
+      const taken = new Set(this.units.flatMap((v) => { const q = v.orders[0]; return v !== u && v.owner === u.owner && q?.t === "hold" && q.at ? [q.at] : []; }));
+      let best = Infinity;
+      for (const q of this.spotsAround(u, o)) {
+        if ((o.shut?.[q.id] ?? 0) > this.tick) continue;
+        const d = dist(q.x - u.x, q.z - u.z) + (taken.has(q.id) ? 1e6 : 0), w = d < best && this.wants(u, q);
+        if (w) { best = d; s = q; want = w; }
+      }
+      if (want) { o.at = s!.id; o.wait = undefined; u.hasGoal = false; }
+    }
+    if (!want || !s) {
+      const to = this.post(u, o), r = u.def.radius * 0.7;
+      if (u.arrived && this.covered(u.owner, u, r) && !this.covered(u.owner, to, r)) u.hasGoal = false; // it was pushed, or others stood in its way: on it goes
+      this.go(u, to.x, to.z, to === o ? WAIT : CELL);
+      if (!u.arrived) return;
+      // several areas are gone round, as a patrol does with its points
+      if (u.orders.length > 1) { u.orders.push(o); return this.done(u); }
+      return this.lend(u);
+    }
+    if (want === "build") {
+      const reach = REACH.build(u, DEFS.mex.radius);
+      if (dist(u.x - s.x, u.z - s.z) > reach) this.go(u, s.x, s.z, reach * 0.88);
+      else {
+        u.hasGoal = false;
+        if (this.canPlace("mex", s.x, s.z)) this.begin("mex", u.owner, s.x, s.z); // if not, the enemy has one there that comes into sight at once
+      }
+    } else if ("own" in want) this.assist(u, want.own);
+    else {
+      const v = this.get(want.foe.id);
+      if (v && this.detects(u.owner, v)) {
+        if (!shootsGround(this.get(u.target))) u.target = v.id;
+        this.engage(u, v);
+      } else this.go(u, want.foe.x, want.foe.z, REACH.look(u));
+    }
+    if (u.hasGoal && u.arrived) { (o.shut ??= {})[s.id] = this.tick + SHUT; o.at = undefined; u.hasGoal = false; } // it cannot get that near
+  }
+
+  private begin(def: DefId, owner: number, x: number, z: number): Unit {
+    const s = this.raise(def, owner, x, z, 0.001);
+    this.watch?.({ e: "started", u: s });
+    return s;
   }
 
   private build(u: Unit, o: Extract<Order, { t: "build" }>): void {
@@ -775,9 +885,7 @@ export class Sim {
       const same = this.units.find((v) => !v.dead && v.owner === u.owner && wasOnce(v.def, o.def) && dist(v.x - o.x, v.z - o.z) < 2);
       if (same) { o.site = same.id; return; }
       if (!this.canPlace(o.def, o.x, o.z)) return this.done(u);
-      const s = this.raise(o.def, u.owner, o.x, o.z, 0.001);
-      o.site = s.id;
-      this.watch?.({ e: "started", u: s });
+      o.site = this.begin(o.def, u.owner, o.x, o.z).id;
     }
     u.job = { kind: "site", id: o.site };
   }
@@ -812,22 +920,23 @@ export class Sim {
     } else u.hasGoal = false;
   }
 
-  private idle(u: Unit): void {
-    if (u.def.build) {
-      // lend a hand to anything unfinished or damaged within reach, without walking off
-      if ((this.tick + u.id) % 5 === 0 || u.target) {
-        let best: Unit | undefined;
-        this.near(u.x, u.z, u.def.build.range + 40, (v) => {
-          if (v.owner !== u.owner || v === u || gap(u, v) > u.def.build!.range) return;
-          if (v.progress < 1 || (v.hp < v.def.hp - 1 && this.tick - v.lastHit > 30)) if (!best || v.progress < best.progress) best = v;
-        });
-        u.pass = best ? best.id : 0;
-      }
-      const v = this.get(u.pass);
-      if (v && (v.progress < 1 || v.hp < v.def.hp - 1) && gap(u, v) <= u.def.build.range) u.job = { kind: v.progress < 1 ? "site" : "repair", id: v.id };
-      u.hasGoal = false;
-      return;
+  /** A builder that waits lends a hand to anything unfinished or damaged within reach, without walking off. */
+  private lend(u: Unit): void {
+    const { range } = u.def.build!;
+    if ((this.tick + u.id) % 5 === 0 || u.target) {
+      let best: Unit | undefined;
+      this.near(u.x, u.z, range + 40, (v) => {
+        if (v.owner !== u.owner || v === u || gap(u, v) > range) return;
+        if (v.progress < 1 || (v.hp < v.def.hp - 1 && this.tick - v.lastHit > 30)) if (!best || v.progress < best.progress) best = v;
+      });
+      u.pass = best ? best.id : 0;
     }
+    const v = this.get(u.pass);
+    if (v && (v.progress < 1 || v.hp < v.def.hp - 1) && gap(u, v) <= range) u.job = { kind: v.progress < 1 ? "site" : "repair", id: v.id };
+  }
+
+  private idle(u: Unit): void {
+    if (u.def.build) { this.lend(u); u.hasGoal = false; return; }
     if (!u.def.weapon) return;
     const v = this.get(u.target);
     if (u.def.cls === "air") { if (v) this.go(u, v.x, v.z, 0); else u.hasGoal = false; return; }

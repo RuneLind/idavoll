@@ -32,7 +32,7 @@ const PLACE = 8, TURN = 1024, PART = 1000, METAL = 10, BIG = 100, UP = 64;
 
 export interface Head { format: number; seed: number; /** edge of the map in units */ world: number; /** heights along an edge, but for the last */ grid: number; /** edge of a cell in units, and cells along an edge of the map */ cell: number; cols: number; spots: GameMap["spots"]; starts: GameMap["starts"]; types: DefId[] }
 
-const ORDERS = ["move", "attackMove", "patrol", "attack", "guard", "repair", "overcharge", "reclaim", "build"] as const;
+const ORDERS = ["move", "attackMove", "patrol", "attack", "guard", "repair", "overcharge", "reclaim", "build", "hold"] as const; // a new one goes last: a recording has their places in this list
 const JOBS = [null, "site", "repair", "factory", "reclaim"] as const;
 const SHOTS = ["laser", "shell", "arty", "missile", "bomb"] as const;
 
@@ -129,7 +129,7 @@ export class DrawingWriter {
     s[10] = job ? JOBS.indexOf(job.kind) : 0; s[11] = job ? job.id : 0; s[12] = making ? this.types.get(making.def)! + 1 : 0; s[13] = this.types.get(u.def.id)!;
     s[14] = +u.repeat; s[15] = +!!rally; s[16] = rally ? place(rally.x) : 0; s[17] = rally ? place(rally.z) : 0;
   }
-  /** The orders as numbers: for each its kind, and then its place and the goal of its group, or its target, or the building, its place and its site. None when they are as they were. */
+  /** The orders as numbers: for each its kind, and then its place and the goal of its group, or only its place, or its target, or the building, its place and its site. None when they are as they were. */
   private listed(u: Unit, was: number[]): number[] | null {
     const l = this.list;
     l.length = 0;
@@ -137,6 +137,7 @@ export class DrawingWriter {
       l.push(ORDERS.indexOf(o.t));
       if ("target" in o) l.push(o.target);
       else if (o.t === "build") l.push(this.types.get(o.def)!, place(o.x), place(o.z), o.site ?? 0);
+      else if (o.t === "hold") l.push(place(o.x), place(o.z));
       else l.push(place(o.x), place(o.z), place(o.fx ?? o.x), place(o.fz ?? o.z));
     }
     return same(l, was) ? null : l.slice();
@@ -255,6 +256,7 @@ function ordersOf(l: number[], type: (k: number) => DefId): Order[] {
     const t = ORDERS[l[i++]!]!, at = () => l[i++]! / PLACE;
     if (t === "build") { const def = type(l[i++]!), x = at(), z = at(), site = l[i++]!; out.push({ t, def, x, z, ...(site && { site }) }); }
     else if (t === "move" || t === "attackMove" || t === "patrol") out.push({ t, x: at(), z: at(), fx: at(), fz: at() });
+    else if (t === "hold") out.push({ t, x: at(), z: at() });
     else out.push({ t, target: l[i++]! });
   }
   return out;

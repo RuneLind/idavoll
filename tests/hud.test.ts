@@ -568,3 +568,11 @@ test("the buttons for a finger go with who plays, and the last one is a new one 
   const off = bar()[3]; h.ctl.mode = "patrol"; h.draw(); expect([says()[3], bar()[3] === off, $("hint").textContent]).toEqual(["Cancel", false, "Tap patrol points, Queue for several"]);
   h.ctl.mode = null; h.ctl.me = -1; h.draw(); expect($("touch").hidden).toBe(true);
 });
+
+test("an Andvari has a button to hold an area, says when it does, and a Brokk has none", async () => {
+  const { s, b } = setup(), u = s.spawn("armed_engineer", 0, b.x, b.z + 60, 1), small = s.spawn("engineer", 0, b.x + 40, b.z + 60, 1), h = await panel(s, [u]);
+  expect(h.click("Hold area", () => {})).toEqual(["mode hold"]);
+  h.ctl.mode = "hold"; h.draw(); expect($("hint").textContent).toBe("Click the middle of an area to keep extractors in, Shift for several");
+  h.ctl.mode = null; s.issue(0, { c: "order", units: [u.id], order: { t: "hold", x: b.x, z: b.z } }); h.draw(); expect($("info").textContent).toContain("Holding an area");
+  h.ctl.selection = [small]; h.draw(); expect(h.button("Hold area")).toBeUndefined();
+});

@@ -109,7 +109,7 @@ describe("economy and building", () => {
   });
 
   describe.each<{ from: DefId; small: DefId; large: DefId; other: DefId; added: DefId[] }>([
-    { from: "land_factory", small: "scout", large: "tank", other: "raider", added: ["heavy_tank", "sniper", "engineer_2", "heavy_flak"] },
+    { from: "land_factory", small: "scout", large: "tank", other: "raider", added: ["heavy_tank", "sniper", "engineer_2", "heavy_flak", "armed_engineer"] },
     { from: "air_factory", small: "fighter", large: "bomber", other: "bomber", added: ["heavy_fighter", "heavy_bomber"] },
   ])("an upgraded $from", ({ from, small, large, other, added }) => {
     const one = DEFS[from], up = DEFS[one.build!.options.find((id) => DEFS[id].from)!], rich = (s: Sim) => Object.assign(s.players[0]!, { metal: 900, energy: 900 });

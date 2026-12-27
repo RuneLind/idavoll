@@ -430,6 +430,7 @@ describe("whom the text in `who` names, and what the verdict makes of it", () =>
     build:      "t w t r t r w p p p r p r w r w w t w",
     assist:     "t w t r t r w p p p r p r w r w w p w",
     reclaim:    "t w t r t r w p p p r p r w r w w t w",
+    hold:       "t w t r p r w p p p r p r w r w w p w",
     move:       "t w r r t r w p p p t t t w r w w t w",
     attack:     "t w r r t r w p p p t t t w r w w t w",
     patrol:     "t w r r t r w p p p t t t w r w w t w",
@@ -450,7 +451,7 @@ describe("whom the text in `who` names, and what the verdict makes of it", () =>
     f.queue = [{ def: "tank", n: 5 }];
     s.wrecks.set(9999, { id: 9999, def: t.def, x: b.x, z: b.z, heading: 0, metal: 50, full: 50 } as never);
     const [x, its, many, o] = ({
-      build: [e, "engineer", "engineers", { what: "solar", where: "home" }], assist: [e, "engineer", "builders", { what: n(b) }], reclaim: [e, "engineer", "engineers", { where: "home" }],
+      build: [e, "engineer", "engineers", { what: "solar", where: "home" }], assist: [e, "engineer", "builders", { what: n(b) }], reclaim: [e, "engineer", "engineers", { where: "home" }], hold: [put(d, "armed_engineer", 0, b.x + 60, b.z + 90), "armed_engineer", "builders", { where: "home" }],
       move: [t, "tank", "army", { where: "home" }], attack: [t, "tank", "army", { where: "home" }], patrol: [t, "tank", "army", { where: "home" }], focus: [t, "tank", "army", { what: n(foe) }], stop: [t, "tank", "army", {}], squad: [t, "tank", "reserve", { what: "delta" }],
       overcharge: [b, "commander", "commander", { what: n(foe) }], produce: [f, "land factory", "factories", { what: "tank" }], cancel: [f, "land factory", "factories", { what: "tank" }], repeat: [f, "land factory", "factories", {}], rally: [f, "land factory", "factories", { where: "home" }],
     } as Record<string, [Unit, string, string, object]>)[kind]!;

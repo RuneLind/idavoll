@@ -47,17 +47,19 @@ const CMDS: { mode: Mode | "stop"; key: string; label: string; ok: (us: Unit[]) 
   { mode: "stop", key: "S", label: "Stop", ok: () => true },
   { mode: "repair", key: "R", label: "Repair", ok: (us) => us.some((u) => u.def.build) },
   { mode: "reclaim", key: "E", label: "Reclaim", ok: (us) => us.some((u) => u.def.build) },
+  { mode: "hold", key: "H", label: "Hold area", ok: (us) => us.some((u) => u.def.holds) },
   { mode: "overcharge", key: "D", label: "Overcharge", ok: (us) => us.some((u) => u.def.id === "commander") },
 ];
 const HINTS: Record<Mode, string> = {
   attackMove: "Click where to attack", patrol: "Click patrol points, Shift for several", guard: "Click a friendly unit to guard", repair: "Click a friendly unit, site or factory",
   reclaim: "Click a wreck to turn it into metal", overcharge: "Click an enemy near the commander (500 energy)", move: "Click where to go",
+  hold: "Click the middle of an area to keep extractors in, Shift for several",
 };
 
 /** The same for a finger, which clicks and has Shift in its own way. */
 const byFinger = (hint: string) => hint.replace("Click", "Tap").replace("Drag", "Hold and drag").replace("Shift", "Queue").replace("Press V", "Tap your own side, above the minimap,");
 
-const ORDER_NAME: Record<Stop["t"], string> = { move: "Move", attackMove: "Attack towards", patrol: "Patrol", attack: "Attack", overcharge: "Overcharge", guard: "Guard", repair: "Repair", reclaim: "Reclaim", build: "Build" };
+const ORDER_NAME: Record<Stop["t"], string> = { move: "Move", attackMove: "Attack towards", patrol: "Patrol", attack: "Attack", overcharge: "Overcharge", guard: "Guard", repair: "Repair", reclaim: "Reclaim", build: "Build", hold: "Hold area" };
 
 const orderIcons = new Map<string, HTMLCanvasElement | HTMLImageElement>();
 /** Small picture of an order: the building's own symbol, or a sign for the rest. */
@@ -76,6 +78,7 @@ function orderIcon(s: Stop, color: string): CanvasImageSource {
     else if (s.t === "guard") { path(18, 6, 28, 10, 27, 21, 18, 30, 9, 21, 8, 10, 18, 6); }
     else if (s.t === "repair") { path(18, 8, 18, 28); path(8, 18, 28, 18); }
     else if (s.t === "reclaim") { path(18, 6, 18, 21); path(10, 14, 18, 22, 26, 14); path(8, 29, 28, 29); }
+    else if (s.t === "hold") { c.beginPath(); c.arc(18, 18, 13, 0, 7); c.stroke(); path(18, 12, 18, 24); path(12, 18, 24, 18); }
     else { c.beginPath(); c.arc(18, 18, 9, 0, 7); c.stroke(); for (const [a, b, d, e] of [[18, 3, 18, 12], [18, 24, 18, 33], [3, 18, 12, 18], [24, 18, 33, 18]] as const) path(a, b, d, e); }
   }
   orderIcons.set(key, i);
@@ -304,7 +307,7 @@ export class Hud {
 
     const color = TEAM[sel[0]!.owner]!;
     if (u) {
-      const d = type(u), now = !seen ? "" : u.progress < 1 ? `Under construction, ${Math.round(u.progress * 100)}%${next && `, then ${next}`}` : u.making ? `${DEFS[u.making.def].from ? "Becoming a" : "Building"} ${DEFS[u.making.def].name}, ${Math.round(u.making.progress * 100)}%${next && `, then ${next}`}` : u.orders.length ? { move: "Moving", attackMove: "Attacking", patrol: "On patrol", attack: "Attacking", guard: "Guarding", repair: "Repairing or assisting", overcharge: "Overcharging", reclaim: "Reclaiming", build: "Building" }[u.orders[0]!.t] + (u.orders.length > 1 ? `, ${u.orders.length - 1} more queued` : "") : u.owner === ctl.eyes && u.def.build ? "Idle" : "";
+      const d = type(u), now = !seen ? "" : u.progress < 1 ? `Under construction, ${Math.round(u.progress * 100)}%${next && `, then ${next}`}` : u.making ? `${DEFS[u.making.def].from ? "Becoming a" : "Building"} ${DEFS[u.making.def].name}, ${Math.round(u.making.progress * 100)}%${next && `, then ${next}`}` : u.orders.length ? { move: "Moving", attackMove: "Attacking", patrol: "On patrol", attack: "Attacking", guard: "Guarding", repair: "Repairing or assisting", overcharge: "Overcharging", reclaim: "Reclaiming", build: "Building", hold: "Holding an area" }[u.orders[0]!.t] + (u.orders.length > 1 ? `, ${u.orders.length - 1} more queued` : "") : u.owner === ctl.eyes && u.def.build ? "Idle" : "";
       const [, , hp, does] = this.fill("info", `one ${d.id}`, () => [el("h3", { textContent: d.name }), el("p", { textContent: d.role }), el("p"), el("p")]);
       hp!.textContent = seen ? `${Math.ceil(u.hp)} of ${u.def.hp} hit points` : "Out of sight";
       does!.textContent = now;

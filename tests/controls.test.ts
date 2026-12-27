@@ -152,17 +152,17 @@ test("each thing a factory can make has a key of its own, none of them one that 
   for (const d of Object.values(DEFS)) if (d.build && d.cls === "building") {
     const keys = factoryMenu([s.spawn(d.id, 0, e.x + 60, e.z, 1)], 0)!.choices.map((c) => c.key);
     const upgrade = d.build.options.findIndex((id) => DEFS[id].from), units = d.build.options.length - +(upgrade >= 0);
-    expect([d.id, keys]).toEqual([d.id, [...["q", "w", "e", "r", "a", "s", "d", "z", "", ""].slice(0, units), ...(upgrade < 0 ? [] : ["d"])]]); // an upgrade is last, and on D wherever it is. The ninth and tenth units of a factory have no key left: F is full screen, X the army, C the commander, V the view
+    expect([d.id, keys]).toEqual([d.id, [...["q", "w", "e", "r", "a", "s", "d", "z", "", "", ""].slice(0, units), ...(upgrade < 0 ? [] : ["d"])]]); // an upgrade is last, and on D wherever it is. The units of a factory from the ninth on have no key left: F is full screen, X the army, C the commander, V the view
   }
   expect(factoryMenu([s.spawn("forge", 0, e.x + 60, e.z, 1)], 0)!.choices.map((c) => `${c.key} ${c.def}`)).toEqual(["q jotun", "w fenrir"]);
   const heavy = factoryMenu([s.spawn("land_factory_2", 0, e.x + 60, e.z, 1)], 0)!.choices;
-  expect(heavy.map((c) => `${c.key} ${c.def}`)).toEqual(["q engineer", "w scout", "e raider", "r tank", "a artillery", "s flak", "d heavy_tank", "z sniper", " engineer_2", " heavy_flak"]); // what comes later takes no key from what is there
+  expect(heavy.map((c) => `${c.key} ${c.def}`)).toEqual(["q engineer", "w scout", "e raider", "r tank", "a artillery", "s flak", "d heavy_tank", "z sniper", " engineer_2", " heavy_flak", " armed_engineer"]); // what comes later takes no key from what is there
 });
 
 test("the list of keys names each unit that has a button but no key", async () => {
   const { factoryMenu } = await import("../src/input/controls.ts"), { s, e } = setup(), page = await Bun.file(new URL("../index.html", import.meta.url)).text();
   const bare = factoryMenu([s.spawn("land_factory_2", 0, e.x + 60, e.z, 1)], 0)!.choices.filter((c) => !c.key).map((c) => DEFS[c.def].name);
-  expect(page.match(/selected factory\. (.*?) (?:has|have) a button but no key/)?.[1]?.split(" and ")).toEqual(bare);
+  expect(page.match(/selected factory\. (.*?) (?:has|have) a button but no key/)?.[1]?.split(/, | and /)).toEqual(bare);
 });
 
 test("with factories of two levels selected the keys follow the higher one, and each order goes to those that can take it", async () => {
@@ -1192,6 +1192,21 @@ describe("fingers", () => {
     c.setQueue(true); c.setQueue(false); expect(c.overlay.showOrders).toBe(true);
     key("keyup", "Shift", false); expect(c.overlay.showOrders).toBe(false);
   });
+});
+
+test("H tells an Andvari to hold the area around the click, Shift adds one more, and nobody else has the key", async () => {
+  const { s, e } = setup("armed_engineer"), tank = s.spawn("tank", 0, e.x + 40, e.z, 1), h = await hands(s, [e, tank]), press = (key: string) => win.emit("keydown", { key, code: "", target: {}, preventDefault() {} });
+  const [a, b] = s.map.spots.filter((p) => Math.hypot(p.x - e.x, p.z - e.z) > 60) as unknown as [{ x: number; z: number }, { x: number; z: number }], hold = (p: { x: number; z: number }) => ({ t: "hold", x: p.x, z: p.z });
+  press("h"); expect(h.c.mode).toBe("hold");
+  h.over(a); expect(h.c.overlay.area).toEqual(hold(a) as never); // its size is drawn before one clicks
+  h.tap(a, { shiftKey: true }); expect(h.c.mode).toBe("hold"); h.tap(b, { shiftKey: true });
+  expect([e.orders.length, tank.orders.length]).toEqual([2, 0]); expect(e.orders).toMatchObject([hold(a), hold(b)]);
+  h.c.setMode(null); h.over(a); expect(h.c.overlay.area).toBeNull();
+  h.c.select([tank.id]); press("h"); expect(h.c.mode).toBeNull();
+  // with a Sindre beside it the panel shows what the Sindre can build, whichever was selected first
+  const { foreman } = await import("../src/input/controls.ts"), two = s.spawn("engineer_2", 0, e.x, e.z + 40, 1);
+  expect([foreman([e, two], 0)?.id, foreman([two, e], 0)?.id, foreman([e], 0)?.id]).toEqual([two.id, two.id, e.id]);
+  h.c.select([]); h.c.army(); expect(h.c.selection.map((u) => u.id)).toEqual([tank.id]); // a builder does not go along with the army
 });
 
 test("the help says for the upgrade key what can be upgraded", async () => {

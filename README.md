@@ -29,7 +29,7 @@ On the start screen you choose the map by its number, and how large it is. Large
 
 "Begin with" says what both sides have when the match starts: only the commander, or a small economy too. That is 3 extractors and 4 solar arrays, already built, so that you can begin with a land factory.
 
-You start with one commander, the Jarl. It builds extractors on the metal spots, solar arrays for energy, and then factories. A finished land factory or air factory can be upgraded where it stands, and then makes heavier units, a finished extractor can be upgraded to mine twice the metal, and a finished radar to reach much further. The level 2 land factory also makes a heavy builder, the Sindre, and nobody else can start a bastion, a fusion plant or a Forge. A factory takes orders while it is still being built, and begins on them once it stands. Everything you build draws metal and energy little by little while it is being built, so running out slows all of it down. Destroy the enemy's Jarl to win. Lose yours and the match is over.
+You start with one commander, the Jarl. It builds extractors on the metal spots, solar arrays for energy, and then factories. A finished land factory or air factory can be upgraded where it stands, and then makes heavier units, a finished extractor can be upgraded to mine twice the metal, and a finished radar to reach much further. The level 2 land factory also makes a heavy builder, the Sindre, and nobody else can start a bastion, a fusion plant or a Forge. Another builder from there, the Andvari, has a gun. Press H and click, and it holds the area around that place: it builds an extractor on every free metal spot, repairs them, puts up new ones for those that are destroyed, and shoots down those of the enemy to take the spot. It stays away from spots that an enemy tower you know of can hit. A factory takes orders while it is still being built, and begins on them once it stands. Everything you build draws metal and energy little by little while it is being built, so running out slows all of it down. Destroy the enemy's Jarl to win. Lose yours and the match is over.
 
 ![A base with solar arrays, extractors, two land factories and an air factory, while builders put up more](docs/images/base.jpg)
 
@@ -52,6 +52,7 @@ One zoom goes all the way from a single tank to the whole map, where units turn 
 | **Berserk** | heavy tank, slow and tough, that breaks a line of Huskarls |
 | **Ull** | long-range gun that kills Berserks from behind the line, but is fragile and slow to reload |
 | **Sindre** | heavy builder that works three times as fast as a Brokk, and the only one that can start a bastion, a fusion plant or a Forge |
+| **Andvari** | builder with a gun that keeps the extractors in an area going. Alone it beats three Ulvs, but loses to a Huskarl or a laser tower |
 | **Heimdall** | heavy anti-air that lets an army live under bombers, also with fighters around them: one for every three or four aircraft |
 | **Hugin** | fighter, only hits aircraft |
 | **Valkyrie** | bomber, only hits the ground |

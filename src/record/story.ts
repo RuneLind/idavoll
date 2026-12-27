@@ -85,7 +85,7 @@ export interface Story {
 
 /** The two sides, as the menu names them. */
 export const HOUSE = ["Fjord", "Ember"];
-const VERBS: Record<string, string> = { move: "Move to", attackMove: "Attack towards", patrol: "Patrol to", attack: "Attack", overcharge: "Overcharge", guard: "Guard", repair: "Repair or help", reclaim: "Reclaim wreck", build: "Build" };
+const VERBS: Record<string, string> = { move: "Move to", attackMove: "Attack towards", patrol: "Patrol to", attack: "Attack", overcharge: "Overcharge", guard: "Guard", repair: "Repair or help", reclaim: "Reclaim wreck", build: "Build", hold: "Hold the area around" };
 const metalOf = (s: Pick<Story, "info">, type: string) => (Object.hasOwn(s.info.types, type) ? s.info.types[type]!.metal ?? 0 : 0);
 export const typeName = (s: Pick<Story, "info">, type: string): string => (Object.hasOwn(s.info.types, type) && s.info.types[type]!.name) || type;
 /** What it was at that time. */

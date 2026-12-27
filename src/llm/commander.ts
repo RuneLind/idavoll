@@ -405,6 +405,7 @@ export class LlmCommander {
         const p = at(), w = [...sim.wrecks.values()].filter((v) => sim.players[me]!.explored[sim.nav.cell(v.x, v.z)] && Math.hypot(v.x - p.x, v.z - p.z) < 200).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
         return w ? send({ c: "order", units: need(only(this.who(o.who), (u) => u.def.build, "not a builder")), order: { t: "reclaim", target: w.id }, queue: o.queue }) : `no wrecks known near ${o.where}`;
       }
+      case "hold": return send({ c: "order", units: need(only(this.who(o.who), (u) => u.def.holds, "cannot hold an area")), order: { t: "hold", ...at() }, queue: o.queue });
       case "stop": return send({ c: "stop", units: need(this.who(o.who)) });
     }
   }
