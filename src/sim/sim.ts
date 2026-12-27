@@ -118,7 +118,7 @@ export function backOff(p: { x: number; z: number }, v: { x: number; z: number }
 }
 /** Distance to a unit counts from its body, not its centre. */
 export const gap = (u: { x: number; z: number }, v: Unit) => dist(u.x - v.x, u.z - v.z) - v.def.radius * 0.7;
-const shootsGround = (v?: Unit) => !!v?.def.weapon && v.def.weapon.hits !== "air";
+const shootsGround = (v?: Unit) => !!v?.def.weapon && v.def.weapon.hits !== "air" && v.progress >= 1;
 const isBuilding = (v?: Unit) => v?.def.cls === "building";
 const bombReach = (u: Unit, v: Unit) => u.def.weapon!.range + v.def.radius * 0.5;
 /** Seconds ahead in which a bomber keeps its bomb for a building. With 1.5, two on guard broke only about 40 of 120 buildings that had tanks 80 from the edge. */
@@ -780,19 +780,23 @@ export class Sim {
   }
 
   /**
-   * Where it waits: in the middle of the area. If a tower it knows of covers that, at the nearest place on foot that none covers, in the area if
-   * there is one there. It keeps to that place until it has had work to do, and finds another within 30 ticks when a tower covers that too.
+   * Where it waits: in the middle of the area. If a tower it knows of covers that, at the nearest place on foot that none covers: in the area if
+   * there is one there, and not where another one of its side waits. It keeps to that place until it has had work to do, and finds another within
+   * 30 ticks when a tower covers that too.
    */
   private post(u: Unit, o: Extract<Order, { t: "hold" }>): { x: number; z: number } {
-    const { nav } = this, r = u.def.radius * 0.7, near = (p: { x: number; z: number }) => dist(p.x - o.x, p.z - o.z) <= u.def.holds!;
+    const { nav } = this, r = u.def.radius * 0.7;
     if (!this.covered(u.owner, o, r + WAIT)) return o;
     if (o.wait && ((this.tick + u.id) % 30 || !this.covered(u.owner, o.wait, r + CELL))) return o.wait;
+    const others = this.units.flatMap((v) => { const q = v.orders[0]; return v !== u && v.owner === u.owner && q?.t === "hold" && q.wait ? [q.wait] : []; });
     const way = nav.field(Math.max(0, nav.nearestFree(u.x, u.z))).dist;
-    let best: { x: number; z: number } = { x: u.x, z: u.z }, least = Infinity;
+    let best = { x: u.x, z: u.z }, least = Infinity;
     for (let i = 0; i < way.length; i++) {
       if (way[i]! >= INF) continue;
-      const p = nav.center(i), d = way[i]! + (near(p) ? 0 : INF);
-      if (d < least && !this.covered(u.owner, p, r + CELL)) { least = d; best = p; }
+      const p = nav.center(i), near = way[i]! + (dist(p.x - o.x, p.z - o.z) <= u.def.holds! ? 0 : INF);
+      if (near >= least || this.covered(u.owner, p, r + CELL)) continue;
+      const d = near + (others.some((q) => dist(p.x - q.x, p.z - q.z) < 2 * CELL) ? 2 * INF : 0);
+      if (d < least) { least = d; best = p; }
     }
     return (o.wait = best);
   }
@@ -814,7 +818,7 @@ export class Sim {
   }
 
   private hold(u: Unit, o: Extract<Order, { t: "hold" }>): void {
-    // what can shoot it, or will when it is finished, comes before an extractor, and before anything else it shoots at, also when it comes later
+    // what can shoot it comes before an extractor, and before anything else it shoots at, also when it comes later
     if ((this.tick + u.id) % 4 === 0 && !shootsGround(this.get(u.target))) u.target = this.acquire(u, u.def.weapon!.range, shootsGround) || u.target;
     let s = o.at ? this.map.spots.find((q) => q.id === o.at) : undefined, want = s && this.wants(u, s);
     if (!want && o.at) { o.at = undefined; u.hasGoal = false; }
@@ -831,7 +835,8 @@ export class Sim {
       if (want) { o.at = s!.id; o.wait = undefined; u.hasGoal = false; }
     }
     if (!want || !s) {
-      const to = this.post(u, o);
+      const to = this.post(u, o), r = u.def.radius * 0.7;
+      if (u.arrived && this.covered(u.owner, u, r) && !this.covered(u.owner, to, r)) u.hasGoal = false; // it was pushed, or others stood in its way: on it goes
       this.go(u, to.x, to.z, to === o ? WAIT : CELL);
       if (!u.arrived) return;
       // several areas are gone round, as a patrol does with its points

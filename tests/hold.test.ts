@@ -16,8 +16,8 @@ function field(n = 1) {
   const run = (ticks: number, each?: () => void) => { for (let i = 0; i < ticks; i++) { for (const p of s.players) Object.assign(p, { metal: 900, energy: 900 }); s.step(); s.fx.length = 0; each?.(); } };
   const until = (f: () => boolean, max = 4000) => { let i = 0; while (!f() && i++ < max) run(1); return f(); };
   const hold = (p: { x: number; z: number } = at, who = us, queue = false) => s.issue(0, { c: "order", units: who.map((v) => v.id), order: { t: "hold", x: p.x, z: p.z }, queue });
-  /** a tower of the enemy that side 0 has seen, and that does not shoot */
-  const know = (id: DefId, x: number, z: number) => { const w = s["raise"](id, 1, x, z, 1); w.reload = 1e9; s.players[0]!.ghosts.set(w.id, { id: w.id, def: w.def, owner: 1, x: w.x, z: w.z }); return w; };
+  /** a tower of the enemy that side 0 has seen, and that neither shoots nor falls to a few shots */
+  const know = (id: DefId, x: number, z: number) => { const w = s["raise"](id, 1, x, z, 1); w.reload = 1e9; if (w.def.weapon) w.hp = 1e8; s.players[0]!.ghosts.set(w.id, { id: w.id, def: w.def, owner: 1, x: w.x, z: w.z }); return w; };
   return { s, u, us, at, spots, put, mex, own, run, until, hold, know, names: spots.map((p) => p.id).sort() };
 }
 const near = (s: Sim, x: number, z: number): [number, number] => { const c = s.nav.center(s.nav.nearestFree(x, z)); return [c.x, c.z]; };
@@ -111,6 +111,58 @@ describe("an Andvari that holds an area", () => {
     expect([gap(w, t.u) > range, gap(w2, t.u) > range, d2(t.u, t.at) <= R + CELL]).toEqual([true, true, true]);
   });
 
+  test("none of a group stays within reach, whether the tower covers the middle or only comes close, and each has a place of its own", () => {
+    const range = DEFS.laser_tower.weapon!.range;
+    for (const n of [5, 12]) for (const off of [40, range + 45, range + 100]) {
+      const t = field(n); for (const p of t.spots) t.mex(p, 0);
+      t.hold(); t.run(200); const w = t.know("laser_tower", t.at.x, t.at.z + off); t.run(700);
+      expect([n, off, t.us.filter((u) => gap(w, u) <= range).length]).toEqual([n, off, 0]);
+      const at = t.us.map((u) => (u.orders[0] as Extract<Order, { t: "hold" }>).wait!); for (const p of at) for (const q of at) if (p !== q) expect(d2(p, q)).toBeGreaterThan(30);
+    }
+  });
+
+  test("walks out again when it is pushed within reach", () => {
+    const t = field(), range = DEFS.laser_tower.weapon!.range; for (const p of t.spots) t.mex(p, 0);
+    const w = t.know("laser_tower", t.at.x + 30, t.at.z); t.hold(); t.run(300); expect(gap(w, t.u)).toBeGreaterThan(range);
+    const k = (range - 30) / d2(t.u, w), [x, z] = near(t.s, w.x + (t.u.x - w.x) * k, w.z + (t.u.z - w.z) * k); Object.assign(t.u, { x, z }); expect(gap(w, t.u)).toBeLessThan(range);
+    t.run(80); expect(gap(w, t.u)).toBeGreaterThan(range);
+  });
+
+  test("finds another place within three seconds when a tower covers the one it waits at", () => {
+    const t = field(), range = DEFS.laser_tower.weapon!.range; for (const p of t.spots) t.mex(p, 0);
+    t.know("laser_tower", t.at.x + 30, t.at.z); t.hold(); t.run(300); const o = t.u.orders[0] as Extract<Order, { t: "hold" }>, old = o.wait!;
+    const at = t.s.findPlacement("laser_tower", old.x + 40, old.z)!, w = t.know("laser_tower", at.x, at.z); t.run(31); expect(o.wait).not.toBe(old); expect(d2(o.wait!, w)).toBeGreaterThan(range);
+  });
+
+  test("goes by the way on foot, and by no place that it cannot get to", () => {
+    // a wall between it and the place that lies nearest. Closed all the way round, that place is no place at all
+    for (const closed of [false, true]) {
+      const t = field(), range = DEFS.laser_tower.weapon!.range; for (const p of t.spots) t.mex(p, 0);
+      const w = t.know("laser_tower", t.at.x + 30, t.at.z); t.hold(); t.run(300); const p = (t.u.orders[0] as Extract<Order, { t: "hold" }>).wait!, c = Math.floor(p.x / CELL), r = Math.floor(p.z / CELL);
+      const k = (range - 90) / d2(p, w), [x, z] = near(t.s, w.x + (p.x - w.x) * k, w.z + (p.z - w.z) * k);
+      for (let a = -7; a <= 7; a++) for (let b = -7; b <= 7; b++) if (Math.max(Math.abs(a), Math.abs(b)) > 5 && (closed || (a - 6) * (x - p.x) + (b - 6) * (z - p.z) > -1e9 && a * (x - p.x) + b * (z - p.z) > 0)) t.s.map.blocked[(r + b) * COLS + c + a] = 1;
+      t.s.nav.setOccupied([], 0); Object.assign(t.u, { x, z }); t.hold(); t.run(1); const q = (t.u.orders[0] as Extract<Order, { t: "hold" }>).wait!, f = t.s.nav.field(t.s.nav.nearestFree(x, z));
+      expect([closed, t.s.nav.reachable(f, q.x, q.z), t.s.nav.reachable(f, p.x, p.z)]).toEqual([closed, true, !closed]);
+      const foot = (v: { x: number; z: number }) => f.dist[t.s.nav.cell(v.x, v.z)]!; for (let i = 0; i < f.dist.length; i++) { const v = t.s.nav.center(i); if (d2(v, t.at) <= R && d2(v, w) > range + 22) expect(f.dist[i]!).toBeGreaterThanOrEqual(foot(q)); }
+      t.run(500); expect(gap(w, t.u)).toBeGreaterThan(range);
+    }
+  });
+
+  test("stays where it is when a tower covers all that it can get to, and looks for a place only every three seconds", () => {
+    const t = field(), c = Math.floor(t.u.x / CELL), r = Math.floor(t.u.z / CELL); for (const p of t.spots) t.mex(p, 0);
+    const w = t.know("laser_tower", t.at.x + 100, t.at.z + 60); for (let a = -5; a <= 5; a++) for (let b = -5; b <= 5; b++) if (Math.max(Math.abs(a), Math.abs(b)) > 3) t.s.map.blocked[(r + b) * COLS + c + a] = 1;
+    t.s.nav.setOccupied([], 0); const { x, z } = t.u; t.hold(); t.run(5); let ways = 0; const { nav } = t.s, field_ = nav.field; nav.field = function (goal, from) { if (from === undefined) ways++; return field_.call(this, goal, from); };
+    t.run(300); expect([d2(t.u, { x, z }) < CELL, ways, gap(w, t.u) < DEFS.laser_tower.weapon!.range]).toEqual([true, 10, true]);
+  });
+
+  test("mends what stands near also where no place is out of reach, and finds its way from under a factory", () => {
+    const t = field(), c = Math.floor(t.u.x / CELL), r = Math.floor(t.u.z / CELL); for (const p of t.spots) t.mex(p, 0);
+    t.know("laser_tower", t.at.x + 100, t.at.z + 60); for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) if (Math.max(Math.abs(a), Math.abs(b)) > 4) t.s.map.blocked[(r + b) * COLS + c + a] = 1;
+    t.s.nav.setOccupied([], 0); const q = t.s.findPlacement("solar", t.u.x + 30, t.u.z)!, solar = t.s["raise"]("solar", 0, q.x, q.z, 1); expect(gap(t.u, solar)).toBeLessThan(80); solar.hp = 100; t.hold(); expect(t.until(() => solar.hp >= solar.def.hp - 1, 900)).toBe(true);
+    const f = field(); for (const p of f.spots) f.mex(p, 0); const at = f.s.findPlacement("land_factory", f.at.x + 90, f.at.z + 90)!; f.s["raise"]("land_factory", 0, at.x, at.z, 1); Object.assign(f.u, { x: at.x, z: at.z });
+    const w = f.know("laser_tower", f.at.x + 30, f.at.z); f.hold(); f.run(1); expect(d2((f.u.orders[0] as Extract<Order, { t: "hold" }>).wait!, w)).toBeGreaterThan(DEFS.laser_tower.weapon!.range);
+  });
+
   test("stands wholly out of reach, from whichever side it comes, also when the tower only just does not reach the middle", () => {
     const range = DEFS.laser_tower.weapon!.range;
     for (const off of [60, range + 8, range + 25]) for (let i = 0; i < 8; i++) {
@@ -190,12 +242,15 @@ describe("an Andvari that holds an area", () => {
     t.until(() => { if (t.u.target !== solar.id && gap(t.u, solar) < 115) other++; return gap(t.u, solar) > 115 || t.s.detects(0, m) || solar.dead; }); expect(other).toBe(0);
   });
 
-  test("shoots on at the extractor beside what cannot hit it, but first at a tower that is being built", () => {
-    for (const [id, progress, first] of [["aa_tower", 1, false], ["flak", 1, false], ["laser_tower", 0.3, true]] as const) {
-      const t = field(), p = t.spots.find((q) => d2(q, t.at) > 120)!, m = t.mex(p, 1, 1, "mex_2"); for (const q of t.spots) if (q !== p) t.mex(q, 0);
-      t.hold(); expect(t.until(() => m.hp < m.def.hp)).toBe(true); const a = Math.atan2(t.u.x - p.x, t.u.z - p.z), far = DEFS.laser_tower.weapon!.range + 30; // out there it does not cover the spot
-      const at = t.s.findPlacement("aa_tower", p.x + Math.sin(a) * far, p.z + Math.cos(a) * far)!, v = t.s.spawn(id, 1, at.x, at.z, progress); expect([d2(v, p) > far - 15, gap(t.u, v) < 115]).toEqual([true, true]);
-      t.run(20); expect([id, t.u.target === v.id, v.hp < v.def.hp * progress - 1]).toEqual([id, first, first]);
+  test("shoots at the extractor before what cannot hit it, and at who can before all of that", () => {
+    for (const [id, progress] of [["aa_tower", 1], ["flak", 1], ["solar", 1], ["laser_tower", 0.3]] as const) for (const mexToo of [true, false]) {
+      const t = field(), p = t.spots.find((q) => d2(q, t.at) > 120)!, m = t.mex(p, mexToo ? 1 : 0, 1, "mex_2"); for (const q of t.spots) if (q !== p) t.mex(q, 0);
+      t.hold(); if (mexToo) expect(t.until(() => m.hp < m.def.hp)).toBe(true); else t.run(60);
+      const a = Math.atan2(t.u.x - p.x, t.u.z - p.z), far = DEFS.laser_tower.weapon!.range + 30, c = mexToo ? { x: p.x + Math.sin(a) * far, z: p.z + Math.cos(a) * far } : { x: t.u.x + 60, z: t.u.z }; // where the tower does not cover the extractor
+      const at = t.s.findPlacement("aa_tower", c.x, c.z)!, v = t.s.spawn(id, 1, at.x, at.z, progress); expect(gap(t.u, v)).toBeLessThan(115);
+      t.run(8); expect([id, t.u.target === (mexToo ? m : v).id]).toEqual([id, true]);
+      const foe = t.put("tank", 1, t.u.x, t.u.z + 60); t.run(4); expect([id, mexToo, t.u.target === foe.id]).toEqual([id, mexToo, true]);
+      t.put("raider", 1, t.u.x + 30, t.u.z + 30); t.run(20, () => expect(foe.dead || t.u.target === foe.id).toBe(true));
     }
   });
 
