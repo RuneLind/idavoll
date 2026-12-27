@@ -129,8 +129,17 @@ describe("the panel", () => {
     touch = true; expect(folded(await open(["war"]))).toBe(false); kept.clear(); expect(folded(await open(["war"]))).toBe(true);
   });
   test("when the match is over the field goes and the talk stays", async () => {
-    const p = await open(["war"]); p.write("hold"); p.move(p.mine.tank); p.draw(); p.field.focus(); p.sim.over = { winner: 0 }; p.draw();
-    expect([p.box.querySelector("form")!.hidden, p.box.querySelector("label")!.hidden, p.box.querySelector(".hand")!.hidden, p.text("li button").length, doc.activeElement === doc.body, p.panel.slow, p.enter()]).toEqual([true, true, true, 0, true, false, false]); expect(p.text(".me")).toEqual(["You to Tyr: hold"]);
+    const p = await open(["war"]); p.write("hold"); p.move(p.mine.tank); p.draw(); p.sim.over = { winner: 0 }; p.draw();
+    expect([p.box.querySelector("form")!.hidden, p.box.querySelector("label")!.hidden, p.box.querySelector(".hand")!.hidden, p.text("li button").length, p.panel.slow, p.enter()]).toEqual([true, true, true, 0, false, false]); expect(p.text(".me")).toEqual(["You to Tyr: hold"]);
+  });
+  describe("when the match ends while one writes", () => {
+    const end = async () => { const p = await open(["economy", "war"]); p.field.focus(); p.field.value = "a"; p.sim.over = { winner: 0 }; p.draw(); p.draw(); return { ...p, there: () => { p.draw(); return [!p.box.querySelector("form")!.hidden, doc.activeElement === p.field]; } }; };
+    test("the field stays, and the match goes at its own speed", async () => { const p = await end(); expect([...p.there(), p.field.value, p.panel.slow]).toEqual([true, true, "a", false]); });
+    test("it also stays when only the window loses the focus", async () => { const p = await end(); p.field.onblur?.(); expect(p.there()).toEqual([true, true]); });
+    test("it goes when one leaves it, and Enter sends nothing", async () => {
+      const leave: [string, (p: Awaited<ReturnType<typeof end>>) => void][] = [["Enter", (p) => p.send()], ["Esc", (p) => (p.field as unknown as { onkeydown(e: object): void }).onkeydown({ key: "Escape", preventDefault() {}, stopPropagation() {} })], ["the map", () => win.fire("pointerdown", { target: doc.body })], ["a general", (p) => p.rows()[1]!.mouse()]];
+      for (const [how, go] of leave) { const p = await end(), before = p.there(); go(p); expect([how, before, p.there(), p.staff.log.length, p.enter()]).toEqual([how, [true, true], [false, false], 0, false]); p.panel.close(); }
+    });
   });
   test("touches the page only when something has changed", async () => {
     const p = await open(); p.write("hold"); let n = 0; const real = El.prototype.append; El.prototype.append = function (...k) { n++; return real.apply(this, k); };
@@ -149,4 +158,20 @@ test("11: a match that stops while an LLM thinks does not stop for a general", a
 test("where the card of a model stands beside the panel, both begin below metal and energy, as they do in a narrow window", async () => {
   const css = await Bun.file(new URL("../src/ui/style.css", import.meta.url)).text(), top = (rule: RegExp) => /[{ ]top: (\w+)/.exec(rule.exec(css)?.[1] ?? "")?.[1];
   expect([top(/max-width: 1100px\) \{ #top .*?#right (\{[^}]*\})/), top(/#right[^{}]*#llms > \*\) (\{[^}]*width: 468px[^}]*\})/)]).toEqual(["58px", "58px"]);
+});
+describe("the style sheet", () => {
+  const sheet = () => Bun.file(new URL("../src/ui/style.css", import.meta.url)).text();
+  test("folded, the panel shows the last line that is said to you, that you wrote or that the game tells you", async () => {
+    const hidden = /#staff\.folded :is\([^{]*\.talk p:not\(([^)]+)\)/.exec(await sheet())![1]!, p = await open(["economy", "war"]);
+    const shown = () => { p.draw(); const all = p.box.querySelector(".talk")!.querySelectorAll("p"); return all.filter((e) => (hidden === ":last-child" ? e === all.at(-1) : e.className.split(" ").includes(hidden.slice(1)))).map((e) => e.textContent); };
+    p.staff.write("ask", "Njord to Tyr", "one scout"); expect(shown()).toEqual([]);
+    p.staff.write("say", "Njord", "At once."); p.staff.write("ask", "Njord to Tyr", "two scouts"); expect(shown()).toEqual(["Njord: At once."]);
+    p.write("hold"); p.staff.write("ask", "Tyr to Njord", "more metal"); expect(shown()).toEqual(["You to Njord: hold"]);
+    p.staff.write("note", "Tyr", "does not answer: full"); for (let i = 0; i < 50; i++) p.staff.write("ask", "Tyr to Njord", `metal ${i}`); expect(shown()).toEqual(["Tyr does not answer: full"]);
+  });
+  test("folded, a line that is too long is cut at its end, with …", async () => {
+    const css = await sheet(), rules = [...css.matchAll(/(#staff\.folded \.talk[^{]*)\{([^}]*)\}/g)].map((m) => m[2]!).join(";");
+    expect([/-webkit-line-clamp: 2/.test(rules), /max-height: \d/.test(rules)]).toEqual([true, false]);
+  });
+  test("the start screen begins at its top when it is higher than the window", async () => { expect(/#menu \{[^}]*align-content: ([^;]+);/.exec(await sheet())![1]).toBe("safe center"); });
 });

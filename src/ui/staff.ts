@@ -54,14 +54,14 @@ export class StaffPanel {
     const { signal } = this.off, { generals } = staff;
     this.to = generals[0]!.role!;
     // the page takes the focus from what lies here when a button is clicked, but this click gives it to the field, or leaves it there
-    const chooses = (b: HTMLElement, to: string) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = (e) => { e.stopPropagation(); this.to = to; this.input.focus(); }; return b; };
+    const chooses = (b: HTMLElement, to: string) => { b.onmousedown = (e) => { if (!this.over) e.preventDefault(); }; b.onclick = (e) => { e.stopPropagation(); if (this.over) return; this.to = to; this.input.focus(); }; return b; };
     this.rows = generals.map((g) => {
       const st = el("span", { className: "st" }), plan = el("span", { className: "plan" }), { name, title } = g.duty;
       return { g, st, plan, list: el("ul"), sig: "", has: "", row: chooses(el("button", { type: "button", className: "gen", title: `Talk to ${name}` }, el("b", { textContent: name }), el("span", { textContent: ` ${title}` }), st, plan), g.role!) };
     });
     chooses(this.all, "").hidden = generals.length < 2;
     this.form = el("form", {}, this.input, el("button", { textContent: "Send" })) as HTMLFormElement;
-    this.form.onsubmit = (e) => { e.preventDefault(); const text = this.input.value.trim(), named = text ? staff.tell(this.to, text, this.here) : undefined; if (named) this.to = named.role!; this.input.value = ""; this.input.blur(); };
+    this.form.onsubmit = (e) => { e.preventDefault(); const text = sim.over ? "" : this.input.value.trim(), named = text ? staff.tell(this.to, text, this.here) : undefined; if (named) this.to = named.role!; this.input.value = ""; this.input.blur(); };
     this.input.onfocus = () => { if (this.left) this.here = this.where(); this.left = false; };
     this.input.onblur = () => { this.left = document.activeElement !== this.input; }; // when only the window loses the focus the field is still the active element
     this.input.onkeydown = (e) => { if (e.key !== "Escape" || e.isComposing) return; e.preventDefault(); e.stopPropagation(); this.input.blur(); };
@@ -81,8 +81,10 @@ export class StaffPanel {
     window.addEventListener("pointerdown", (e) => { if (!this.box.contains(e.target as Node)) this.input.blur(); }, { signal }); // a tap on the map does not take the focus everywhere
   }
 
+  /** Is one in the field? Then it has the keys, also when the match is over. */
+  get writing(): boolean { return document.activeElement === this.input; }
   /** Is an order being written, for which the match goes slowly? */
-  get slow(): boolean { return this.prefs.slow && !this.over && document.activeElement === this.input; }
+  get slow(): boolean { return this.prefs.slow && !this.sim.over && this.writing; }
 
   private set(to: Partial<StaffPanel["prefs"]>): void {
     Object.assign(this.prefs, to);
@@ -104,7 +106,8 @@ export class StaffPanel {
   /** Call in every frame. Only what has changed is written on the page. */
   update(): void {
     const { staff, sim } = this, { generals } = staff;
-    if (sim.over && !this.over) { this.over = true; this.input.blur(); this.form.hidden = this.slowly.hidden = true; }
+    if (sim.over && !this.over) this.over = this.slowly.hidden = true;
+    if (this.over && !this.form.hidden && !this.writing) this.form.hidden = true;
     for (const r of this.rows) {
       const { g } = r, sig = JSON.stringify([g.state, g.plan, this.to === g.role, this.over]), has = JSON.stringify([this.over, g.orders.map((o) => o.n)]);
       if (has !== r.has) { // only then, or a click on × is lost when the button goes while it is down
@@ -127,7 +130,8 @@ export class StaffPanel {
     }
     if (staff.log.at(-1) === this.last) return;
     this.last = staff.log.at(-1);
-    this.talk.replaceChildren(...staff.log.slice(-40).map((l) => el("p", { className: l.kind }, el("b", { textContent: l.kind === "me" ? `You to ${l.who}: ` : l.kind === "note" ? `${l.who} ` : `${l.who}: ` }), ...this.places(l.text), ...(l.idle ? [el("i", { textContent: " No order given yet." })] : []))));
+    const yours = staff.log.findLastIndex((l) => l.kind !== "ask"), from = Math.max(0, staff.log.length - 40); // the one line that is left when the panel is folded
+    this.talk.replaceChildren(...staff.log.slice(yours < 0 ? from : Math.min(from, yours)).map((l) => el("p", { className: `${l.kind}${l === staff.log[yours] ? " last" : ""}` }, el("b", { textContent: l.kind === "me" ? `You to ${l.who}: ` : l.kind === "note" ? `${l.who} ` : `${l.who}: ` }), ...this.places(l.text), ...(l.idle ? [el("i", { textContent: " No order given yet." })] : []))));
   }
   close(): void { this.off.abort(); this.box.hidden = $("enter").hidden = $("enter-does").hidden = true; this.box.replaceChildren(); }
 }

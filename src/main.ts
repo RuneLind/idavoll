@@ -182,7 +182,8 @@ class Match {
     this.rec.look({ selected: this.ctl.overlay.selected, cam, viewer: this.ctl.overlay.viewer, paused, speed });
     this.panel?.update();
     this.hud.update(dt, { paused: this.paused, speed, waiting });
-    if (this.sim.over && !this.ended) { this.ended = true; setTimeout(() => this === match && this.finish(), 2600); }
+    // the dialog would take the keys from somebody who writes
+    if (this.sim.over && !this.ended && !this.panel?.writing) { this.ended = true; setTimeout(() => this === match && this.finish(), 2600); }
     this.busy = (performance.now() - t0) / 1000;
   }
 
