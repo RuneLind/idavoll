@@ -2,6 +2,7 @@
 import type { GeneralInfo } from "../record/log.ts";
 import type { Recorder } from "../record/recorder.ts";
 import type { Sim } from "../sim/sim.ts";
+import { modelName } from "./choices.ts";
 import { LlmCommander } from "./commander.ts";
 import { throughServer, type Conversation, type Open } from "./conversation.ts";
 import { LlmDriver, type LlmConfig } from "./driver.ts";
@@ -77,7 +78,7 @@ export class TopGeneral extends LlmDriver {
   }
   protected override failed(why: string): void {
     super.failed(why);
-    if (this.fails === 2) this.staff.write("note", "The top general", `does not answer: ${why.slice(0, 200)}`);
+    if (this.fails === 2) this.staff.write("note", modelName(this.cfg.model), `does not answer: ${why.slice(0, 200)}`, { open: true });
   }
   override hear(text: string): void { super.hear(text); this.staff.write("theirs", "", text); }
 }

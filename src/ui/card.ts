@@ -63,7 +63,7 @@ export class Card {
       escapes(input);
       this.box.append(form);
     }
-    this.ask = el("label", {}, this.reveal, human ? "Show its plans (spoils the surprise)" : "Show its plans");
+    this.ask = el("label", {}, this.reveal, `Show ${top ? "its" : "their"} plans${human ? " (spoils the surprise)" : ""}`);
     this.box.append(this.ask, this.told, this.meta);
   }
 
@@ -88,7 +88,7 @@ export class Card {
     this.box.classList.toggle("open", show);
     this.meta.title = models.map((m) => `${m === top ? modelName(top!.cfg.model) : staff.generals.find((g) => g === m)!.post.name}: ${spent([m]) || "no turns yet"}`).join("\n");
     if (show) for (const { row, at } of this.rows) row.show(...at());
-    const lines = staff.log.filter((l) => show || l.kind === "aloud" || l.kind === "theirs"), last = lines.at(-1), sig = `${show} ${all || !secret}`;
+    const lines = staff.log.filter((l) => show || l.kind === "aloud" || l.kind === "theirs" || l.open), last = lines.at(-1), sig = `${show} ${all || !secret}`;
     if ((last === this.last && sig === this.sig) || this.held) return;
     this.last = last; this.sig = sig;
     const over = top ? modelName(top.cfg.model) : "", them = ctl.side < 0 ? "the opponent" : "you";

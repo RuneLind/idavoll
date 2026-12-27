@@ -15,7 +15,7 @@ import { NOT_YOURS, ROLES, fighting, howToAsk, roleBrief, type Leader, type Role
 /** An order in words, without the name it was for. `text`: as the general has it. `fresh`: no report that was answered has had it. */
 export interface Kept { n: number; words: string; text: string; tick: number; fresh: boolean }
 /** One line of the talk. "me": from their leader. "say": to their leader. "ask": to another general. "note": from the game. "aloud" and "theirs": to the opponent, and from it. `idle`: it answers a new order, and nobody has been given an order for that. */
-export interface StaffLine { kind: "me" | "say" | "ask" | "note" | "aloud" | "theirs"; who: string; text: string; at: number; idle?: boolean }
+export interface StaffLine { kind: "me" | "say" | "ask" | "note" | "aloud" | "theirs"; who: string; text: string; at: number; idle?: boolean; /** also for the opponent, who may see no other "note" */ open?: boolean }
 interface Request { from: General; text: string }
 /** What a leader that only gets reports has to be told: that an order is over, or what a general says. */
 export type News = { from: General; tick: number } & ({ n: number; how: Settled | /** it came after its last report */ "late" } | { text: string });
@@ -153,7 +153,7 @@ export class General extends Conversation {
     this.sent = { ...NOTHING };
     this.calledOff = this.calledOff.filter((o) => !o.fresh);
     this.from = this.sim.tick + Math.min(300, 20 * this.fails);
-    if (this.fails === 2) this.staff.write("note", this.post.name, `does not answer: ${why.slice(0, 200)}`);
+    if (this.fails === 2) this.staff.write("note", this.post.name, `does not answer: ${why.slice(0, 200)}`, { open: true });
   }
 
   private obey(): void {
@@ -192,7 +192,7 @@ export class General extends Conversation {
   private say(line: string, idle = false): void {
     this.lately = [...this.lately.slice(-4), line];
     if (hasMark(line)) this.questions.set(line, this.sim.tick);
-    this.staff.write("say", this.post.name, line, idle);
+    this.staff.write("say", this.post.name, line, { idle });
     this.rec?.said({ side: this.side }, line, { by: this.post.id });
     this.staff.news?.({ from: this, tick: this.sim.tick, text: line });
   }
@@ -297,7 +297,7 @@ export class Staff {
     this.rec?.said(g, text.slice(0, 300));
     g.brain.inbox.push(text.slice(0, 300));
   }
-  write(kind: StaffLine["kind"], who: string, text: string, idle = false): void { this.log.push({ kind, who, text, at: this.sim.time, ...(idle && { idle }) }); if (this.log.length > 200) this.log.splice(0, 60); }
+  write(kind: StaffLine["kind"], who: string, text: string, more: Pick<StaffLine, "idle" | "open"> = {}): void { this.log.push({ kind, who, text, at: this.sim.time, ...more }); if (this.log.length > 200) this.log.splice(0, 60); }
 
   // -------------------------------------------------------------------- units
 

@@ -145,7 +145,7 @@ An LLM can play a side in three ways:
 
 A model with generals gets a report every 10 seconds unless you choose something else. In test matches it gave fewer and better orders at that pace than at a quicker one, for half the price. "How it should play" goes to the one on top, or to all three when there is none. "Stop the clock" waits for all of them, and then their reports go out together.
 
-The card at the right edge has all models of a side: what each is at, its plan, its orders in force, and what they say to each other. Against you it shows only what is said to you, until you tick "Show its plans". The − at the top folds it.
+The card at the right edge has all models of a side: what each is at, its plan, its orders in force, and what they say to each other. Against you it shows only what is said to you, and why a model does not answer, until you tick "Show its plans". The − at the top folds it.
 
 Ten minutes cost about this much at API prices:
 

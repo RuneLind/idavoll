@@ -63,7 +63,7 @@ function sidesForm(): void {
       pick("Played by", s.who, [["you", "You"], ["llm", "An LLM"], ["script", "Script AI"]], (v) => { s.who = v as Who; if (v === "you" && other.who === "you") other.who = llm.provider ? "llm" : "script"; }),
     ];
     if (s.who === "script") kids.push(pick("Strength", s.level, [["easy", "Easy: slow, 75% income"], ["normal", "Normal: fair"], ["hard", "Hard: 135% income"]], (v) => (s.level = v as Level)));
-    if (s.who === "llm") kids.push(...modelsForm(s, llm.models, pick, () => save("setup", setup)));
+    if (s.who === "llm") kids.push(...modelsForm(s, llm.models, pick, () => save("setup", setup), !!llm.provider));
     const { mex, solar } = OUTSETS[setup.outset];
     if (s.who === "you") kids.push(el("p", { textContent: mex ? `You start with a commander, ${mex} extractors and ${solar} solar arrays. Build a land factory, then take more metal spots.` : "You start with a commander. Build extractors on the metal spots, solar arrays, then a land factory." }), ...generalsForm(s.generals, models(), pick, (role, model) => { s.generals = { ...s.generals, [role]: model }; }));
     box.replaceChildren(...kids);
@@ -73,6 +73,9 @@ function sidesForm(): void {
   ($("start") as HTMLButtonElement).disabled = uses && !llm.provider;
 }
 function changed(): void { save("setup", setup); sidesForm(); }
+/** The lower row stays at the edge only when the rest is higher than the window: a browser draws letters a shade differently in what can stick. */
+const higher = new ResizeObserver(() => { const m = $("menu"); m.classList.toggle("high", m.scrollHeight > m.clientHeight); });
+for (const e of [$("menu"), ...$("menu").children]) higher.observe(e);
 
 function preview(): void {
   const cv = $<HTMLCanvasElement>("preview"), c = cv.getContext("2d")!, m = generateMap(setup.seed, setup.size), k = 512 / m.size.world;

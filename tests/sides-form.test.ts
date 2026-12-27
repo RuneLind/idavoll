@@ -18,8 +18,8 @@ afterAll(() => NAMES.forEach((k, i) => (was[i] ? Object.defineProperty(g, k, was
 const llm = (more: Partial<Side> = {}): Side => ({ who: "llm", level: "normal", model: OPUS, effort: "low", style: "", gap: 5, ...more }), three = { economy: HAIKU, scouting: HAIKU, war: OPUS };
 
 describe("the start screen of a side that models lead", () => {
-  const form = async (s: Side) => {
-    const { modelsForm } = await import("../src/ui/sides.ts"), draw = () => { const rows: { label: string; value: string; options: [string, string][]; set: (v: string) => void }[] = [], kids = modelsForm(s, MODELS, (label, value, options, set) => { rows.push({ label, value, options, set }); return new El("label") as never; }, () => {}) as unknown as El[]; return { rows, text: kids.map((k) => k.textContent).join("|") }; };
+  const form = async (s: Side, playable = true) => {
+    const { modelsForm } = await import("../src/ui/sides.ts"), draw = () => { const rows: { label: string; value: string; options: [string, string][]; set: (v: string) => void }[] = [], kids = modelsForm(s, MODELS, (label, value, options, set) => { rows.push({ label, value, options, set }); return new El("label") as never; }, () => {}, playable) as unknown as El[]; return { rows, text: kids.map((k) => k.textContent).join("|") }; };
     return { s, draw, choose: (label: string, value: string) => { const r = draw().rows.find((v) => v.label.startsWith(label))!; expect(r.options.map(([v]) => v)).toContain(value); r.set(value); }, value: (label: string) => draw().rows.find((v) => v.label.startsWith(label))?.value };
   };
   test("is one model unless something else is chosen, and can have nobody on top as the last choice", async () => {
@@ -30,7 +30,27 @@ describe("the start screen of a side that models lead", () => {
   test("with nobody on top each general has a model, and there is no pace to choose", async () => {
     const f = await form(llm({ under: { war: HAIKU } })); f.choose("Model", "");
     expect([f.value("Njord"), f.value("Bragi"), f.value("Tyr"), f.value("Reports to it")]).toEqual([OPUS, OPUS, HAIKU, undefined]); for (const r of f.draw().rows.slice(1)) expect(r.options.map(([v]) => v)).toEqual(MODELS);
-    f.choose("Model", HAIKU); expect([f.value("Njord"), f.value("Reports to it"), f.draw().rows[1]!.options[0]![0]]).toEqual([OPUS, "10", ""]);
+    f.choose("Model", HAIKU); expect([f.value("Njord"), f.value("Tyr"), f.value("Reports to it"), f.draw().rows[1]!.options[0]![0]]).toEqual(["", HAIKU, "5", ""]);
+  });
+  test("whoever only looks at three generals gets back what was there before, also after the page was closed", async () => {
+    const { generalsIn } = await import("../src/ui/sides.ts"), led = (s: Side) => generalsIn(s, MODELS).map((x) => `${x.role} ${x.model}`), all = (m: string) => ROLES3.map((r) => `${r} ${m}`);
+    const f = await form(llm()); f.choose("Model", ""); expect(led(f.s)).toEqual(all(OPUS)); f.choose("Model", OPUS); expect([led(f.s), f.value("Reports to it")]).toEqual([[], "5"]);
+    f.choose("Model", ""); const { mend } = await import("../src/ui/sides.ts"), again = await form(JSON.parse(JSON.stringify(f.s))); mend(again.s, MODELS); expect([again.s.model, led(again.s)]).toEqual(["", all(OPUS)]); again.choose("Model", HAIKU); expect([led(again.s), again.value("Reports to it")]).toEqual([[], "5"]);
+    const own = await form(llm()); own.choose("Tyr", HAIKU); own.choose("Reports to it", "3"); own.choose("Model", ""); own.choose("Model", OPUS); expect([led(own.s), own.value("Reports to it")]).toEqual([["war claude-haiku-5-5"], "3"]);
+  });
+  test("a general that was chosen by hand among the three stays when there is a model on top again", async () => {
+    const f = await form(llm()); f.choose("Model", ""); f.choose("Tyr", HAIKU); f.choose("Model", OPUS); expect([f.value("Njord"), f.value("Bragi"), f.value("Tyr"), f.value("Reports to it")]).toEqual(["", "", HAIKU, "10"]);
+  });
+  test("the pace goes back with the last general, unless it was changed by hand", async () => {
+    const f = await form(llm({ gap: 3 })); f.choose("Tyr", HAIKU); f.choose("Njord", HAIKU); f.choose("Tyr", ""); expect(f.value("Reports to it")).toBe("10"); f.choose("Njord", ""); expect(f.value("Reports to it")).toBe("3");
+    f.choose("Tyr", HAIKU); f.choose("Reports to it", "20"); f.choose("Tyr", ""); expect(f.value("Reports to it")).toBe("20");
+    const gone = llm(); (await form(gone)).choose("Tyr", HAIKU); (await import("../src/ui/sides.ts")).mend(gone, [OPUS]); expect(gone.gap).toBe(5);
+  });
+  test("without a way to a model it has the choices of a model that plays alone", async () => {
+    for (const s of [llm(), llm({ under: three }), llm({ model: "", under: three })]) { const { rows, text } = (await form(s, false)).draw(); expect(rows.map((r) => [r.label, r.value, r.options.length])).toEqual([["Model", OPUS, MODELS.length], ["Reports to it", "5", 5]]); expect(text).toContain("How it should play"); expect(text).not.toContain("generals"); }
+  });
+  test("the models of a side are told whether the clock stops while they think", async () => {
+    const { setupOf } = await import("../src/ui/sides.ts"); for (const s of [llm(), llm({ under: three }), llm({ model: "", under: three })]) expect([true, false].map((wait) => setupOf(s, MODELS, wait).wait)).toEqual([true, false]);
   });
   test("a general makes the reports to the top one come every 10 seconds at most, until somebody changes it back", async () => {
     const f = await form(llm({ gap: 3 })); f.choose("Tyr", HAIKU); expect(f.value("Reports to it")).toBe("10"); f.choose("Reports to it", "5"); expect(f.value("Reports to it")).toBe("5"); f.choose("Tyr", ""); expect(f.value("Reports to it")).toBe("5");
@@ -42,7 +62,16 @@ describe("the start screen of a side that models lead", () => {
     expect(read({ under: three })).toEqual([OPUS, ["economy claude-haiku-5-5", "scouting claude-haiku-5-5", "war claude-opus-5-6"]]); expect(read({ model: "", under: three })[0]).toBe("");
     expect(read({ model: "claude-gone-1", under: three })).toEqual([OPUS, []]); expect(read({ model: "", under: { economy: HAIKU, war: HAIKU } })).toEqual([OPUS, []]); expect(read({ model: "", under: { ...three, war: "claude-gone-1" } })).toEqual([OPUS, []]);
     expect(read({ under: { war: "claude-gone-1", air: HAIKU, economy: HAIKU } as never })).toEqual([OPUS, ["economy claude-haiku-5-5"]]);
+    expect(read({ model: "", top: "claude-gone-1", under: { war: HAIKU } })).toEqual([OPUS, []]);
   });
+  test("as long as the server has not said which models there are, what was saved is left alone", async () => {
+    const { mend } = await import("../src/ui/sides.ts"); for (const s of [llm({ model: "claude-gone-1", under: three }), llm({ model: "", under: three }), llm({ under: { war: "claude-gone-1" } })]) { const was = structuredClone(s); mend(s, []); expect(s).toEqual(was); }
+  });
+});
+
+test("the note about the models stays at the lower edge together with the button that starts the match", async () => {
+  const read = (f: string) => Bun.file(new URL(`../${f}`, import.meta.url)).text(), page = await read("index.html"), foot = /<div id="foot">([^]*?)<\/section>/.exec(page)?.[1] ?? "";
+  for (const id of ["llm-note", "start"]) expect(foot).toContain(`id="${id}"`); expect(await read("src/ui/style.css")).toMatch(/\.high #foot \{ position: sticky;/);
 });
 
 describe("the name of a side", () => {
@@ -95,6 +124,17 @@ describe("the card of a side with generals", () => {
   });
   test("of three with nobody on top has no row for one, and Tyr speaks to the opponent", async () => {
     const c = await open({ top: false }); c.all.hear("hello"); c.models.war.next.push({ say: "Go home." }, { say: "Go home." }); await c.on(130); expect(c.said()).toEqual(["You: hello", "Tyr to you: Go home."]); c.show(); expect(c.rows().map((r) => r[0])).toEqual(["Njord", "Bragi", "Tyr"]); expect(c.box.textContent).not.toContain("top general");
+  });
+  test("why a side cannot be reached is said with its plans hidden, by the name that the card has, and no more than that", async () => {
+    const down = () => Object.assign(new Error("Overloaded"), { unasked: true });
+    for (const top of [true, false]) {
+      const c = await open({ top }), { models } = c; models.economy.next.push({ plan: "secret metal" }); if (top) models.top.next.push({ tell: Array.from({ length: 9 }, (_, i) => ({ to: "Tyr", text: `secret ${i}` })) }, down(), down()); models.war.next.push({ plan: "secret tanks", ask: { to: "Njord", text: "secret engineers" } }, down(), down());
+      await c.on(260); expect(c.talk("note").join()).toContain(top ? "secret 0" : "Overloaded"); // an order that was pushed out is a note too
+      expect(c.said()).toEqual(top ? ["Tyr does not answer: Overloaded", "Opus 5.6 does not answer: Overloaded"] : ["Tyr does not answer: Overloaded"]); expect(c.gens().hidden).toBe(true); expect(c.box.querySelector(".talk")!.textContent).not.toContain("secret");
+    }
+  });
+  test("asks for the plans of one or of several", async () => {
+    for (const [top, watch, text] of [[true, false, "Show its plans (spoils the surprise)"], [false, false, "Show their plans (spoils the surprise)"], [true, true, "Show its plans"], [false, true, "Show their plans"]] as const) expect((await open({ top }, watch)).box.querySelector("label")!.textContent).toBe(text);
   });
   test("a place that a finger is on stays until it has been lifted", async () => {
     const c = await open({}, true); await busy(c); c.draw(); const place = c.box.querySelector(".place")!; c.box.onpointerdown!({}); c.staff.write("note", "Tyr", "x"); c.draw(); expect(c.box.contains(place)).toBe(true); c.box.onclick!({}); c.draw(); expect(c.box.contains(place)).toBe(false);
