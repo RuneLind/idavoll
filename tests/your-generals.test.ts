@@ -384,7 +384,7 @@ test("10: an order that comes while a general thinks about its very last report 
   expect(tyr.orders.map((o) => o.words)).toEqual(["hold F7"]); expect(c.talk("note")).toEqual(["Tyr: had its last turn before this order came, so it never got it: “attack H8”"]);
 });
 test("nothing is sent home when the match is over", async () => {
-  const c = camp(["economy"]), { jarl } = c.mine, far = c.sim.map.starts[1]!; c.staff.giveBack(); Object.assign(jarl, { x: far.x, z: far.z }); c.sim.over = { winner: 1 }; c.staff.tick(); expect(jarl.orders).toEqual([]); c.sim.over = null; c.staff.tick(); expect(jarl.orders.length).toBe(1);
+  const c = camp(["economy"]), { jarl } = c.mine, far = c.sim.map.starts[1]!; c.staff.giveBack(); Object.assign(jarl, { x: far.x, z: far.z }); c.sim.over = { winner: 1 }; const told = () => c.g("economy").brain.report().includes("the game has sent it home"); c.staff.tick(); expect([jarl.orders, told()]).toEqual([[], false]); c.sim.over = null; c.staff.tick(); expect([jarl.orders.length, told()]).toEqual([1, true]);
 });
 
 describe("12: a turn that failed has told nobody anything", () => {

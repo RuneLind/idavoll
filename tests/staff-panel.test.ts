@@ -199,5 +199,9 @@ describe("the style sheet", () => {
     const css = await sheet(), rules = [...css.matchAll(/(\.staffed\.folded \.talk[^{]*)\{([^}]*)\}/g)].map((m) => m[2]!).join(";");
     expect([/-webkit-line-clamp: 2/.test(rules), /max-height: \d/.test(rules)]).toEqual([true, false]);
   });
+  test("where there is no room the talk gives way before the orders in force, and your own panel before the card of the opponent", async () => {
+    const css = await sheet(), shrinks = (rule: string) => Number(new RegExp(`(?:^|[}\\s])${rule.replace(/[.#>]/g, "\\$&")} \\{[^}]*?flex: \\d+ (\\d+)`, "m").exec(css)![1]); // how much of what is missing a thing takes on itself, for each pixel of it
+    expect(shrinks(".staffed > .talk") / shrinks(".staffed > .gens")).toBeGreaterThan(1000); expect(shrinks("#staff") / shrinks("#right:has(#staff:not([hidden])) #llms".replace(/[()[\]]/g, "\\$&"))).toBeGreaterThan(1000);
+  });
   test("the start screen begins at its top when it is higher than the window", async () => { expect(/#menu \{[^}]*align-content: ([^;]+);/.exec(await sheet())![1]).toBe("safe center"); });
 });
