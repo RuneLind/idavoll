@@ -14,8 +14,8 @@ export interface Role {
 /** Whoever the generals of a side have over them, in the words that they get. */
 export interface Leader { /** as in "an order from your commander" */ called: string; /** what they have to know of who that is */ about: string }
 
-/** A unit that fights and does nothing else. */
-export const fighting = (u: Unit) => !!u.def.weapon && u.def.cls !== "building" && !u.def.build;
+/** A unit of the army: it fights and does nothing else, or goes along with those that do. */
+export const fighting = (u: Unit) => u.def.cls !== "building" && !u.def.build;
 
 export const ROLES: readonly Role[] = [
   {

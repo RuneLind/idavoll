@@ -297,6 +297,15 @@ test("a side that somebody else plays shows all it has on order, or that of the 
   expect([look(0, false), look(-1, false)]).toEqual([[], []]);
 });
 
+test("a radar that is selected alone shows how far it reaches, and one with a weapon how far it shoots", () => {
+  const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles(), c = sim.commander(0)!, rings: number[] = [];
+  const [vor, radar, tank, brokk] = (["mobile_radar", "radar", "tank", "engineer"] as const).map((id, i) => sim.spawn(id, 0, c.x + 60 + 40 * i, c.z, 1).id) as [number, number, number, number];
+  const scene = staged({ sim, cam, fx, traces: new Traces(sim, fx), routes: new Routes(sim), ...hands(), circle: (_x: number, _z: number, r: number) => { rings.push(r); } });
+  cam.w = 1440; cam.h = 860; cam.jump(c.x, c.z, 400);
+  const look = (...ids: number[]) => { rings.length = 0; draw(scene, 0, false, ids); return [...rings]; };
+  expect([look(vor), look(radar), look(tank), look(brokk), look(vor, tank)]).toEqual([[DEFS.mobile_radar.radar!], [DEFS.radar.radar!], [DEFS.tank.weapon!.range], [], []]);
+});
+
 test("the metal under an extractor nobody has found looks as free from above as any other", () => {
   const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles(), at: string[] = [];
   const scene = staged({ sim, cam, fx, traces: new Traces(sim, fx), routes: new Routes(sim), ...hands(), icons: { begin: () => { at.length = 0; }, end: () => {}, put: (...a: number[]) => { if (a[4] === ICON_SPOT) at.push(`${a[0]} ${a[2]}`); } } });

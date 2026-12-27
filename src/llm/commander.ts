@@ -1,5 +1,5 @@
 import { DEFS, DEF_IDS, isEngineer, offers, oneOf, starts, wasOnce, type DefId } from "../sim/defs.ts";
-import { MAX_ORDERS, REACH, onOrder, type Command, type Order, type Sim, type Unit } from "../sim/sim.ts";
+import { MAX_ORDERS, REACH, onOrder, unarmed, type Command, type Order, type Sim, type Unit } from "../sim/sim.ts";
 import { parsePlace, sectorCenter, sectorOf, spotCalled } from "./places.ts";
 import type { LlmOrder, LlmReply, Unread } from "./schema.ts";
 
@@ -25,7 +25,7 @@ const NAMED = `(${TYPE}\\s*)?${NAME}(\\s*\\b${TYPE}(?!\\s*${NAME})(\\s+${STATE})
  * then without need, so "taken" can have a `why` too. What the model reads in its next report are the `problems`, not this.
  */
 export interface Outcome { order: LlmOrder; got: "taken" | "part" | "refused" | "too many"; why?: string }
-/** For the recording only. Of one order: who did it, who did not and why, what else fell short, the units named by id, the items that named nobody, and other remarks */
+/** For the recording, but for `did`, which `send` goes by. Of one order: who did it, who did not and why, what else fell short, the units named by id, the items that named nobody, and other remarks */
 const untold = () => ({ did: new Set<number>(), missed: new Map<number | string, string>(), short: [] as string[], ids: new Set<number>(), nobody: new Set<string>(), remarks: [] as string[] });
 /** What a general has that a model with a whole side has not. */
 export interface Part {
@@ -73,7 +73,7 @@ export class LlmCommander {
   private sector(x: number, z: number): string { return sectorOf(x, z, this.sim.map.size); }
   private mine(): Unit[] { return this.sim.units.filter((u) => u.owner === this.me && !u.dead); }
   private leads(u: Unit): boolean { return !this.part?.bar(u); }
-  private fighters(us = this.mine()): Unit[] { return us.filter((u) => u.def.weapon && u.def.cls !== "building" && !u.def.build && u.progress >= 1); }
+  private fighters(us = this.mine()): Unit[] { return us.filter((u) => u.def.cls !== "building" && !u.def.build && u.progress >= 1); }
   private squadOf(id: number): string { for (const [n, s] of this.squads) if (s.has(id)) return n; return RESERVE; }
 
   /** The buildings on order, leaving out what these builders have to do. */
@@ -322,7 +322,7 @@ export class LlmCommander {
     const at = () => { const p = parsePlace(sim, me, o.where ?? ""); if (!p) throw new Error(`unknown place "${o.where ?? ""}"`); return p; };
     const need = (us: Unit[]) => { if (!us.length) throw new Error(this.why() || `nobody matches "${o.who ?? ""}"`); return us.map((u) => u.id); };
     const target = () => { const m = /#?(\d+)/.exec(o.what ?? o.where ?? ""); if (!m) throw new Error("needs a target id"); return Number(m[1]); };
-    const { did, missed, short, ids: byId, remarks } = this.told; // nothing here may decide what is done
+    const { did, missed, short, ids: byId, remarks } = this.told; // but for `did` in `send`, nothing here may decide what is done
     /** Those who are of use for this order. The others count as named for nothing, or only those of them that were named by id. */
     const only = (us: Unit[], use: (u: Unit, i: number) => unknown, why: string, named?: Set<number>) => us.filter((u, i) => { if (use(u, i)) return true; if (!named || named.has(u.id)) missed.set(u.id, why); return false; });
     const picked = (ids: number[]) => remarks.push(`the game picked ${ids.map((id) => `#${id}`).join(", ")}`);
@@ -346,11 +346,16 @@ export class LlmCommander {
         c = { ...c, units: units.filter((id) => !this.barred.has(id)) };
         if (!c.units.length) return this.why();
       }
-      const again = c.units.filter((id) => this.ordered.has(id)), first = c.units.filter((id) => !this.ordered.has(id));
-      let err: string | null = null;
-      if (first.length) err = give({ ...c, units: first });
-      if (again.length) err = give({ ...c, units: again, queue: true }) ?? err;
-      if (!err) for (const id of c.units) this.ordered.add(id);
+      // Those with something to do from this answer get the order after that, so in a command of their own. On an attack the unarmed go along with all who took it. When that is two commands, they get theirs last, with the names of those
+      const { units, order } = c, busy = units.filter((id) => this.ordered.has(id)), both = busy.length > 0 && busy.length < units.length;
+      const last = both && /^(attack|attackMove|patrol)$/.test(order.t) ? units.filter((id) => unarmed(sim.get(id)!)) : [];
+      const errs: (string | null)[] = [];
+      for (const late of [false, true]) for (const queue of [false, true]) {
+        const us = units.filter((id) => last.includes(id) === late && busy.includes(id) === queue), mates = late ? units.filter((id) => did.has(id)) : [];
+        if (us.length) errs.push(give({ ...c, units: us, ...(queue && { queue }), ...(mates.length && { with: mates }) }));
+      }
+      for (const id of units) if (did.has(id)) this.ordered.add(id);
+      const err = errs.includes(null) ? null : errs[errs.length - 1]!; // what some of them can do is no failure
       return err;
     };
     /** A command to each factory, until one is refused. */

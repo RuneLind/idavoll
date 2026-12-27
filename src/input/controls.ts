@@ -41,7 +41,9 @@ export function factoryMenu(sel: Unit[], me: number): { maker: Unit; choices: Ch
   const works = all.filter((u) => u.def.build), stand = works.filter((u) => u.progress >= 1);
   const maker = (stand.length ? stand : works.length ? works : all).reduce((a, b) => (b.def.level > a.def.level ? b : a)), own = offers(maker.def);
   const more = new Set(all.flatMap((u) => offers(u.def).filter((d) => DEFS[d].from && !own.includes(d))));
-  return { maker, choices: [...own.map((def, i) => ({ def, key: DEFS[def].from ? UPGRADE_KEY : FACTORY_KEYS[i] ?? "" })), ...[...more].map((def) => ({ def, key: "" }))] };
+  // where an upgrade takes its key, what comes after that place has none. On Z it would be another unit once the factory is upgraded
+  const keys = own.some((d) => DEFS[d].from) ? FACTORY_KEYS.slice(0, FACTORY_KEYS.indexOf(UPGRADE_KEY)) : FACTORY_KEYS;
+  return { maker, choices: [...own.map((def, i) => ({ def, key: DEFS[def].from ? UPGRADE_KEY : keys[i] ?? "" })), ...[...more].map((def) => ({ def, key: "" }))] };
 }
 
 export interface Hooks { speed(step: number): void; pause(): void; help(): void; tree(): void; full(): void; changed(): void; sound(id: SoundId): void }
@@ -170,7 +172,7 @@ export class Controls {
     const u = idle[this.idleAt++ % Math.max(1, idle.length)];
     if (u) { this.select([u.id]); this.scene.cam.flyTo(u.x, u.z, Math.min(this.scene.cam.goal, 480)); }
   }
-  army(): void { this.select(this.sim.units.filter((u) => u.owner === this.me && !u.dead && u.def.weapon && u.def.cls !== "building" && !u.def.build).map((u) => u.id)); }
+  army(): void { this.select(this.sim.units.filter((u) => u.owner === this.me && !u.dead && u.def.cls !== "building" && !u.def.build).map((u) => u.id)); }
 
   /** Per frame: held keys, hover and the placement preview. */
   update(dt: number): void {

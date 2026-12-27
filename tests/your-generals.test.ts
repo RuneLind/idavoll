@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { DEFS, DEF_IDS, SIZES } from "../src/sim/defs.ts";
-import { Sim, type Unit } from "../src/sim/sim.ts";
+import { Sim, type Order, type Unit } from "../src/sim/sim.ts";
 import { sectorCenter, sectorOf, sectorSide } from "../src/llm/places.ts";
 import { buildBrief } from "../src/llm/brief.ts";
 import { throughServer } from "../src/llm/conversation.ts";
@@ -138,6 +138,14 @@ describe("4: a unit that you order is yours", () => {
     expect([two.orders.length, tank.orders.length]).toEqual([1, 0]);
     expect(c.models.war.reports.map((r) => r.text).join()).toContain(`ORDERS THAT FAILED move by #${tank.id},#${two.id} at H8: refused by #${tank.id}: follows your commander now`);
     expect(lines(c, "orders").find((l) => l.orders.length)!.orders).toMatchObject([{ got: "part", why: `not taken by #${tank.id}: follows your commander now` }]);
+  });
+  test("a Vor is Tyr's. Without the others it does not go to attack, and he is told, and one that you have taken stays yours", async () => {
+    const c = camp(["war"]), { tank } = c.mine, vor = c.sim.spawn("mobile_radar", 0, tank.x + 20, tank.z, 1); for (const u of c.sim.units) if (u.owner === 0 && u.def.id === "scout") u.dead = true;
+    await c.quiet(); c.models.war.next.push({ orders: [{ do: "attack", who: "army", where: "H8" }] }); c.staff.tell("war", "go"); await c.on(130);
+    expect([vor, tank].map((u) => [c.staff.leads(u), u.orders[0]?.t])).toEqual([["Tyr", "attackMove"], ["Tyr", "attackMove"]]); expect((vor.orders[0] as { with?: [Unit, Order][] }).with?.map(([u]) => u.id)).toEqual([tank.id]);
+    c.move(tank); await c.on(3); expect(vor.orders).toEqual([]); c.models.war.next.push({ orders: [{ do: "attack", who: "army", where: "H8" }] }); c.staff.tell("war", "again"); await c.on(130);
+    expect(vor.orders).toEqual([]); expect(c.models.war.reports.map((r) => r.text).join()).toContain("ORDERS THAT FAILED attack by army at H8: those units cannot attack");
+    c.move(vor); await c.on(300); expect([vor.orders.length, c.staff.leads(vor)]).toEqual([0, "you"]);
   });
   test("the report says what is not the general's to order", async () => {
     const c = camp(["economy", "war"]); await c.on(2);
