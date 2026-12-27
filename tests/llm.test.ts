@@ -330,8 +330,8 @@ describe("orders", () => {
       go(all[0]!, 0, 6); go(all[1]!, 9, 6); go(all[2]!, 12, 4); s.byId.delete(all[1]!.id); all[1]!.id = 7; const other = s.units.find((u) => u !== all[1] && u.id === 7); if (other) { other.id = 9001; s.byId.set(9001, other); } s.byId.set(7, all[1]!);
       const both = (text: string, has: string) => [[{ who: text }, has], [{ where: text }, has]] as const;
       for (const [more, has] of [
-        ...["A7", "a7", "A-7", "a-7", "A 7", "a 7", "radar in A 7", "radar A-7"].flatMap((t) => both(t, "100")), ...["J7", "J-7", "j 7", "#7 J 7", '"#7"', "'7'", "the radar 7", "ids 7"].flatMap((t) => both(t, "010")), ...["M5", "M 5", "M-5"].flatMap((t) => both(t, "001")),
-        [{ who: `7,${n(2)}` }, "011"], [{ who: [7, all[2]!.id] }, "011"], [{ who: "all", where: "A 7" }, "100"], [{ who: "#7", where: "J-7" }, "010"], [{ who: "ALL RADARS" }, "111"],
+        ...["A7", "a7", "A-7", "a-7", "A 7", "a 7", "radar in A 7", "radar A-7"].flatMap((t) => both(t, "100")), ...["J7", "J-7", "j 7", "#7 J 7", '"#7"', "'7'", "the radar 7", "ids 7"].flatMap((t) => both(t, "010")), ...["M5", "M 5", "M-5", "m 5"].flatMap((t) => both(t, "001")),
+        [{ who: `7,${n(2)}` }, "011"], [{ who: [7, all[2]!.id] }, "011"], [{ who: "all", where: "A 7" }, "100"], [{ who: "#7", where: "J-7" }, "010"], [{ who: "ALL RADARS" }, "111"], [{ who: "RADARS" }, "111"],
       ] as const) {
         set("000"); expect([more, ...say("produce", more)]).toEqual([more, 1, has]);
         set("111"); expect([more, ...say("cancel", more)]).toEqual([more, 1, [...has].map((x) => 1 - +x).join("")]);
