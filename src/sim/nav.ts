@@ -1,7 +1,7 @@
 import { CELL } from "./defs.ts";
 
 const COST = [10, 10, 10, 10, 14, 14, 14, 14];
-const INF = 0x3fffffff;
+export const INF = 0x3fffffff;
 /** What it costs extra to step on a cell: nothing, `NEAR` beside an obstacle so that groups do not scrape along walls, and `WALL` where nobody can go. */
 const NEAR = 7, WALL = 255;
 

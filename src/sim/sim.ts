@@ -1,14 +1,14 @@
 import { BARE, CELL, DEFS, OUTSETS, OVERCHARGE, TICK, UNIT_CAP, USUAL, WRECK_SHARE, offers, wasOnce, oneOf, worth, type DefId, type OutsetName, type SizeName, type UnitDef, type WeaponKind } from "./defs.ts";
 import { generateMap, heightAt, SEA, type GameMap, type MetalSpot } from "./map.ts";
-import { Nav } from "./nav.ts";
+import { INF, Nav } from "./nav.ts";
 import { Rng } from "./rng.ts";
 
 export type Order =
   | { t: "move" | "attackMove" | "patrol"; x: number; z: number; /** shared goal of the group */ fx?: number; fz?: number }
   | { t: "attack" | "guard" | "repair" | "overcharge"; target: number }
   | { t: "reclaim"; target: number }
-  /** Keep extractors on the metal spots around here, until told otherwise. `at`: the spot it is busy with. `shut`: those it could not get to, and until which tick it leaves them alone */
-  | { t: "hold"; x: number; z: number; at?: string; shut?: Record<string, number> }
+  /** Keep extractors on the metal spots around here, until told otherwise. `at`: the spot it is busy with. `shut`: those it could not get to, and until which tick it leaves them alone. `wait`: where it waits when a tower covers the middle */
+  | { t: "hold"; x: number; z: number; at?: string; shut?: Record<string, number>; wait?: { x: number; z: number } }
   | { t: "build"; def: DefId; x: number; z: number; site?: number };
 
 export type Command =
@@ -779,13 +779,22 @@ export class Sim {
     return false;
   }
 
-  /** Where it waits: in the middle of the area. If a tower it knows of covers that, where it is, or else at the nearest metal spot in the area that none covers. Null is where it is. */
-  private post(u: Unit, o: { x: number; z: number }): { x: number; z: number } | null {
-    const r = u.def.radius * 0.7, safe = (p: { x: number; z: number }) => !this.covered(u.owner, p, r + WAIT), near = (p: { x: number; z: number }) => dist(p.x - o.x, p.z - o.z) <= u.def.holds!;
-    if (safe(o)) return o;
-    if (near(u) && !this.covered(u.owner, u, r)) return null;
-    if (u.hasGoal && near({ x: u.gx, z: u.gz }) && safe({ x: u.gx, z: u.gz })) return { x: u.gx, z: u.gz }; // or it could turn round halfway, when another one gets nearer
-    return this.spotsAround(u, o).filter(safe).sort((a, b) => dist(a.x - u.x, a.z - u.z) - dist(b.x - u.x, b.z - u.z))[0] ?? null;
+  /**
+   * Where it waits: in the middle of the area. If a tower it knows of covers that, at the nearest place on foot that none covers, in the area if
+   * there is one there. It keeps to that place until it has had work to do, and finds another within 30 ticks when a tower covers that too.
+   */
+  private post(u: Unit, o: Extract<Order, { t: "hold" }>): { x: number; z: number } {
+    const { nav } = this, r = u.def.radius * 0.7, near = (p: { x: number; z: number }) => dist(p.x - o.x, p.z - o.z) <= u.def.holds!;
+    if (!this.covered(u.owner, o, r + WAIT)) return o;
+    if (o.wait && ((this.tick + u.id) % 30 || !this.covered(u.owner, o.wait, r + CELL))) return o.wait;
+    const way = nav.field(Math.max(0, nav.nearestFree(u.x, u.z))).dist;
+    let best: { x: number; z: number } = { x: u.x, z: u.z }, least = Infinity;
+    for (let i = 0; i < way.length; i++) {
+      if (way[i]! >= INF) continue;
+      const p = nav.center(i), d = way[i]! + (near(p) ? 0 : INF);
+      if (d < least && !this.covered(u.owner, p, r + CELL)) { least = d; best = p; }
+    }
+    return (o.wait = best);
   }
 
   /**
@@ -817,12 +826,12 @@ export class Sim {
         const d = dist(q.x - u.x, q.z - u.z) + (taken.has(q.id) ? 1e6 : 0), w = d < best && this.wants(u, q);
         if (w) { best = d; s = q; want = w; }
       }
-      if (want) { o.at = s!.id; u.hasGoal = false; }
+      if (want) { o.at = s!.id; o.wait = undefined; u.hasGoal = false; }
     }
     if (!want || !s) {
       const to = this.post(u, o);
-      if (to) this.go(u, to.x, to.z, WAIT); else u.hasGoal = false;
-      if (to && !u.arrived) return;
+      this.go(u, to.x, to.z, to === o ? WAIT : CELL);
+      if (!u.arrived) return;
       // several areas are gone round, as a patrol does with its points
       if (u.orders.length > 1) { u.orders.push(o); return this.done(u); }
       return this.lend(u);
