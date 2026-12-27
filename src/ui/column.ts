@@ -10,7 +10,7 @@ const WAY: [Part["kind"], (p: Part) => number][] = [["talk", () => LINES], ["rep
 /** Shares the room among the parts of one column. @param parts in the order in which they give way: those of the opponent, or of the higher card, first @returns how high each of them is */
 export function share(room: number, parts: readonly Part[]): number[] {
   const high = parts.map((p) => p.want); let over = high.reduce((a, b) => a + b, 0) - room;
-  for (const [kind, least] of WAY) parts.forEach((p, i) => { if (p.kind !== kind) return; const gives = Math.max(0, Math.min(over, high[i]! - least(p))); high[i]! -= gives; over -= gives; });
+  for (const [kind, least] of WAY) parts.forEach((p, i) => { if (p.kind !== kind) return; const gives = Math.max(0, Math.min(over, high[i]! - Math.max(0, least(p)))); high[i]! -= gives; over -= gives; });
   return high;
 }
 /** Is there too little room, so that one looks for more elsewhere? A talk that is cut down to its last lines is none of that. */
@@ -25,7 +25,8 @@ export class Column {
   /**
    * Shares the room anew. The style sheet says where the column stands and ends. When all does not fit in one, the cards go
    * beside your panel and the graphs elsewhere (`tight`), and stay there until something is folded or shown or the window
-   * changes, so that nothing goes back and forth. Call in every frame, but not while a button of the mouse or a finger is down on it.
+   * changes, so that nothing goes back and forth. While somebody writes, only such a change moves them. Call in every frame,
+   * but not while a button of the mouse or a finger is down on it.
    */
   arrange(): void {
     const hud = $("hud"), right = $("right"), own = $("staff"), graphs = $("graphs"), bar = $("touch"), cards = [...$("llms").children].filter(shown), mine = shown(own);
@@ -33,20 +34,25 @@ export class Column {
     const state = [innerWidth, innerHeight, open, shown(bar), shown(graphs), mine && own.className, ...cards.map((c) => c.className)].join();
     const below = `${Math.round(box($("clock")).bottom)}px`;
     if (hud.style.getPropertyValue("--below") !== below) hud.style.setProperty("--below", below);
-    if (state !== this.state) { this.state = state; hud.classList.toggle("atop", open); hud.classList.remove("tight"); }
+    const other = state !== this.state;
+    if (other) { this.state = state; hud.classList.toggle("atop", open); hud.classList.remove("tight"); }
     const free = shown(bar) && !open ? box(bar) : null; // the buttons for a finger, unless one lies over them
     /** @returns whether the room is too small */
     const fill = (boxes: Element[], ...also: Element[]): boolean => {
       if (!boxes.length) return false;
       const top = Math.min(...boxes.map((b) => box(b).top)), end = Math.min(box(right).bottom, free && box(boxes[0]!).right > free.left ? free.top - 8 : Infinity);
-      const all = boxes.flatMap((b) => PARTS.flatMap(([kind, path, most]) => [...b.querySelectorAll<HTMLElement>(path)].filter(shown).map((e) => ({ e, kind, want: Math.min(kind === "talk" && !b.classList.contains("staffed") ? 150 : most, e.scrollHeight + 1), one: kind === "list" ? first(e) : undefined, now: box(e).height }))));
+      const all: (Part & { e: HTMLElement; now: number })[] = [];
+      for (const b of boxes) for (const [kind, path, most] of PARTS) for (const e of [...b.querySelectorAll<HTMLElement>(path)].filter(shown)) {
+        if (b.classList.contains("folded")) e.style.maxHeight = ""; // it is as high as it is, and gives nothing
+        else all.push({ e, kind, want: Math.min(kind === "talk" && !b.classList.contains("staffed") ? 150 : most, e.scrollHeight + 1), one: kind === "list" ? first(e) : undefined, now: box(e).height });
+      }
       const rest = [...boxes, ...also].reduce((s, b) => s + box(b).height + 8, -8) - all.reduce((s, p) => s + p.now, 0), room = end - top - rest, high = share(room, all);
       all.forEach(({ e }, i) => { const to = `${Math.floor(high[i]!)}px`; if (e.style.maxHeight !== to) e.style.maxHeight = to; });
       return lacks(room, all, high);
     };
     if (!hud.classList.contains("tight")) {
       const lies = shown(graphs), lack = fill([...cards, ...(mine ? [own] : [])], ...(lies ? [graphs] : []));
-      if (!lack || !(lies || (cards.length && (mine || free))) || document.activeElement?.matches("#right input[type=text]")) return;
+      if (!lack || !(lies || (cards.length && (mine || free))) || (!other && document.activeElement?.matches("#right input[type=text]"))) return;
       hud.classList.add("tight");
     }
     if (mine) fill([own]);
