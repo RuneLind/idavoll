@@ -44,7 +44,7 @@ export function briefParts(sim: Sim, me: number, jarl = "commander", your = "you
     }
     rows.push(s);
   }
-  const { mex, solar } = OUTSETS[sim.outset], opening = mex ? `Both sides begin with ${mex} mex and ${solar} solar, finished, near their ${jarl}. Opening that follows from that: ${jarl} builds land_factory, then more solar` : `Opening that works: ${jarl} builds 3 mex near home, 2 solar, land_factory, more solar`;
+  const { mex, solar } = OUTSETS[sim.outset], one = your === "the" ? `the ${jarl}` : jarl, opening = mex ? `Both sides begin with ${mex} mex and ${solar} solar, finished, near their ${jarl}. Opening that follows from that: ${one} builds land_factory, then more solar` : `Opening that works: ${one} builds 3 mex near home, 2 solar, land_factory, more solar`;
   const home = sim.map.starts[me]!, foe = sim.map.starts[1 - me]!;
   const spots = sim.map.spots
     .map((s) => ({ s, d: Math.hypot(s.x - home.x, s.z - home.z) }))

@@ -3,10 +3,9 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { apiProvider, cliProvider, type Session } from "../server/providers.ts";
 import { LlmDriver } from "../src/llm/driver.ts";
-import { ReplySchema, parseReply, type TurnInfo, type Unread } from "../src/llm/schema.ts";
+import { parseReply, type TurnInfo, type Unread } from "../src/llm/schema.ts";
 import { readLog, type Line, type MatchInfo } from "../src/record/log.ts";
 import { Recorder } from "../src/record/recorder.ts";
 import { Sim, type From } from "../src/sim/sim.ts";
@@ -208,7 +207,7 @@ test("orders that are not a list are one unreadable order, and no orders at all 
   for (const orders of [undefined, null, []]) expect(read(orders)).toEqual([none, []]);
 });
 
-test("with an API key: the text of an answer that cannot be read, and the same words to the model as from the SDK", async () => {
+test("with an API key: the text of an answer that cannot be read, and why", async () => {
   let text = "", stop_reason = "end_turn";
   const stub = Bun.serve({ port: 0, fetch: () => Response.json({ id: "m", type: "message", role: "assistant", model: "x", stop_reason, stop_sequence: null, content: [{ type: "text", text }], usage: { input_tokens: 10, cache_read_input_tokens: 5, output_tokens: 7 } }) });
   const client = new Anthropic({ apiKey: "test", baseURL: stub.url.href, maxRetries: 0 }), s = apiProvider(client).open({ model: "claude-haiku-5-5", effort: "low", system: "" });
@@ -216,9 +215,7 @@ test("with an API key: the text of an answer that cannot be read, and the same w
   try {
     text = '{"plan":"cut';
     const e = (await turn()) as Error & { turn: TurnInfo };
-    const sdk = await client.messages.parse({ model: "claude-haiku-5-5", max_tokens: 9, messages: [], output_config: { format: zodOutputFormat(ReplySchema) } }).catch(String);
-    expect(sdk).toContain("Failed to parse structured output");
-    expect(String(e)).toBe(sdk as string);
+    expect(e.message).toBe("the reply holds no JSON object");
     expect(e.turn).toMatchObject({ text, inTokens: 15, outTokens: 7, costUsd: null });
     text = orders(0).replace(/"orders.*/, '"orders":[]}'); stop_reason = "max_tokens";
     expect(await turn()).toMatchObject({ message: "no usable answer (max_tokens)", turn: { text } });

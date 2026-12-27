@@ -8,7 +8,7 @@ export interface Role {
   id: RoleId; name: string; title: string;
   /** what it leads, for a player and for the other generals */ area: string; tip?: string;
   owns(u: Unit): boolean;
-  /** @param led has it somebody over it? */ duty(led: boolean): string;
+  /** @param led has it somebody over it? all: the generals of the side */ duty(led: boolean, all: readonly Role[]): string;
   /** what it may want from each of the others, as an example of how to ask. The first one that is there is used */ wants: [RoleId, string][];
   /** an order to it, as an example for a top general */ told: string;
 }
@@ -33,7 +33,7 @@ export const ROLES: readonly Role[] = [
   {
     id: "scouting", name: "Bragi", title: "scout master", area: "the scouts",
     owns: (u) => u.def.id === "scout",
-    duty: (led) => `You lead the scouts, and nothing else. Find out what the enemy has and where, and tell ${led ? "what matters" : "the others what matters, in your plan"}, with numbers and sectors: where their army is and where it is going, new factories, aircraft, a giant, extractors that nobody guards. Go around what shoots and keep the scouts alive: use "move", not "attack". Look again at places that have not been seen for a while. With "queue":true a scout gets several stops. You cannot make scouts yourself: when you have none, ask for one, once.`,
+    duty: (led, all) => `You lead the scouts, and nothing else. Find out what the enemy has and where, and tell ${led ? "what matters" : "the others what matters, in your plan"}, with numbers and sectors: where their army is and where it is going, new factories, aircraft, a giant, extractors that nobody guards. Go around what shoots and keep the scouts alive: use "move", not "attack". Look again at places that have not been seen for a while. With "queue":true a scout gets several stops. You cannot make scouts yourself: when you have none, ${all.some((r) => r.id === "war") ? "ask for one" : "say so to your commander"}, once.`,
     wants: [["war", "one scout, please"], ["economy", "a radar at C8, please"]],
     told: "find the factories of the enemy, then follow their army and tell me where it goes",
   },
@@ -54,6 +54,7 @@ export function howToAsk(role: Role, all: readonly Role[]): string {
 
 /** Which corner is which, for whoever hears or writes "the north". */
 const EDGES = "Row 1 is the north edge and row 16 the south edge, column A the west edge and P the east edge: A1 is the north-west corner, P16 the south-east.";
+const JARL = "The Jarl is the unit of type commander, or commander_2 after its upgrade: the one that a side must not lose.";
 const GAME = "Idavoll, a real-time strategy game in the style of Supreme Commander and Beyond All Reason. The game keeps running while you think.";
 
 /** What a general starts with. @param all the generals of the side. leader: null when nobody is over them. style: how the side is to play, for those with nobody over them */
@@ -64,10 +65,10 @@ export function roleBrief(sim: Sim, me: number, role: Role, all: readonly Role[]
   const game = `${economy}\n\n${units}\n\n${map}\n${EDGES}\n\nHOW TO ORDER\nReply with one JSON object and nothing else, with its parts in this order:`;
   if (!leader) {
     const speaks = role.id === "war";
-    return `You are ${role.name}, ${role.title} of one side in ${GAME} You lead the side together with two other generals: ${others}. ${aim}
+    return `You are ${role.name}, ${role.title} of one side in ${GAME} You lead the side together with two other generals: ${others}. ${aim} ${JARL}
 ${style ? `\nHow the three of you are to play this match: ${style}\n` : ""}
 YOUR DUTY
-${role.duty(false)} ${refused}.
+${role.duty(false, all)} ${refused}.
 
 NOBODY IS ABOVE YOU
 No commander gives you orders. In what you lead you decide yourself and at once: do not wait for the others to agree. The end of a report has the plans of the others. Let yours fit with them, and write your own so that they can use it: what you are going for, where and when.
@@ -84,7 +85,7 @@ ${advice}`;
   return `You are ${role.name}, ${role.title} on one side in ${GAME} ${aim}
 
 YOUR DUTY
-${role.duty(true)} ${others ? `Other generals on your side: ${others}.` : `All the rest is led by ${called}.`} ${refused}${leader.takes ? `, and so is one to a unit that follows ${called} now` : ""}.
+${role.duty(true, all)} ${others ? `Other generals on your side: ${others}.` : `All the rest is led by ${called}.`} ${refused}${leader.takes ? `, and so is one to a unit that follows ${called} now` : ""}.
 
 ${from}
 ${about}
@@ -94,7 +95,7 @@ ${others ? `What another general has to do for you goes in "ask", never in "say"
 ` : ""}
 ${game}
 {"say":"to ${called}, or leave it out","orders":[...],"plan":"one short sentence","notes":"memory for yourself, under 40 words","done":[numbers of orders that have been carried out to the end],"re":number of the order that "say" is about${others ? `,${ask}` : ""}}
-Leave out "say", "done", "re"${others ? ' and "ask"' : ""} when there is nothing for them, as in most answers.
+Leave out "say", "done"${others ? ', "re" and "ask"' : ' and "re"'} when there is nothing for them, as in most answers.
 ${orders}
 
 ${advice}`;
@@ -102,14 +103,15 @@ ${advice}`;
 
 /** What a model starts with that has generals under it. @param all its generals */
 export function topBrief(sim: Sim, me: number, all: readonly Role[], style: string): string {
-  const { economy, units, map, orders, tips } = briefParts(sim, me, "Jarl", "the"), n = all.length, own = ROLES.filter((r) => !all.includes(r)), whole = !own.length, example = all.at(-1)!;
+  // that the Jarl stays near home is a rule for Njord only
+  const { economy, units, map, orders, tips } = briefParts(sim, me, "Jarl", "the"), n = all.length, own = ROLES.filter((r) => !all.includes(r)), rest = own.map((r) => r.area.replace("the Jarl near home", "the Jarl")).join(", and "), whole = !own.length, example = all.at(-1)!;
   return `You are the top general of one side in ${GAME} ${whole ? "Three generals under you lead all the units, and you lead them, with words." : `${n === 1 ? "A general under you leads" : "Two generals under you lead"} a part of the units, and you lead the rest yourself.`} Every few seconds you get a REPORT${whole ? "" : " and answer with ORDERS"}. The side wins when the enemy commander is destroyed, and loses when its own is.
 ${style ? `\nHow to play this match: ${style}\n` : ""}
 YOUR GENERALS
 ${all.map((r) => `- ${r.name}, ${r.title}, leads ${r.area}.`).join("\n")}
-The Jarl is the unit of type commander, or commander_2 after its upgrade: the one that a side must not lose.
-${whole ? "" : `You lead ${own.map((r) => r.area).join(", and ")} yourself, as in HOW TO ORDER. An order of yours to a unit that a general leads is refused: tell the general.\n`}Each is a language model like you. Each sees only a report on what it leads, and acts at once and on its own between your words${whole ? ": metal spots are taken, factories kept busy, scouts sent and attackers met without you" : ""}. What they lack is the whole picture and one aim for all of you. That is your work: decide what the side goes for, when and where to attack, what the metal goes to first and when to change, and see in the report if it happens.
-An order has at most 40 words, in plain language, and says what, where and until when, with sectors, metal spots, types and numbers. How it is done is for the general: name no single units, and leave to it what follows from its trade. It stands word for word in every report that general gets until the general has done it or you call it off, so give it once. At most 8 stand for each, and a ninth pushes out the oldest. When you change your mind, call the old order off, or it goes on beside the new one. Before you give one, read the general's plan and your orders in force: when they cover it, give none. A general needs time to carry one out, and too many pull ${n > 1 ? "them apart" : "it apart"}: after the opening one or two in a minute are plenty${n > 1 ? ", for all of them together" : ""}, so most of your answers have none.
+${JARL}
+${whole ? "" : `You lead ${rest} yourself, as in HOW TO ORDER. An order of yours to a unit that a general leads is refused: tell the general.\n`}Each is a language model like you. Each gets a full report on what it leads and a short one on all the rest, and acts at once and on its own between your words${whole ? ": metal spots are taken, factories kept busy, scouts sent and attackers met without you" : ""}. What they lack is the whole picture and one aim for all of you. That is your work: decide what the side goes for, when and where to attack, what the metal goes to first and when to change, and see in the report if it happens.
+An order has at most 40 words, in plain language, and says what, where and until when, with sectors, metal spots, types and numbers. How it is done is for the general: name no single units, and leave to it what follows from its trade. It stands word for word in every report that general gets until the general has done it or you call it off, so give it once. A question is over when it is answered, so write an order without a question mark. At most 8 stand for each, and a ninth pushes out the oldest. When you change your mind, call the old order off, or it goes on beside the new one. Before you give one, read the general's plan and your orders in force: when they cover it, give none. A general needs time to carry one out, and too many pull ${n > 1 ? "them apart" : "it apart"}: after the opening one or two in a minute are plenty${n > 1 ? ", for all of them together" : ""}, so most of your answers have none.
 ${n > 1 ? "They ask each other for what they need. " : ""}What ${n > 1 ? "one" : "it"} says to you stands in the next report. When it is a question, answer it with an order.
 
 ${economy}

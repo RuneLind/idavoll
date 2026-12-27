@@ -18,7 +18,7 @@ export interface Kept { n: number; words: string; text: string; tick: number; fr
 export interface StaffLine { kind: "me" | "say" | "ask" | "note" | "aloud" | "theirs"; who: string; text: string; at: number; idle?: boolean; /** also for the opponent, who may see no other "note" */ open?: boolean }
 interface Request { from: General; text: string }
 /** What a leader that only gets reports has to be told: that an order is over, or what a general says. */
-export type News = { from: General; tick: number } & ({ n: number; how: Settled | /** it came after its last report */ "late" } | { text: string });
+export type News = { from: General; tick: number } & ({ n: number; words: string; how: Settled | /** it came after its last report */ "late" } | { text: string });
 
 /** Ticks. Between two reports: at least, and at most when nothing happens. */
 const LEAST = 20, MOST = 120;
@@ -49,7 +49,7 @@ const ABOUT_ONE = new RegExp(`^\\s*(?:&|['’]s${END}|(?:and|or|needs|wants|asks
 /** The rest of a text that begins with this name. "Tyrs" and "Tyr-gutten" are other words. */
 const afterName = (name: string, text: string): string | undefined => new RegExp(`^\\s*${name}(?!-?[\\p{L}\\p{N}])([^]*)`, "iu").exec(text)?.[1];
 /** At most so many letters of it, up to a word. */
-const upTo = (most: number, s: string) => (s.length <= most ? s : `${s.slice(0, most).replace(/\s+\S*$|.$/s, "")}…`);
+export const upTo = (most: number, s: string) => (s.length <= most ? s : `${s.slice(0, most).replace(/\s+\S*$|.$/s, "")}…`);
 /** Types as a player reads them. */
 const tidy = (s: string, most: number) => s.trim().slice(0, most).replaceAll("_", " ");
 
@@ -100,7 +100,9 @@ export class General extends Conversation {
     if (o.fresh && !this.sent.orders.includes(o)) return;
     this.calledOff.push(o);
   }
-  private settle(o: Kept, how: Settled): void { this.orders = this.orders.filter((v) => v !== o); this.rec?.settled({ side: this.side, role: this.post.id }, o.n, how); this.staff.news?.({ from: this, tick: this.sim.tick, n: o.n, how }); }
+  private settle(o: Kept, how: Settled): void { this.orders = this.orders.filter((v) => v !== o); this.rec?.settled({ side: this.side, role: this.post.id }, o.n, how); this.staff.news?.({ from: this, tick: this.sim.tick, n: o.n, words: o.words, how }); }
+  /** Was there ever an order to it with this number? */
+  had(n: number): boolean { return n > 0 && n <= this.count; }
   /** Asks another general for something. */
   request(g: General, text: string): void { g.requests.push({ from: this, text }); this.rec?.said({ side: this.side, role: g.role }, text, { by: this.post.id }); }
 
@@ -185,21 +187,23 @@ export class General extends Conversation {
     for (const { from, text } of this.requests.splice(0)) staff.unheard(from, [this.post.name], text);
     const late = this.orders.filter((o) => o.fresh);
     this.orders = this.orders.filter((o) => !o.fresh);
-    for (const { n, words } of late) { staff.write("note", this.post.name, `had its last turn before this order came, so it never got it: “${words}”`); staff.news?.({ from: this, tick: sim.tick, n, how: "late" }); }
+    for (const { n, words } of late) { staff.write("note", this.post.name, `had its last turn before this order came, so it never got it: “${words}”`); staff.news?.({ from: this, tick: sim.tick, n, words, how: "late" }); }
   }
   /** A question waits only for the same one, and not for long: it may still need its answer. */
   private isNew(line: string): boolean { return hasMark(line) ? ![...this.questions].some(([q, at]) => this.sim.tick - at < QUIET && sameQuestion(q, line)) : !this.lately.some((l) => alike(l, line)); }
-  private say(line: string, idle = false): void {
+  /** @param to whom it was for, when that is not its leader. Whether it is new does not hang on that */
+  private say(line: string, idle = false, to = ""): void {
+    const said = to ? `for ${to}: ${line}` : line;
     this.lately = [...this.lately.slice(-4), line];
     if (hasMark(line)) this.questions.set(line, this.sim.tick);
-    this.staff.write("say", this.post.name, line, { idle });
-    this.rec?.said({ side: this.side }, line, { by: this.post.id });
-    this.staff.news?.({ from: this, tick: this.sim.tick, text: line });
+    this.staff.write("say", this.post.name, said, { idle });
+    this.rec?.said({ side: this.side }, said, { by: this.post.id });
+    this.staff.news?.({ from: this, tick: this.sim.tick, text: said });
   }
   /** Does it speak for the side? One does, when nobody is over them. */
   get speaks(): boolean { return !this.staff.leader && this.post.id === "war"; }
   /** What nobody else can do for it, so its leader has to know. */
-  tell(text: string): void { const line = tidy(text, 300); if (this.isNew(line)) this.say(line); }
+  tell(text: string, to: string): void { const line = tidy(text, 300); if (this.isNew(line)) this.say(line, false, to); }
 }
 
 /** What has been in sight, by sector: a scout has to know where nobody has looked for long. */
@@ -283,7 +287,7 @@ export class Staff {
   /** A request that these cannot take: whoever leads hears it. The one that asked is told why with nobody over them, or when it named several. */
   unheard(from: General, to: string[], text: string, several = false): void {
     const { leader } = this, others = this.generals.filter((o) => o !== from).map((o) => o.post.name).join(" or "), instead = leader && `so ${leader.called} has it`;
-    if (leader) from.tell(text);
+    if (leader) from.tell(text, upTo(40, to.filter((one) => !/commander|top general/i.test(one) && !this.whom(one).whom.includes(from)).join(" and "))); // the leader itself, or the one that asks, needs no name
     if (!leader || several) for (const one of to) {
       const g = this.whom(one).whom.find((o) => o.spent);
       from.brain.warn(`ask ${one || JSON.stringify(text.slice(0, 60))}: ${g ? `${g.post.name} has no turns left and does nothing more, ${instead ?? "so do without"}` : `${instead ? `there is no such general, ${instead}. ` : ""}"to" is ${others}`}`);

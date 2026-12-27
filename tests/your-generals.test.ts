@@ -49,7 +49,7 @@ describe("1: the game keeps the orders", () => {
       expect(brief).toContain('when the report shows that it has been carried out, or when a newer order takes its place. To have begun is not enough: "build a factory" is done when the factory stands.');
       expect(brief).toContain('answer it in "say": a question is over with that.');
       expect(brief).toContain('"done":[numbers of orders that have been carried out to the end]');
-      expect(brief).toContain(`\nLeave out "say", "done", "re"${all.length > 1 ? ' and "ask"' : ""} when there is nothing for them, as in most answers.\n`);
+      expect(brief).toContain(`\nLeave out "say", "done"${all.length > 1 ? ', "re" and "ask"' : ' and "re"'} when there is nothing for them, as in most answers.\n`);
     }
   });
   test("a ninth pushes out the oldest, and the talk says so", async () => {
@@ -313,7 +313,7 @@ describe("7: they ask each other", () => {
   });
   test("what is asked of nobody there is said to you, once", async () => {
     const c = camp(["economy"]); for (let i = 0; i < 2; i++) { c.models.economy.next.push({ ask: [{ to: "Tyr", text: "make a heavy_tank" }] }); c.staff.tell("economy", "go"); await c.on(2); }
-    expect(c.talk("say")).toEqual(["Njord: make a heavy tank"]); expect(lines(c, "said").filter((l) => l.by === "economy")).toMatchObject([{ to: 0, text: "make a heavy tank" }]); expect(lines(c, "said").at(-1)!.role).toBe("economy");
+    expect(c.talk("say")).toEqual(["Njord: for Tyr: make a heavy tank"]); expect(lines(c, "said").filter((l) => l.by === "economy")).toMatchObject([{ to: 0, text: "for Tyr: make a heavy tank" }]); expect(lines(c, "said").at(-1)!.role).toBe("economy");
   });
   test("what a general only says goes to its leader, also when it names another general", async () => {
     const c = camp(["economy", "war"]); c.staff.tell("economy", "scout"); c.models.economy.next.push({ say: "I ask Tyr for a scout" }); await c.on(30);
@@ -382,7 +382,7 @@ test("10: after its last turn what a general led is yours, and so are the reques
   expect(c.mine.tank.orders.length).toBe(1); // the last one still counts
   expect([tyr.state, c.staff.whose(c.mine.tank), c.staff.taken]).toEqual(["turn limit reached", "", 0]); c.move(c.mine.tank); expect(c.staff.taken).toBe(0);
   economy.next.push({ ask: [{ to: "Tyr", text: "a scout please" }] }); c.staff.tell("economy", "scout"); await c.on(300);
-  expect(war.reports.length).toBe(1); expect(c.talk("say")).toEqual(["Njord: a scout please"]);
+  expect(war.reports.length).toBe(1); expect(c.talk("say")).toEqual(["Njord: for Tyr: a scout please"]);
   c.staff.tell("war", "go on"); expect(c.talk("note")).toEqual(["Tyr: can take no more orders: the turn limit is reached"]); expect(tyr.orders.length).toBe(1);
   c.staff.tell("", "all of you"); expect(c.g("economy").orders.length).toBe(2); expect(c.talk("note").slice(1)).toEqual(["Tyr: can take no more orders: the turn limit is reached"]); // whoever writes to all may count on each of them
 });

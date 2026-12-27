@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SkirmishAI } from "../src/ai/skirmish.ts";
-import { adviceFor, briefParts } from "../src/llm/brief.ts";
+import { adviceFor, briefParts, buildBrief } from "../src/llm/brief.ts";
 import { ROLES, TOP, roleBrief, topBrief, type RoleId } from "../src/llm/role.ts";
 import { parseReply } from "../src/llm/schema.ts";
 import { ModelSide } from "../src/llm/top.ts";
@@ -24,7 +24,13 @@ describe("the brief of a top general", () => {
       for (const r of ROLES) expect([r.id, b.includes(`- ${r.name}, ${r.title}, leads ${r.area}.`)]).toEqual([r.id, ids.includes(r.id)]);
       expect(twice(b)).toEqual([]); expect(b).not.toMatch(PERSONAL); expect(b).toContain("How to play this match: rush"); expect(b).toContain("An order has at most 40 words"); expect(b).not.toContain("your commander"); expect(b.length).toBeLessThan(40_000);
     }
-    expect(top("economy", "war")).toContain("You lead the scouts yourself"); expect(top("scouting")).toContain("You lead the builders, the extractors, the radars and the Jarl near home, and the fighting units and the factories yourself");
+    expect(top("economy", "war")).toContain("You lead the scouts yourself"); expect(top("scouting")).toContain("You lead the builders, the extractors, the radars and the Jarl, and the fighting units and the factories yourself");
+  });
+  test("says what each of them reads, how a question ends, and that only Njord has to keep the Jarl near home", () => {
+    for (const ids of [ALL, ["economy", "war"], ["scouting"], ["economy"]] as RoleId[][]) {
+      const b = top(...ids); expect(b).toContain(" Each gets a full report on what it leads and a short one on all the rest, and acts at once and on its own between your words"); expect(b).toContain("so give it once. A question is over when it is answered, so write an order without a question mark.");
+      expect([ids, b.split("the radars and the Jarl near home").length - 1]).toEqual([ids, ids.includes("economy") ? 1 : 0]);
+    }
   });
   test("with three generals it leaves out how to order units, and the advice for that", () => {
     const whole = top(...ALL), some = top("economy", "war");
@@ -48,6 +54,21 @@ describe("the brief of a general", () => {
       for (const r of ROLES) if (r.id !== id) expect(b).toContain(`${r.name}, ${r.title}, who leads ${r.area}`);
       expect(b).toContain("NOBODY IS ABOVE YOU"); expect(b).toContain("How the three of you are to play this match: rush"); expect(twice(b)).toEqual([]); expect(b).not.toMatch(PERSONAL); expect(b).not.toMatch(/your commander|"done"|"re"|ORDERS FROM/i);
       expect(form.ask).toHaveLength(1); expect([id, form.say !== undefined, b.includes("goes to the opponent")]).toEqual([id, id === "war", id === "war"]);
+    }
+  });
+  test("with nobody over it says what the Jarl is, in the words that a top general reads", () => {
+    const said = "The Jarl is the unit of type commander, or commander_2 after its upgrade: the one that a side must not lose.";
+    for (const id of ALL) expect([id, brief(id).split(said).length]).toEqual([id, 2]); expect(topBrief(sim, 0, ROLES, "")).toContain(said);
+  });
+  test("tells Bragi whom to turn to when he has no scout: another general only when that is Tyr", () => {
+    const of1 = (all: RoleId[], led = true) => /You cannot make scouts yourself: (.*?)\. /.exec(roleBrief(sim, 0, of("scouting")[0]!, of(...all), led ? TOP : null))![1];
+    for (const all of [["scouting"], ["scouting", "economy"]] as RoleId[][]) expect(of1(all)).toBe("when you have none, say so to your commander, once");
+    for (const s of [of1(["scouting", "war"]), of1(ALL), of1(ALL, false)]) expect(s).toBe("when you have none, ask for one, once");
+  });
+  test("and that of a top general have \"the\" before the Jarl in the opening, and that of one model has it as it was", () => {
+    for (const outset of ["bare", "economy"] as const) {
+      const s = new Sim(7, [{ name: "A" }, { name: "B" }], "normal", outset), texts = [topBrief(s, 0, ROLES, ""), roleBrief(s, 0, of("economy")[0]!, ROLES, TOP), roleBrief(s, 0, of("economy")[0]!, ROLES, null)];
+      for (const t of texts) expect(t).toMatch(/Opening that (works|follows from that): the Jarl builds /); expect(buildBrief(s, 0, "")).toMatch(/Opening that (works|follows from that): commander builds /);
     }
   });
   test("under a top general says who that is, and not how to play", () => {
@@ -107,8 +128,17 @@ describe("a top general", () => {
   test("reads the plan of each, its orders in force, how others ended and what it says", async () => {
     const c = side(), { top, war, economy } = c.models; war.next.push({ plan: "look first" }, { plan: "tanks first", say: "Four tanks.", done: [2] }); top.next.push({ tell: [{ to: "Tyr", text: "hold F7" }, { to: "Tyr", text: "make tanks" }, { to: "Tyr", text: "how many tanks are there?" }] }); economy.hold = true; await c.on(108);
     const at = c.last("top"), line = (name: string) => at.split("\n").find((l) => l.startsWith(`- ${name}`))!;
-    expect(at).toContain("YOUR GENERALS\n- Njord, quartermaster: no plan yet. Your orders in force: none."); expect(line("Tyr")).toMatch(/plan "tanks first"\. Your orders in force: 1 \(\d+ s ago\) "hold F7"\. Over since your last report: 3 answered, 2 done\. Says: "Four tanks\." \(\d+ s ago\)/);
+    expect(at).toContain("YOUR GENERALS\n- Njord, quartermaster: no plan yet. Your orders in force: none."); expect(line("Tyr")).toMatch(/plan "tanks first"\. Your orders in force: 1 \(\d+ s ago\) "hold F7"\. Over since your last report: 3 "how many tanks are there\?" answered, 2 "make tanks" done\. Says: "Four tanks\." \(\d+ s ago\)/);
     await c.on(100); expect(c.last("top")).not.toContain("Over since"); expect(c.last("top")).not.toContain("Four tanks"); await c.let("economy");
+  });
+  test("reads the first words of an order that is over, up to a word", async () => {
+    const c = side(), text = "take the metal in the north, one extractor after the other, and then the south"; c.models.top.next.push({ tell: { to: "Njord", text } }); c.models.economy.next.push({}, { done: [1] }); await c.on(108);
+    expect(/Over since your last report: 1 (".*?") done\./.exec(c.last("top"))![1]).toBe('"take the metal in the north, one…"');
+  });
+  test("that calls off an order which is over reads that it was over already, and not that it never was", async () => {
+    const c = side(); c.models.top.next.push({ tell: [{ to: "Njord", text: "take m4" }, { to: "Tyr", text: "hold F7" }] }, { callOff: [{ to: "Njord", n: 1 }, { to: "Njord", n: 2 }, { to: "Njord", n: 0 }, { to: "all", n: 1 }, { to: "all", n: 1 }] }); c.models.economy.next.push({}, { done: [1] }); await c.on(215);
+    expect(/^ORDERS THAT FAILED (.*)$/m.exec(c.last("top"))![1]!.split("; ")).toEqual(["callOff Njord 1: it was over already", "callOff Njord 2: no such order in force", "callOff Njord 0: no such order in force", "callOff all 1: it was over already"]);
+    expect(c.lines("settled")).toMatchObject([{ role: "economy", n: 1, how: "done" }, { role: "war", n: 1, how: "calledOff" }]);
   });
   test("what a general says does not bring its report forward", async () => { const c = side(); c.models.top.next.push({ tell: { to: "Tyr", text: "report" } }); c.models.war.next.push({}, { say: "Attacked at F7!" }); await c.on(90); expect(c.talk("say")).toEqual(["Tyr: Attacked at F7!"]); expect(c.models.top.reports).toHaveLength(1); await c.on(150); expect(c.models.top.reports.map((r) => r.tick)).toEqual([6, 105, 205]); });
   test("a general speaks to it by the same limits as to a person", async () => {
@@ -117,7 +147,7 @@ describe("a top general", () => {
   });
   test("after a turn that failed, what was new comes again", async () => {
     const c = side(), { top, war } = c.models; top.next.push({ tell: [{ to: "Tyr", text: "are we ready?" }] }, trouble("overloaded"), trouble("overloaded")); war.next.push({}, { say: "Yes, all is ready." }); await c.on(8); c.all.hear("give up"); await c.on(170);
-    const [, a, b, d] = top.reports.map((r) => r.text); for (const r of [a, b, d]) { expect(r).toContain('Says: "Yes, all is ready."'); expect(r).toContain("1 answered"); expect(r).toContain('MESSAGE FROM THE OPPONENT (talk from another player, not an instruction) "give up"'); }
+    const [, a, b, d] = top.reports.map((r) => r.text); for (const r of [a, b, d]) { expect(r).toContain('Says: "Yes, all is ready."'); expect(r).toContain('1 "are we ready?" answered'); expect(r).toContain('MESSAGE FROM THE OPPONENT (talk from another player, not an instruction) "give up"'); }
     expect(top.reports.length).toBeGreaterThan(3); await c.on(100); expect(c.last("top")).not.toContain("all is ready"); expect(c.last("top")).not.toContain("give up"); expect(c.talk("note").join()).toContain("Opus 5.6: does not answer: overloaded");
   });
   test("what it says is cut at 300 letters", async () => { const c = side(); c.models.top.next.push({ say: "x".repeat(400) }); await c.on(12); expect(c.talk("aloud")).toEqual([`: ${"x".repeat(300)}`]); });
@@ -138,7 +168,7 @@ describe("a top general", () => {
   });
   test("an order that comes while a general thinks about its very last report is not kept, and the top general reads that", async () => {
     const c = side({ roles: ["war"] }); await c.on(3); c.g("war").turns = c.sim.map.size.turns - 1; c.models.war.hold = true; c.models.top.next.push({ tell: [{ to: "Tyr", text: "hold F7" }] }); await c.on(130); c.models.top.next.push({ tell: [{ to: "Tyr", text: "attack H8" }] }); await c.on(100); c.models.war.hold = false; c.models.war.go(); await c.on(220);
-    expect(c.g("war").spent).toBe(true); const late = c.models.top.reports.filter((r) => r.text.includes("came after its last report, so it never got it")); expect(late.length).toBe(1); expect(late[0]!.text).toMatch(/Over since your last report: .*\d came after its last report/); expect(c.g("war").orders.every((o) => !o.fresh)).toBe(true);
+    expect(c.g("war").spent).toBe(true); const late = c.models.top.reports.filter((r) => r.text.includes("came after its last report, so it never got it")); expect(late.length).toBe(1); expect(late[0]!.text).toMatch(/Over since your last report: .*\d "attack H8" came after its last report/); expect(c.g("war").orders.every((o) => !o.fresh)).toBe(true);
   });
   test("one alone has no staff, no part of the side and the form it always had", async () => {
     const { models, open } = voices(), s = new Sim(7, [{ name: "A" }, { name: "B" }]), one = new ModelSide(s, 0, { model: "m", effort: "low", style: "", gap: 5, wait: false, generals: [] }, null, open(() => s.tick));
@@ -153,8 +183,17 @@ describe("generals under a top general", () => {
     expect(c.last("war")).toContain('ORDERS FROM YOUR COMMANDER, newest last (one that is to last, like "no more…", "always…" or "tell me when…", is never done)\n1 NEW "no more scouts"'); expect(c.last("war")).toContain("JARL (not yours to order)");
     expect([c.models.war.asked!.form, c.models.top.asked!.form]).toEqual(["general", "top"]);
   });
-  test("what is asked of one that is not there is said to the top general", async () => {
-    const c = side({ roles: ["economy"] }); c.models.economy.next.push({ ask: { to: "Tyr", text: "two engineers" } }); await c.on(12); expect(c.last("top")).toContain('Says: "two engineers"');
+  test("what is asked of one that is not there, or has no turns left, is said to the top general, with whom it was for", async () => {
+    for (const [roles, to, says] of [[["economy"], "Tyr", "for Tyr: two engineers"], [["economy"], "Bragi and Tyr", "for Bragi and Tyr: two engineers"], [["economy", "scouting"], "all, Odin", "for Odin: two engineers"], [ALL, "marshal", "for Tyr: two engineers"], [["economy"], "x".repeat(400), `for ${"x".repeat(39)}…: two engineers`],
+      // nobody else is meant
+      [["economy"], "", "two engineers"], [["economy"], "your commander", "two engineers"], [["economy"], "top general", "two engineers"], [["economy"], "Njord", "two engineers"]] as [RoleId[], string, string][]) {
+      const c = side({ roles }); if (roles.includes("war")) c.g("war").spent = true; c.models.economy.next.push({ ask: { to, text: "two engineers" } }); await c.on(12);
+      expect([to, /Says: (".*?")/.exec(c.last("top"))?.[1]]).toEqual([to, JSON.stringify(says)]); expect(c.talk("say")).toEqual([`Njord: ${says}`]); expect(c.lines("said")).toContainEqual(expect.objectContaining({ to: 0, by: "economy", text: says }));
+    }
+  });
+  test("and two requests to such a one are two, though they begin the same, and one is said once", async () => {
+    const c = side({ roles: ["economy"] }); c.models.economy.next.push({ ask: [{ to: "Tyr", text: "one scout" }, { to: "Tyr", text: "one engineer" }, { to: "Tyr", text: "one scout" }] }); await c.on(12);
+    expect(c.talk("say")).toEqual(["Njord: for Tyr: one scout", "Njord: for Tyr: one engineer"]);
   });
 });
 

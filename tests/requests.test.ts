@@ -1,8 +1,10 @@
 /** What a model asks of another general, or tells one, in every form that is read. */
 import { describe, expect, test } from "bun:test";
+import Anthropic from "@anthropic-ai/sdk";
 import { apiProvider } from "../server/providers.ts";
 import { callings, requests } from "../src/llm/loose.ts";
 import type { RoleId } from "../src/llm/role.ts";
+import type { Form } from "../src/llm/schema.ts";
 import { side } from "./sides.ts";
 import { camp } from "./staff.ts";
 
@@ -47,10 +49,33 @@ describe('"No." is an answer', () => {
     expect(c.talk("ask")).toEqual(["Njord to Bragi: is m4 free?", "Bragi to Njord: No.", "Njord to Bragi: and is there a radar at H8?", "Bragi to Njord: No."]);
   });
   test("of a top general to one of its own", async () => { const c = side(); c.models.top.next.push({ tell: { to: "Tyr", text: "No." } }); await c.on(12); expect(c.last("war")).toContain('1 NEW "No."'); });
-  test("over the API too, where the form is binding, and one with nothing filled in asks for nothing", async () => {
-    const answer = { plan: "", orders: [], ask: [{ to: "Njord", text: "No." }, { to: "none", text: "none" }, { to: "Tyr", text: "" }] }, client = { messages: { create: async () => ({ content: [{ type: "text", text: JSON.stringify(answer) }], stop_reason: "end_turn", usage: {} }) } };
-    const { reply } = await apiProvider(client as never).open({ model: "claude-haiku-5-5", effort: "low", system: "", form: "general" }).turn("");
-    expect([reply.ask, reply.lost]).toEqual([[{ to: "Njord", text: "No." }], { ask: [{ to: "Tyr", text: "" }] }]);
+});
+
+describe("with an API key", () => {
+  const good = { do: "stop", who: "army" };
+  /** One turn with a model that answers this. */
+  const turn = async (text: string | null, form: Form = "one", stop_reason = "end_turn") => {
+    let sent = ""; const stub = Bun.serve({ port: 0, async fetch(req) { sent = await req.text(); return Response.json({ id: "m", type: "message", role: "assistant", model: "x", stop_reason, stop_sequence: null, content: text === null ? [] : [{ type: "text", text }], usage: { input_tokens: 3, output_tokens: 2 } }); } });
+    const s = apiProvider(new Anthropic({ apiKey: "test", baseURL: stub.url.href, maxRetries: 0 })).open({ model: "claude-haiku-5-5", effort: "low", system: "", form });
+    try { return { got: await s.turn("r").then((r) => r, (e: Error) => e), again: await s.turn("r").then(() => JSON.parse(sent).messages.length, () => JSON.parse(sent).messages.length), sent: JSON.parse(sent) }; } finally { s.close(); void stub.stop(true); }
+  };
+  test("something small in the wrong form costs only itself", async () => {
+    for (const [form, wrote, reply, unread] of [
+      ["top", { tell: { to: "Tyr", text: "hold F7" } }, { tell: [{ to: "Tyr", text: "hold F7" }] }, 0], ["one", { orders: [good, { do: "produce", what: "tank", count: "2" }] }, {}, 1], ["one", { orders: [{ do: "dance" }, good] }, {}, 1], ["one", { say: null }, {}, 0],
+      ["general", { done: "1, 2", re: "#1" }, { done: [1, 2], re: 1 }, 0], ["council", { ask: [{ to: "Njord", text: "No." }, { to: "Tyr", text: "" }] }, { ask: [{ to: "Njord", text: "No." }], lost: { ask: [{ to: "Tyr", text: "" }] } }, 0],
+    ] as [Form, object, object, number][]) {
+      const { got, again } = await turn(JSON.stringify({ plan: "p", orders: [good], ...wrote }), form);
+      expect([wrote, got]).toMatchObject([wrote, { reply: { plan: "p", orders: [good], ...reply } }]); expect([wrote, (got as { unread: unknown[] }).unread.length, again]).toEqual([wrote, unread, 3]);
+    }
+  });
+  test("one that was refused, cut off or empty is a failed turn, and the conversation goes on without it", async () => {
+    const whole = JSON.stringify({ plan: "p", orders: [good] });
+    for (const [text, stop, why] of [["I cannot do that.", "refusal", "no usable answer (refusal)"], [null, "refusal", "no usable answer (refusal)"], [whole, "max_tokens", "no usable answer (max_tokens)"], [whole.slice(0, -4), "max_tokens", "no usable answer (max_tokens)"], [null, "end_turn", "no usable answer (end_turn)"], ["", "end_turn", "no usable answer (end_turn)"], ["no", "end_turn", "the reply holds no JSON object"]] as [string | null, string, string][]) {
+      const { got, again } = await turn(text, "one", stop); expect([text, stop, (got as Error).message, again]).toEqual([text, stop, why, 1]); expect(got).toMatchObject({ turn: { text: text ?? "", inTokens: 3, outTokens: 2 } });
+    }
+  });
+  test("each model is sent the form that it can answer in", async () => {
+    for (const [form, has] of [["one", ""], ["general", "ask done re"], ["council", "ask"], ["top", "tell callOff"]] as [Form, string][]) { const { format } = (await turn("{}", form)).sent.output_config; expect([form, format.type, Object.keys(format).sort(), ["ask", "done", "re", "tell", "callOff"].filter((k) => k in format.schema.properties).join(" ")]).toEqual([form, "json_schema", ["schema", "type"], has]); }
   });
 });
 
@@ -86,7 +111,7 @@ describe("whom a model means", () => {
       if (!top && roles.length < 3) return; // with nobody over them there are always three
       const c = side({ roles, top }), several = all.length + not.split(" and ").filter(Boolean).length > 1, got = all.filter((n) => n !== "Njord"), others = roles.length > 2 ? "Bragi or Tyr" : "Tyr"; c.models.economy.next.push({ ask: put("text", "a scout, please") }); await c.on(130);
       expect([top, whom, form, c.talk("ask")]).toEqual([top, whom, form, got.map((n) => `Njord to ${n}: a scout, please`)]);
-      expect([top, whom, form, c.talk("say")]).toEqual([top, whom, form, top && not ? ["Njord: a scout, please"] : []]);
+      expect([top, whom, form, c.talk("say")]).toEqual([top, whom, form, top && not ? [`Njord: for ${not}: a scout, please`] : []]);
       expect([top, whom, form, told(c.models.economy.reports, "ask")]).toEqual([top, whom, form, !not || (top && !several) ? [] : not.split(" and ").map((n) => `ask ${n}: ${top ? `there is no such general, so your commander has it. "to" is ${others}` : `"to" is ${others}`}`)]);
     })();
   });
@@ -95,7 +120,7 @@ describe("whom a model means", () => {
     expect([c.talk("ask"), told(c.models.war.reports, "ask")]).toEqual([["Tyr to Njord: metal"], ['ask Tyr: "to" is Njord or Bragi']]); expect([led.talk("ask"), led.talk("say"), told(led.models.war.reports, "ask")]).toEqual([["Tyr to Njord: metal"], ["Tyr: a scout"], []]);
   });
   test("one that has no turns left takes nothing, and the others do", async () => {
-    for (const top of [true, false]) { const c = side({ top }); c.g("scouting").spent = true; c.models.economy.next.push({ ask: { to: "all", text: "metal" } }); await c.on(130); expect([top, c.talk("ask"), c.talk("say"), told(c.models.economy.reports, "ask")]).toEqual([top, ["Njord to Tyr: metal"], top ? ["Njord: metal"] : [], [`ask Bragi: Bragi has no turns left and does nothing more, so ${top ? "your commander has it" : "do without"}`]]); }
+    for (const top of [true, false]) { const c = side({ top }); c.g("scouting").spent = true; c.models.economy.next.push({ ask: { to: "all", text: "metal" } }); await c.on(130); expect([top, c.talk("ask"), c.talk("say"), told(c.models.economy.reports, "ask")]).toEqual([top, ["Njord to Tyr: metal"], top ? ["Njord: for Bragi: metal"] : [], [`ask Bragi: Bragi has no turns left and does nothing more, so ${top ? "your commander has it" : "do without"}`]]); }
   });
   test("a text with more than one name is read as far as they go", () => {
     const off = (v: unknown) => { const lost: unknown[] = [], got = callings(v, lost); return lost.length ? "told" : got.map((o) => `${o.to} ${o.n}`).join(" + "); };

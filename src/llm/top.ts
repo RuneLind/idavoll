@@ -6,7 +6,7 @@ import { modelName } from "./choices.ts";
 import { LlmCommander } from "./commander.ts";
 import { throughServer, type Conversation, type Open } from "./conversation.ts";
 import { LlmDriver, type LlmConfig } from "./driver.ts";
-import { Staff, type General, type News } from "./general.ts";
+import { Staff, upTo, type General, type News } from "./general.ts";
 import { TOP, howToTell, toWhom, topBrief } from "./role.ts";
 import type { LlmReply } from "./schema.ts";
 
@@ -43,7 +43,7 @@ export class TopGeneral extends LlmDriver {
     const { sim, staff } = this, ago = (tick: number) => `${Math.round((sim.tick - tick) / 10)} s ago`;
     this.sent = [...this.sent, ...this.news.splice(0)];
     return ["YOUR GENERALS", ...staff.generals.map((g) => {
-      const its = this.sent.filter((n) => n.from === g), over = its.flatMap((n) => ("how" in n ? [`${n.n} ${HOW[n.how]}`] : [])), said = its.flatMap((n) => ("text" in n ? [`${JSON.stringify(n.text)} (${ago(n.tick)})`] : []));
+      const its = this.sent.filter((n) => n.from === g), over = its.flatMap((n) => ("how" in n ? [`${n.n} ${JSON.stringify(upTo(40, n.words))} ${HOW[n.how]}`] : [])), said = its.flatMap((n) => ("text" in n ? [`${JSON.stringify(n.text)} (${ago(n.tick)})`] : []));
       const now = g.spent ? "no turns left, so it takes no more orders, and what it led stands still" : `${g.plan ? `plan ${JSON.stringify(g.plan)}` : "no plan yet"}. Your orders in force: ${g.orders.map((o) => `${o.n} (${ago(o.tick)}${o.fresh ? ", not read yet" : ""}) ${JSON.stringify(o.text)}`).join("; ") || "none"}`;
       return `- ${g.post.name}, ${g.post.title}${g.error && !g.spent ? " (no contact)" : ""}: ${now}.${over.length ? ` Over since your last report: ${over.join(", ")}.` : ""}${said.length ? ` Says: ${said.join(" ")}` : ""}`;
     })];
@@ -55,7 +55,7 @@ export class TopGeneral extends LlmDriver {
     for (const { to, n } of r.callOff ?? []) {
       const { whom, nobody } = staff.whom(to), had = whom.filter((g) => g.orders.some((o) => o.n === n));
       if (nobody.length) brain.warn(`callOff ${nobody.join(" and ")} ${n}: ${stranger}`);
-      if (whom.length && !had.length) brain.warn(`callOff ${to} ${n}: no such order in force`);
+      if (whom.length && !had.length) brain.warn(`callOff ${to} ${n}: ${whom.some((g) => g.had(n)) ? "it was over already" : "no such order in force"}`);
       for (const g of had) g.callOff(n);
     }
     for (const { to, text } of r.tell ?? []) {
