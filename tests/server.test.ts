@@ -26,7 +26,7 @@ test("other websites cannot spend LLM turns", async () => {
   expect((await post("/api/llm/turn", { Origin: `http://${host}` }, { id: "nope", report: "x" })).status).toBe(410);
 });
 
-test("with an API key a general may say what a general can, and an LLM player only what a player can", async () => {
+test("with an API key each kind of model can answer what is asked of it, and nothing else", async () => {
   const forms: string[][] = [], api = Bun.serve({ port: 0, async fetch(req) {
     forms.push(Object.keys(((await req.json()) as any).output_config.format.schema.properties).sort());
     return Response.json({ id: "m", type: "message", role: "assistant", model: "x", stop_reason: "end_turn", stop_sequence: null, content: [{ type: "text", text: '{"plan":"","orders":[]}' }], usage: { input_tokens: 1, output_tokens: 1 } });
@@ -35,7 +35,9 @@ test("with an API key a general may say what a general can, and an LLM player on
   try {
     const { value } = await s.stdout.getReader().read(), at = /http:\/\/[^ ]+/.exec(new TextDecoder().decode(value))![0];
     const call = async (path: string, body: object) => (await fetch(`${at}/api/llm/${path}`, { method: "POST", headers: { "content-type": "application/json", Origin: at }, body: JSON.stringify(body) })).json() as Promise<any>;
-    for (const general of [true, undefined]) { const { id } = await call("open", { model: "claude-haiku-5-5", effort: "low", system: "x", general }); expect((await call("turn", { id, report: "x" })).reply).toEqual({ plan: "", orders: [] }); }
+    for (const form of ["one", "general", "council", "top", undefined]) { const { id } = await call("open", { model: "claude-haiku-5-5", effort: "low", system: "x", form }); expect((await call("turn", { id, report: "x" })).reply).toEqual({ plan: "", orders: [] }); }
+    expect((await call("open", { model: "claude-haiku-5-5", effort: "low", system: "x", form: "toString" })).id).toBeUndefined();
   } finally { s.kill(); void api.stop(true); }
-  expect(forms).toEqual([["ask", "done", "notes", "orders", "plan", "re", "say"], ["notes", "orders", "plan", "say"]]);
+  const one = ["notes", "orders", "plan", "say"];
+  expect(forms).toEqual([one, ["ask", "done", "notes", "orders", "plan", "re", "say"], ["ask", ...one], ["callOff", ...one, "tell"], one]);
 });

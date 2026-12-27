@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { numbers, requests } from "./loose.ts";
+import { callings, numbers, requests } from "./loose.ts";
 
 /** What the model sends back each turn. Flat on purpose: fewer tokens and fewer ways to get it wrong. */
 export const ORDER_KINDS = [
@@ -23,15 +23,19 @@ export const ReplySchema = z.object({
   orders: z.array(OrderSchema),
 });
 
-/** What a general can say besides: `done` and `re` are numbers of orders from its commander, those that are over and the one that `say` is about. */
-export const GeneralSchema = ReplySchema.extend({
-  ask: z.array(z.object({ to: z.string(), text: z.string() })).optional(),
-  done: z.array(z.number()).optional(),
-  re: z.number().optional(),
-});
+const toWhom = z.array(z.object({ to: z.string(), text: z.string() })).optional();
+const CouncilSchema = ReplySchema.extend({ ask: toWhom });
+/** `done` and `re` are numbers of orders in words: those that are over, and the one that `say` is about. */
+const GeneralSchema = CouncilSchema.extend({ done: z.array(z.number()).optional(), re: z.number().optional() });
+/** `orders` can be left out: a top general with all three generals leads no units. */
+const TopSchema = ReplySchema.extend({ orders: z.array(OrderSchema).optional(), tell: toWhom, callOff: z.array(z.object({ to: z.string(), n: z.number() })).optional() });
+/** What a model can answer, by what it is: one with a whole side, a general with a leader over it, one with nobody over it, or a top general. With an API key the form is binding. */
+export const FORMS = { one: ReplySchema, general: GeneralSchema, council: CouncilSchema, top: TopSchema };
+export type Form = keyof typeof FORMS;
+const AnySchema = GeneralSchema.extend({ tell: TopSchema.shape.tell, callOff: TopSchema.shape.callOff });
 
 export type LlmOrder = z.infer<typeof OrderSchema>;
-export type LlmReply = z.infer<typeof GeneralSchema> & { /** what is in `ask` and cannot be read */ lost?: unknown[] };
+export type LlmReply = z.infer<typeof AnySchema> & { /** what is in these and cannot be read */ lost?: Partial<Record<"ask" | "tell" | "callOff", unknown[]>> };
 
 /** What is known of a turn besides the orders in it. A failed turn has whatever part of this there was. */
 export interface TurnInfo {
@@ -58,7 +62,7 @@ export function parseReply(text: string, unread: Unread[] = []): LlmReply {
     unread.push({ at, order: o ?? null, why: r.error.issues.map((i) => [...i.path, i.message].join(": ")).join("; ") });
     return [];
   });
-  const list = <T,>(l: T[]) => (l.length ? l : undefined), lost: unknown[] = [], ask = requests(raw.ask, lost);
-  const reply = GeneralSchema.parse({ ...raw, plan: String(raw.plan ?? ""), notes: raw.notes == null ? undefined : String(raw.notes), say: raw.say == null ? undefined : String(raw.say), ask: list(ask), done: list(numbers(raw.done)), re: numbers(raw.re)[0], orders: good });
-  return lost.length ? { ...reply, lost } : reply;
+  const list = <T,>(l: T[]) => (l.length ? l : undefined), lost: NonNullable<LlmReply["lost"]> = {}, read = <T,>(k: keyof typeof lost, by: (v: unknown, lost: unknown[]) => T[]) => { const no: unknown[] = [], got = by(raw[k], no); if (no.length) lost[k] = no; return list(got); };
+  const reply = AnySchema.parse({ ...raw, plan: String(raw.plan ?? ""), notes: raw.notes == null ? undefined : String(raw.notes), say: raw.say == null ? undefined : String(raw.say), ask: read("ask", requests), tell: read("tell", requests), callOff: read("callOff", callings), done: list(numbers(raw.done)), re: numbers(raw.re)[0], orders: good });
+  return Object.keys(lost).length ? { ...reply, lost } : reply;
 }

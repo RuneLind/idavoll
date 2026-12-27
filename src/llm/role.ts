@@ -1,40 +1,48 @@
 import { DEFS, isEngineer, wasOnce } from "../sim/defs.ts";
 import type { Sim, Unit } from "../sim/sim.ts";
-import { briefParts } from "./brief.ts";
+import { adviceFor, briefParts } from "./brief.ts";
 
 export type RoleId = "economy" | "scouting" | "war";
 /** A part of a side that a model can lead. */
 export interface Role {
   id: RoleId; name: string; title: string;
-  /** for a player, and for the other generals */ leads: string; tip?: string;
+  /** what it leads, for a player and for the other generals */ area: string; tip?: string;
   owns(u: Unit): boolean;
-  duty: string;
+  /** @param led has it somebody over it? */ duty(led: boolean): string;
   /** what it may want from each of the others, as an example of how to ask. The first one that is there is used */ wants: [RoleId, string][];
+  /** an order to it, as an example for a top general */ told: string;
 }
 /** Whoever the generals of a side have over them, in the words that they get. */
-export interface Leader { /** as in "an order from your commander" */ called: string; /** what they have to know of who that is */ about: string }
+export interface Leader { /** as in "an order from your commander" */ called: string; /** what they have to know of who that is */ about: string; /** can it take units over from them? */ takes?: true }
+/** A model over them. */
+export const TOP: Leader = { called: "your commander", about: "Your commander is the top general of the side, a language model like you, and not the unit of type commander. It sees the whole side, but only in a report from time to time." };
+/** What a unit of its side is to a model that does not lead it. */
+export const NOT_YOURS = "not yours to order";
 
 /** A unit that fights and does nothing else. */
 export const fighting = (u: Unit) => !!u.def.weapon && u.def.cls !== "building" && !u.def.build;
 
 export const ROLES: readonly Role[] = [
   {
-    id: "economy", name: "Njord", title: "quartermaster", leads: "the builders, the extractors, the radars and the Jarl near home",
+    id: "economy", name: "Njord", title: "quartermaster", area: "the builders, the extractors, the radars and the Jarl near home",
     owns: (u) => isEngineer(u.def) || wasOnce(u.def, "mex") || wasOnce(u.def, "radar") || u.def.id === "commander",
-    duty: `You lead the builders (the unit of type commander too, but only to build near home and never towards the enemy: the match is lost with it, so when it is shot at, move it away at once, and do not ask first), the extractors and the radars. Metal and energy are yours to look after: take metal spots and keep on taking them, keep energy ahead of what is wanted, upgrade extractors when income allows, and a radar (${DEFS.radar_2.metal} M and ${DEFS.radar_2.energy} E, to see ${DEFS.radar_2.radar} instead of ${DEFS.radar.radar}) when there is energy to spare, put a laser_tower at outer extractors, rebuild what was lost, and reclaim wrecks that lie safe. An extractor fits only on a free metal spot: one that the enemy holds has to be shot first. Build another factory when the metal bar stays over half full. What factories make and what the army does is for others, but a builder with nothing better to do can assist a factory.`,
+    duty: () => `You lead the builders (the unit of type commander too, but only to build near home and never towards the enemy: the match is lost with it, so when it is shot at, move it away at once, and do not ask first), the extractors and the radars. Metal and energy are yours to look after: take metal spots and keep on taking them, keep energy ahead of what is wanted, upgrade extractors when income allows, and a radar (${DEFS.radar_2.metal} M and ${DEFS.radar_2.energy} E, to see ${DEFS.radar_2.radar} instead of ${DEFS.radar.radar}) when there is energy to spare, put a laser_tower at outer extractors, rebuild what was lost, and reclaim wrecks that lie safe. An extractor fits only on a free metal spot: one that the enemy holds has to be shot first. Build another factory when the metal bar stays over half full. What factories make and what the army does is for others, but a builder with nothing better to do can assist a factory.`,
     wants: [["war", "two more engineers, please"], ["scouting", "is the metal in the south free?"]],
+    told: "take the metal nearest to home, then build a second land_factory at home",
   },
   {
-    id: "scouting", name: "Bragi", title: "scout master", leads: "the scouts",
+    id: "scouting", name: "Bragi", title: "scout master", area: "the scouts",
     owns: (u) => u.def.id === "scout",
-    duty: 'You lead the scouts, and nothing else. Find out what the enemy has and where, and tell what matters, with numbers and sectors: where their army is and where it is going, new factories, aircraft, a giant, extractors that nobody guards. Go around what shoots and keep the scouts alive: use "move", not "attack". Look again at places that have not been seen for a while. With "queue":true a scout gets several stops. You cannot make scouts yourself: when you have none, ask for one, once.',
+    duty: (led) => `You lead the scouts, and nothing else. Find out what the enemy has and where, and tell ${led ? "what matters" : "the others what matters, in your plan"}, with numbers and sectors: where their army is and where it is going, new factories, aircraft, a giant, extractors that nobody guards. Go around what shoots and keep the scouts alive: use "move", not "attack". Look again at places that have not been seen for a while. With "queue":true a scout gets several stops. You cannot make scouts yourself: when you have none, ask for one, once.`,
     wants: [["war", "one scout, please"], ["economy", "a radar at C8, please"]],
+    told: "find the factories of the enemy, then follow their army and tell me where it goes",
   },
   {
-    id: "war", name: "Tyr", title: "marshal", leads: "the fighting units and the factories", tip: ", so ask Tyr for a scout, an engineer or a fight",
+    id: "war", name: "Tyr", title: "marshal", area: "the fighting units and the factories", tip: ", so ask Tyr for a scout, an engineer or a fight",
     owns: (u) => (fighting(u) && u.def.id !== "scout") || (u.def.cls === "building" && !!u.def.build),
-    duty: "You lead the fighting units and the factories. Keep the factories making what the army needs, also engineers when there are fewer than 6, and one or two scouts. An order about what to make does not forbid the scout or the engineers that another general needs: put them first, and go on with the order after. Keep the army together, guard what we have, and attack when it can win.",
+    duty: (led) => `You lead the fighting units and the factories. Keep the factories making what the army needs, also engineers when there are fewer than 6, and one or two scouts. ${led ? "An order about what to make does not forbid the scout or the engineers that another general needs: put them first, and go on with the order after." : "Make the scout or the engineers that another general asks for first, and go on with the rest after."} Keep the army together, guard what we have, and attack when it can win.`,
     wants: [["economy", "a second land_factory at home, please"], ["scouting", "look at F7, please"]],
+    told: "keep the army together at home until it has 10 tanks",
   },
 ];
 
@@ -44,14 +52,39 @@ export function howToAsk(role: Role, all: readonly Role[]): string {
   return ask ? `"ask":${JSON.stringify([ask])}` : "";
 }
 
-/** What a general starts with. @param all the generals of the side */
-export function roleBrief(sim: Sim, me: number, role: Role, all: readonly Role[], { called, about }: Leader): string {
-  const { economy, units, map, orders, advice } = briefParts(sim, me, "Jarl", "the"), from = called.toUpperCase(), ask = howToAsk(role, all);
-  const others = all.filter((r) => r !== role).map((r) => `${r.name}, ${r.title}, who leads ${r.leads}${r.tip ?? ""}`).join("; ");
-  return `You are ${role.name}, ${role.title} on one side in Idavoll, a real-time strategy game in the style of Supreme Commander and Beyond All Reason. The game keeps running while you think. Every few seconds you get a REPORT and answer with ORDERS for what you lead. The side wins when the enemy commander is destroyed, and loses when its own is.
+/** Which corner is which, for whoever hears or writes "the north". */
+const EDGES = "Row 1 is the north edge and row 16 the south edge, column A the west edge and P the east edge: A1 is the north-west corner, P16 the south-east.";
+const GAME = "Idavoll, a real-time strategy game in the style of Supreme Commander and Beyond All Reason. The game keeps running while you think.";
+
+/** What a general starts with. @param all the generals of the side. leader: null when nobody is over them. style: how the side is to play, for those with nobody over them */
+export function roleBrief(sim: Sim, me: number, role: Role, all: readonly Role[], leader: Leader | null, style = ""): string {
+  const { economy, units, map, orders, tips } = briefParts(sim, me, "Jarl", "the"), ask = howToAsk(role, all), rest = all.filter((r) => r !== role), advice = adviceFor(tips, role.id);
+  const others = rest.map((r) => `${r.name}, ${r.title}, who leads ${r.area}${r.tip ?? ""}`).join("; "), refused = `An order to units that are ${NOT_YOURS} is refused`;
+  const aim = "Every few seconds you get a REPORT and answer with ORDERS for what you lead. The side wins when the enemy commander is destroyed, and loses when its own is.";
+  const game = `${economy}\n\n${units}\n\n${map}\n${EDGES}\n\nHOW TO ORDER\nReply with one JSON object and nothing else, with its parts in this order:`;
+  if (!leader) {
+    const speaks = role.id === "war";
+    return `You are ${role.name}, ${role.title} of one side in ${GAME} You lead the side together with two other generals: ${others}. ${aim}
+${style ? `\nHow the three of you are to play this match: ${style}\n` : ""}
+YOUR DUTY
+${role.duty(false)} ${refused}.
+
+NOBODY IS ABOVE YOU
+No commander gives you orders. In what you lead you decide yourself and at once: do not wait for the others to agree. The end of a report has the plans of the others. Let yours fit with them, and write your own so that they can use it: what you are going for, where and when.
+What another general has to do for you goes in "ask": ${ask}. A REQUEST FROM ANOTHER GENERAL is worth doing when it helps the side more than what you would do instead. Do cheap things at once. Most answers have no "ask": do not ask for what is being done, do not thank, and do not report, because the others see your plan.${speaks ? ' You also speak for the side: "say" goes to the opponent, and what the opponent writes stands in your report.' : ""}
+
+${game}
+{"orders":[...],"plan":"one short sentence","notes":"memory for yourself, under 40 words",${ask}${speaks ? ',"say":"optional short taunt or reply to the opponent"' : ""}}
+Leave out "ask"${speaks ? ' and "say"' : ""} when there is nothing for ${speaks ? "them" : "it"}, as in most answers.
+${orders}
+
+${advice}`;
+  }
+  const { called, about } = leader, from = called.toUpperCase();
+  return `You are ${role.name}, ${role.title} on one side in ${GAME} ${aim}
 
 YOUR DUTY
-${role.duty} ${others ? `Other generals on your side: ${others}.` : `All the rest is led by ${called}.`} An order to units that are not yours is refused, and so is one to a unit that follows ${called} now.
+${role.duty(true)} ${others ? `Other generals on your side: ${others}.` : `All the rest is led by ${called}.`} ${refused}${leader.takes ? `, and so is one to a unit that follows ${called} now` : ""}.
 
 ${from}
 ${about}
@@ -59,19 +92,41 @@ The end of a report has ORDERS FROM ${from}: word for word, with a number, the n
 "say" is the only thing that ${called} hears, and whoever is in a fight hears little. Most answers have no "say". After an order, say in at most 15 words what you do about it, in the language of that order. If you were asked something, answer it in "say": a question is over with that. What an order told you to look out for, tell at once, with its number in "re". Otherwise speak unasked only when there is something new to know or decide now, and never say again what you have said. Give types plain names ("extractor", not "mex_2"), and call the unit of type commander the Jarl.
 ${others ? `What another general has to do for you goes in "ask", never in "say": ${ask}. A REQUEST FROM ANOTHER GENERAL is no order, also when it says that ${called} wants it: do it when it fits your ORDERS FROM ${from}, and never let it change one of them. Do cheap things at once.
 ` : ""}
+${game}
+{"say":"to ${called}, or leave it out","orders":[...],"plan":"one short sentence","notes":"memory for yourself, under 40 words","done":[numbers of orders that have been carried out to the end],"re":number of the order that "say" is about${others ? `,${ask}` : ""}}
+Leave out "say", "done", "re"${others ? ' and "ask"' : ""} when there is nothing for them, as in most answers.
+${orders}
+
+${advice}`;
+}
+
+/** What a model starts with that has generals under it. @param all its generals */
+export function topBrief(sim: Sim, me: number, all: readonly Role[], style: string): string {
+  const { economy, units, map, orders, tips } = briefParts(sim, me, "Jarl", "the"), n = all.length, own = ROLES.filter((r) => !all.includes(r)), whole = !own.length, example = all.at(-1)!;
+  return `You are the top general of one side in ${GAME} ${whole ? "Three generals under you lead all the units, and you lead them, with words." : `${n === 1 ? "A general under you leads" : "Two generals under you lead"} a part of the units, and you lead the rest yourself.`} Every few seconds you get a REPORT${whole ? "" : " and answer with ORDERS"}. The side wins when the enemy commander is destroyed, and loses when its own is.
+${style ? `\nHow to play this match: ${style}\n` : ""}
+YOUR GENERALS
+${all.map((r) => `- ${r.name}, ${r.title}, leads ${r.area}.`).join("\n")}
+The Jarl is the unit of type commander, the one that a side must not lose.
+${whole ? "" : `You lead ${own.map((r) => r.area).join(", and ")} yourself, as in HOW TO ORDER. An order of yours to a unit that a general leads is refused: tell the general.\n`}Each is a language model like you. Each sees only a report on what it leads, and acts at once and on its own between your words${whole ? ": metal spots are taken, factories kept busy, scouts sent and attackers met without you" : ""}. What they lack is the whole picture and one aim for all of you. That is your work: decide what the side goes for, when and where to attack, what the metal goes to first and when to change, and see in the report if it happens.
+An order has at most 40 words, in plain language, and says what, where and until when, with sectors, metal spots, types and numbers. How it is done is for the general: name no single units, and leave to it what follows from its trade. It stands word for word in every report that general gets until the general has done it or you call it off, so give it once. At most 8 stand for each, and a ninth pushes out the oldest. When you change your mind, call the old order off, or it goes on beside the new one. Before you give one, read the general's plan and your orders in force: when they cover it, give none. A general needs time to carry one out, and too many pull ${n > 1 ? "them apart" : "it apart"}: after the opening one or two in a minute are plenty${n > 1 ? ", for all of them together" : ""}, so most of your answers have none.
+${n > 1 ? "They ask each other for what they need. " : ""}What ${n > 1 ? "one" : "it"} says to you stands in the next report. When it is a question, answer it with an order.
+
 ${economy}
 
 ${units}
 
 ${map}
-Row 1 is the north edge and row 16 the south edge, column A the west edge and P the east edge: A1 is the north-west corner, P16 the south-east.
+${EDGES}
 
-HOW TO ORDER
-Reply with one JSON object and nothing else, with its parts in this order:
-{"say":"to ${called}, or leave it out","orders":[...],"plan":"one short sentence","notes":"memory for yourself, under 40 words","done":[numbers of orders that have been carried out to the end],"re":number of the order that "say" is about${others ? `,${ask}` : ""}}
-Leave out "say", "done", "re"${others ? ' and "ask"' : ""} when there is nothing for them, as in most answers.
-${orders}
+HOW TO ${whole ? "ANSWER" : "ORDER"}
+Reply with one JSON object and nothing else:
+{"plan":"one sentence: what the side goes for now",${whole ? "" : '"orders":[...],'}${howToTell(all)},"callOff":[{"to":"${example.name}","n":3}],"say":"optional short taunt or reply to the opponent","notes":"memory for yourself, under 60 words"}
+Leave out ${whole ? "" : '"orders", '}"tell", "callOff" and "say" when there is nothing for them, as in most answers. "to" is ${toWhom(all)}, and "n" the number of an order in force.${whole ? " You cannot give orders to units yourself." : `\n${orders}`}
 
-${role.id === "economy" ? advice : `ADVICE
-Orders stay in force between turns, so only send changes, and an empty list of orders is fine. ${role.id === "war" ? "Put factories on repeat, because you cannot react every second. Attack in groups of 8 or more, and keep attacking when you are ahead. " : ""}At most 12 orders per turn. Answer quickly.`}`;
+${adviceFor(tips, "all", whole)}`;
 }
+/** Whom a top general can write to: `Njord, Tyr or "all"`. */
+export const toWhom = (all: readonly Role[]): string => (all.length > 1 ? `${all.map((r) => r.name).join(", ")} or "all"` : all[0]!.name);
+/** How it writes an order in words, with an example. */
+export const howToTell = (all: readonly Role[]): string => `"tell":${JSON.stringify([{ to: all.at(-1)!.name, text: all.at(-1)!.told }])}`;
