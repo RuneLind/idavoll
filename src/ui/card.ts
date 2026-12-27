@@ -50,7 +50,7 @@ export class Card {
       const kept = load<{ folded: Partial<Record<number, boolean>> }>("cards", { folded: {} }), row = (who: string, title: string, at: () => Parameters<Row["show"]>) => { const r = new Row(el("div", { className: "gen" }), who, title); this.rows.push({ row: r, at }); return r.nodes; };
       head.append(folds(this.box, kept.folded[side.side] ?? matchMedia("(pointer: coarse)").matches, (folded) => { const now = load("cards", { folded: {} }); save("cards", { folded: { ...now.folded, [side.side]: folded } }); }));
       this.gens.append(...(top ? row(modelName(top.cfg.model), "top general", () => [{ state: top.status, plan: top.brain.plan, bad: !!top.error || top.spent }, []]) : []), ...staff.generals.flatMap((g) => row(g.post.name, g.post.title, () => [{ state: g.state, plan: g.plan, bad: !!g.error || g.spent }, g.orders])));
-      this.talk.append(this.lines);
+      this.talk.append(el("div", {}, this.lines));
       this.box.append(this.gens);
       this.box.onpointerdown = () => { this.still = performance.now() + STILL; };
       this.box.onclick = () => { this.still = 0; };

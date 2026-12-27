@@ -34,7 +34,7 @@ const NEAR = 1.7, FAR = 2.2;
 const FIRE = -1;
 
 /** Any question mark: "？" and "؟" too. */
-const MARK = "[?？؟]", asks = (s: string) => new RegExp(MARK).test(s), isQuestion = (o: Kept) => new RegExp(`${MARK}\\s*$`).test(o.words);
+const MARK = "[?？؟]", hasMark = (s: string) => new RegExp(MARK).test(s), isQuestion = (o: Kept) => new RegExp(`${MARK}\\s*$`).test(o.words);
 const words = (s: string) => new Set(s.toLowerCase().match(/\p{L}{3,}/gu) ?? []);
 /** Do two lines say about the same, and of the same places? */
 const alike = (a: string, b: string) => { if (placesIn(a) !== placesIn(b)) return false; const x = words(a), y = words(b); let n = 0; for (const w of x) n += +y.has(w); return a === b || n / Math.max(1, Math.min(x.size, y.size)) > 0.6; };
@@ -173,7 +173,7 @@ export class General extends Conversation {
     if (say && !leader) { if (this.speaks && (sent.word || (sim.tick >= this.spoke + QUIET && !this.lately.some((l) => alike(l, say))))) { this.lately = [...this.lately.slice(-4), say]; this.spoke = sim.tick; staff.write("aloud", this.post.name, say); } }
     else if (say) {
       const re = this.underFire() && /jarl|commander/i.test(say) ? FIRE : about, due = re === undefined ? this.spoke + QUIET : (this.about.get(re) ?? -ABOUT) + ABOUT, over = sim.tick >= due;
-      const shown = !!sent.orders.length || !!answers.length || (over && re === FIRE) || ((over || asks(say)) && this.isNew(say));
+      const shown = !!sent.orders.length || !!answers.length || (over && re === FIRE) || ((over || hasMark(say)) && this.isNew(say));
       if (shown) { this.say(say, sent.orders.some((o) => this.orders.includes(o)) && !brain.outcomes.some((o) => o.got === "taken" || o.got === "part")); this.spoke = sim.tick; if (re !== undefined) this.about.set(re, sim.tick); }
     }
     if (r.lost?.ask) { const how = howToAsk(this.post, staff.generals.map((g) => g.post)); brain.warn(`ask ${r.lost.ask.map((v) => JSON.stringify(v).slice(0, 120)).join(", ")}: cannot be read, ${how ? `write it as ${how}` : 'and there is no other general: use "say"'}`); }
@@ -186,10 +186,10 @@ export class General extends Conversation {
     for (const { n, words } of late) { staff.write("note", this.post.name, `had its last turn before this order came, so it never got it: “${words}”`); staff.news?.({ from: this, tick: sim.tick, n, how: "late" }); }
   }
   /** A question waits only for the same one, and not for long: it may still need its answer. */
-  private isNew(line: string): boolean { return asks(line) ? ![...this.questions].some(([q, at]) => this.sim.tick - at < QUIET && sameQuestion(q, line)) : !this.lately.some((l) => alike(l, line)); }
+  private isNew(line: string): boolean { return hasMark(line) ? ![...this.questions].some(([q, at]) => this.sim.tick - at < QUIET && sameQuestion(q, line)) : !this.lately.some((l) => alike(l, line)); }
   private say(line: string, idle = false): void {
     this.lately = [...this.lately.slice(-4), line];
-    if (asks(line)) this.questions.set(line, this.sim.tick);
+    if (hasMark(line)) this.questions.set(line, this.sim.tick);
     this.staff.write("say", this.post.name, line, idle);
     this.rec?.said({ side: this.side }, line, { by: this.post.id });
     this.staff.news?.({ from: this, tick: this.sim.tick, text: line });

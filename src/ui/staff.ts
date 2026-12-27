@@ -75,7 +75,7 @@ export class StaffPanel {
     const slow = el("input", { type: "checkbox", checked: this.prefs.slow }) as HTMLInputElement;
     slow.onchange = () => { this.prefs.slow = slow.checked; save("staff", this.prefs); };
     this.slowly = el("label", {}, slow, "The game slows down while you write");
-    this.box.replaceChildren(el("header", {}, el("h3", { textContent: "Your generals" }), folds(this.box, this.prefs.folded, (folded) => { this.prefs.folded = folded; save("staff", this.prefs); })), el("div", { className: "gens" }, ...this.rows.flatMap((r) => r.row.nodes), this.all), el("div", { className: "talk" }, this.talk), this.form, this.slowly, this.hand, this.meta);
+    this.box.replaceChildren(el("header", {}, el("h3", { textContent: "Your generals" }), folds(this.box, this.prefs.folded, (folded) => { this.prefs.folded = folded; save("staff", this.prefs); })), el("div", { className: "gens" }, ...this.rows.flatMap((r) => r.row.nodes), this.all), el("div", { className: "talk" }, el("div", {}, this.talk)), this.form, this.slowly, this.hand, this.meta);
     this.box.hidden = false;
     $("enter").hidden = $("enter-does").hidden = false;
     document.addEventListener("keydown", (e) => {
