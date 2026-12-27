@@ -125,11 +125,15 @@ const isBuilding = (v?: Unit) => v?.def.cls === "building";
 const unarmed = (u: Unit) => u.def.cls !== "building" && !u.def.weapon && !u.def.build;
 /** Whom an unarmed unit goes along with. Not with aircraft, and not with anti-air, which walks on when the others stop to fight. */
 const leads = (u: Unit) => u.def.cls === "ground" && shootsGround(u);
-/** Tells the unarmed ones who got the same order. */
-function along<T extends { u: Unit; orders: Order[] }>(share: T[]): T[] {
+/** An unarmed unit attacks only along with others who got the order, and is told who they are. It can patrol alone. */
+function along<T extends { u: Unit; orders: Order[] }>(t: Order["t"], share: T[]): T[] {
+  if (t === "move") return share;
   const company = share.flatMap(({ u, orders }): [Unit, Order][] => (leads(u) && orders.length ? [[u, orders[orders.length - 1]!]] : []));
-  if (company.length) for (const { u, orders } of share) if (unarmed(u)) for (const o of orders) if (o.t === "attackMove" || o.t === "patrol") o.with = company;
-  return share;
+  return share.filter(({ u, orders }) => {
+    if (!unarmed(u)) return true;
+    if (company.length) for (const o of orders) if (o.t === "attackMove" || o.t === "patrol") o.with = company;
+    return company.length > 0 || t === "patrol";
+  });
 }
 const bombReach = (u: Unit, v: Unit) => u.def.weapon!.range + v.def.radius * 0.5;
 /** Seconds ahead in which a bomber keeps its bomb for a building. With 1.5, two on guard broke only about 40 of 120 buildings that had tanks 80 from the edge. */
@@ -139,8 +143,8 @@ const KEEP_BOMB = 2;
 export const MAX_ORDERS = 40;
 /** How near the middle of the area it holds a unit waits, and how many ticks it leaves a spot alone that it could not get to. */
 const WAIT = 30, SHUT = 300;
-/** How far behind the one it goes along with an unarmed unit keeps. */
-const BEHIND = 45;
+/** How far behind the one it goes along with an unarmed unit keeps, and how near one must be to be chosen for how far it shoots. In a fight Mjolnirs stand some 200 behind the Huskarls. */
+const BEHIND = 45, NEAR = 300;
 /** Side of the squares in which it looks for the units near a place. */
 const GRID = 64;
 
@@ -439,8 +443,7 @@ export class Sim {
         if (!v || !known || v.owner === player) return "no such enemy in sight";
         const able = us.filter((u) => u.def.weapon && (o.t === "attack" || u.def.id === "commander"));
         if (!able.length) return "those units cannot attack";
-        const more = o.t === "attack" && able.some(leads) ? us.filter(unarmed) : [];
-        return along([...able, ...more].map((u) => give(u, u.def.weapon && canHit(u, v) ? { ...o } : { t: "attackMove", x: v.x, z: v.z })));
+        return along(o.t, [...able, ...(o.t === "attack" ? us.filter(unarmed) : [])].map((u) => give(u, u.def.weapon && canHit(u, v) ? { ...o } : { t: "attackMove", x: v.x, z: v.z })));
       }
       case "guard": case "repair": {
         const v = this.get(o.target);
@@ -462,12 +465,13 @@ export class Sim {
       }
       default: {
         const x = clampW(o.x, this.world), z = clampW(o.z, this.world), at = slots ?? this.formation(us, x, z);
-        return along(us.map((u, i) => {
+        const all = along(o.t, us.map((u, i) => {
           const s = at[i] ?? { x, z };
           if (o.t !== "patrol") return give(u, { t: o.t, x: s.x, z: s.z, fx: slots ? s.x : x, fz: slots ? s.z : z });
           const to: Order = { t: "patrol", x: s.x, z: s.z, fx: x, fz: z };
           return u.orders.some((q) => q.t === "patrol") ? { u, orders: [to], more: true } : give(u, { t: "patrol", x: u.x, z: u.z }, to);
         }));
+        return all.length ? all : "those units cannot attack";
       }
     }
   }
@@ -795,14 +799,15 @@ export class Sim {
   }
 
   /**
-   * One without a weapon would walk on past the others when they stop to fight. So it keeps behind one of them, the one that shoots furthest, for as long
-   * as that one has the order. After that it goes to its own place if one of them got to theirs. If none did, its order ends where it is. True when it goes by itself.
+   * One without a weapon would walk on past the others when they stop to fight. So it keeps behind one of those who have the order: of those near it the one
+   * that shoots furthest, or else the nearest. When none has it any more, it goes to its own place if one of them got to theirs, and if not its order ends where it is. True when it goes by itself.
    */
   private alone(u: Unit, company: [Unit, Order][], patrol: boolean): boolean {
-    let lead: Unit | undefined, there = false;
+    let lead: Unit | undefined, best = 0, there = false;
     for (const [v, q] of company) {
       if (v.dead) continue;
-      if (v.orders.includes(q)) { if (!lead || v.def.weapon!.range > lead.def.weapon!.range) lead = v; }
+      const d = dist(v.x - u.x, v.z - u.z), worth = d < NEAR ? v.def.weapon!.range : -d;
+      if (v.orders.includes(q)) { if (!lead || worth > best) { lead = v; best = worth; } }
       else if (!patrol && "x" in q && dist(v.x - q.x, v.z - q.z) < 100) there = true;
     }
     if (!lead) { if (!there) this.done(u); return there; }

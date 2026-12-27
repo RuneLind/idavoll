@@ -3,7 +3,7 @@ import { LlmCommander } from "../src/llm/commander.ts";
 import { sectorOf } from "../src/llm/places.ts";
 import { Routes } from "../src/render/routes.ts";
 import { CELL, DEFS, type DefId } from "../src/sim/defs.ts";
-import { Sim, type Order, type Unit } from "../src/sim/sim.ts";
+import { MAX_ORDERS, Sim, type Order, type Unit } from "../src/sim/sim.ts";
 
 const d2 = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const REACH = DEFS.mobile_radar.radar, SPAN = 900;
@@ -129,12 +129,28 @@ describe("a Vor", () => {
     expect(v.orders).toEqual([]); // also when they stay where the patrol turns
   });
 
-  test("sent alone it goes where it is told, as on a move, and with aircraft it is alone", () => {
-    for (const t0 of ["attackMove", "patrol"] as const) for (const wing of [false, true]) {
-      const t = field(), v = t.put("mobile_radar", 0, 0), jet = t.put("fighter", 0, 0, 40);
-      expect(t.order(wing ? [jet, v] : [v], { t: t0, x: t.x + 400, z: t.z })).toBeNull();
-      expect([t0, wing, t.until(() => v.x > t.x + 380, 300)]).toEqual([t0, wing, true]);
+  test("patrols alone, but does not go to attack without somebody on the ground who can hit it there", () => {
+    const t = field(), v = t.put("mobile_radar", 0, 0), jet = t.put("fighter", 0, 0, 40), flak = t.put("flak", 0, 0, 80), there = { x: t.x + 400, z: t.z };
+    expect(t.order([v], { t: "attackMove", ...there })).toBe("those units cannot attack");
+    expect([t.order([v, jet, flak], { t: "attackMove", ...there }), v.orders, jet.orders.length, flak.orders.length]).toEqual([null, [], 1, 1]);
+    expect(t.order([v], { t: "patrol", ...there })).toBeNull(); expect(t.until(() => v.x > t.x + 380, 300)).toBe(true);
+  });
+
+  test("does not go alone when the others have no room for the order", () => {
+    const t = field(), tanks = [0, 1, 2].map((i) => t.put("tank", 0, 0, 30 * i)), v = t.put("mobile_radar", 0, -40);
+    for (let i = 0; i < MAX_ORDERS; i++) t.order(tanks, { t: "move", x: t.x + 10 * i, z: t.z }, true);
+    t.order([v, ...tanks], { t: "attackMove", x: t.x + SPAN, z: t.z }, true); expect([v, ...tanks].map((u) => u.orders.length)).toEqual([0, MAX_ORDERS, MAX_ORDERS, MAX_ORDERS]);
+  });
+
+  test("stays with the army at the front when a gun that shoots further joins it from home, and goes behind that one once it is there", () => {
+    for (const id of ["artillery", "sniper", "jotun"] as const) {
+      const t = field(), tanks = [0, 1, 2, 3].map((i) => t.put("tank", 0, 500, 30 * i)), v = t.put("mobile_radar", 0, 460), late = t.put(id, 0, -100); let far = 0;
+      t.post("bastion", SPAN); t.order([v, ...tanks, late], { t: "attackMove", x: t.x + SPAN, z: t.z });
+      t.run(150, () => { far = Math.max(far, Math.min(...tanks.map((u) => d2(v, u)))); }); expect([id, far < 120]).toEqual([id, true]);
+      t.run(400); expect([id, d2(v, late) < 60]).toEqual([id, true]);
     }
+    const t = field(), tank = t.put("tank", 0, 500), gun = t.put("artillery", 0, -200), v = t.put("mobile_radar", 0, 160), all = [v, gun, tank]; // the nearest, when both are far away
+    t.post("bastion", SPAN); t.order(all, { t: "attackMove", x: t.x + SPAN, z: t.z }); t.run(20); expect(v.x).toBeGreaterThan(t.x + 170);
   });
 
   test("goes along when the units it is with attack something, but attacks nothing alone. A builder does not go along", () => {
