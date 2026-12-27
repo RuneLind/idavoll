@@ -4,7 +4,7 @@ import { INF, Nav } from "./nav.ts";
 import { Rng } from "./rng.ts";
 
 export type Order =
-  | { t: "move" | "attackMove" | "patrol"; x: number; z: number; /** shared goal of the group */ fx?: number; fz?: number; /** for one that has no weapon: those it goes along with, and the order each of them got */ with?: [Unit, Order][]; /** the one of them that it keeps behind */ lead?: Unit }
+  | { t: "move" | "attackMove" | "patrol"; x: number; z: number; /** shared goal of the group */ fx?: number; fz?: number; /** for one that has no weapon: those it goes along with, and the order each of them got */ with?: [Unit, Order][]; /** the one of them that it keeps behind */ lead?: Unit; /** the unit got there. One that has no way, or is stuck, is done with it too */ got?: true }
   | { t: "attack" | "guard" | "repair" | "overcharge"; target: number }
   | { t: "reclaim"; target: number }
   /** Keep extractors on the metal spots around here, until told otherwise. `at`: the spot it is busy with. `shut`: those it could not get to, and until which tick it leaves them alone. `wait`: where it waits when a tower covers the middle */
@@ -725,7 +725,7 @@ export class Sim {
         if (v) { this.go(u, v.x, v.z, 0); return; }
         if (o.with && !this.alone(u, o, o.with)) return;
         this.go(u, o.x, o.z, u.def.cls === "air" ? 60 : 6, o.fx, o.fz);
-        if (u.arrived) { if (o.t === "patrol") u.orders.push(o); this.done(u); }
+        if (u.arrived) { if (o.t === "patrol") u.orders.push(o); else if (dist(u.x - o.x, u.z - o.z) < 100) o.got = true; this.done(u); }
         return;
       }
       case "attack": {
@@ -800,21 +800,22 @@ export class Sim {
   }
 
   /**
-   * One without a weapon would walk on past the others when they stop to fight. So it keeps behind one of those who have the order, for as long as that one
-   * has it, and changes only to one near it that shoots further: if it could change back, it might go to and fro between two for ever. When that one has the
-   * order no more, it goes with the nearest, or to its own place if some of them have got to theirs and that is nearer. When none has the order any more
-   * and none got there, its order ends where it is. True when it goes by itself.
+   * One without a weapon would walk on past the others when they stop to fight. So it keeps behind one of those who are on their way with the same order, for as
+   * long as that one is, and changes only to one near it that shoots further: if it could change back, it might go to and fro between two for ever. Then it goes
+   * with the nearest, or to its own place if some have got to theirs and that is nearer. Those who have other orders to do first count only while nobody is on the
+   * way or has got there. When nobody is left, its order ends where it is. True when it goes by itself.
    */
-  private alone(u: Unit, o: { t: Order["t"]; x: number; z: number; lead?: Unit }, company: [Unit, Order][]): boolean {
-    const far = (p: { x: number; z: number }) => dist(p.x - u.x, p.z - u.z), all = company.filter(([v]) => !v.dead), on = all.filter(([v, q]) => v.orders.includes(q)).map(([v]) => v);
-    let lead = on.find((v) => v === o.lead);
+  private alone(u: Unit, o: { x: number; z: number; lead?: Unit }, company: [Unit, Order][]): boolean {
+    const far = (p: { x: number; z: number }) => dist(p.x - u.x, p.z - u.z), all = company.filter(([v]) => !v.dead), there = all.some(([, q]) => "got" in q);
+    const have = all.filter(([v, q]) => v.orders.includes(q) && (q.t !== "attack" || this.get(q.target))), on = have.filter(([v, q]) => v.orders[0] === q || (q.t === "patrol" && v.orders[0]!.t === "patrol"));
+    const us = (on.length || there ? on : have).map(([v]) => v);
+    let lead = us.find((v) => v === o.lead);
     if (!lead) {
-      for (const v of on) if (!lead || far(v) < far(lead)) lead = v;
-      const there = o.t !== "patrol" && all.some(([v, q]) => !on.includes(v) && "x" in q && dist(v.x - q.x, v.z - q.z) < 100);
+      for (const v of us) if (!lead || far(v) < far(lead)) lead = v;
       if (there && (!lead || far(o) < far(lead))) return true;
       if (!lead) { this.done(u); return false; }
     }
-    for (const v of on) if (far(v) < NEAR && v.def.weapon!.range > lead.def.weapon!.range) lead = v;
+    for (const v of us) if (far(v) < NEAR && v.def.weapon!.range > lead.def.weapon!.range) lead = v;
     o.lead = lead;
     const foe = this.get(lead.target), a = foe ? Math.atan2(lead.x - foe.x, lead.z - foe.z) : lead.heading + Math.PI;
     const x = clampW(lead.x + Math.sin(a) * BEHIND, this.world), z = clampW(lead.z + Math.cos(a) * BEHIND, this.world);

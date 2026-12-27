@@ -184,6 +184,67 @@ describe("a Vor", () => {
     expect(d2(v, late)).toBeGreaterThan(320); t.run(80); expect(d2(v, late)).toBeLessThan(150); t.until(() => { far = Math.max(far, d2(v, late)); return !v.orders.length; }, 900); expect([far < 150, v.x > t.x + 660]).toEqual([true, true]);
   });
 
+  describe("counts each of the others by what that one is doing", () => {
+    type Field = ReturnType<typeof field>;
+    const attack = (t: Field, us: Unit[], dx: number, queue = false) => t.order(us, { t: "attackMove", x: t.x + dx, z: t.z }, queue);
+    /** Has it something else to do for a long time? It walks to and fro at the edge of the land, far from the others. */
+    const busy = (t: Field, u: Unit, n = 12) => { for (let i = 0; i < n; i++) t.order([u], { t: "move", x: t.x + (i % 2 ? -100 : -10), z: t.z + 330 }, true); };
+    const three = (t: Field, dx: number) => [0, 1, 2].map((i) => t.put("tank", 0, dx, 25 * i));
+
+    test("one that got there and went on has arrived: it goes on after that one, and not back to one far behind", () => {
+      for (const id of ["artillery", "tank"] as const) for (const from of [-150, -300]) for (const gap of [40, 100]) {
+        const t = field(), front = three(t, 300), v = t.put("mobile_radar", 0, 300 - gap), late = t.put(id, 0, from); t.post("bastion", 1050); let most = 0, back = 0;
+        attack(t, [...front, v, late], 700); attack(t, [...front, v, late], 1000, true); t.run(290, () => { most = Math.max(most, v.x); back = Math.max(back, most - v.x); });
+        expect([id, from, gap, back < 30, Math.min(...front.map((u) => d2(u, v))) < 60]).toEqual([id, from, gap, true, true]);
+      }
+      const t = field(), front = three(t, 300), v = t.put("mobile_radar", 0, 200), late = t.put("tank", 0, -150); attack(t, [...front, v, late], 700); // also when it got something else to do there
+      t.until(() => front.every((u) => !u.orders.length)); t.order(front, { t: "move", x: t.x + 700, z: t.z + 350 }); t.run(60); expect([v.orders, v.x > t.x + 660]).toEqual([[], true]);
+    });
+
+    test("one that has other things to do first does not hold it back, wherever that one stands in the list", () => {
+      for (const last of [false, true]) for (const how of ["builds", "walks"] as const) {
+        const t = field(), v = t.put("mobile_radar", 0, 0), other = t.put(how === "builds" ? "commander" : "tank", 0, 40), front = three(t, 70), all = [v, ...(last ? [...front, other] : [other, ...front])];
+        if (how === "walks") busy(t, other); else for (let i = 0; i < 5; i++) t.order([other], { t: "build", def: "solar", x: t.x + 40, z: t.z - 60 - 50 * i }, true);
+        attack(t, all, SPAN, true); let far = 0; t.run(250, () => { far = Math.max(far, Math.min(...front.map((u) => d2(u, v)))); });
+        expect([last, how, other.orders.length > 1, far < 200, v.x > t.x + 500]).toEqual([last, how, true, true, true]);
+      }
+      const t = field(), v = t.put("mobile_radar", 0, 0), other = t.put("tank", 0, 40), front = three(t, 70); busy(t, other); // on a patrol too, at each of its points
+      t.order([v, other, ...front], { t: "patrol", x: t.x + 400, z: t.z }, true); let far = 0; t.run(500, () => { far = Math.max(far, Math.min(...front.map((u) => d2(u, v)))); }); expect(far).toBeLessThan(150);
+    });
+
+    test("on the way back of a patrol too, when the one it is behind falls", () => {
+      const t = field(), v = t.put("mobile_radar", 0, 0), other = t.put("tank", 0, 200, 50), first = t.put("tank", 0, 40), second = t.put("tank", 0, -150); for (let i = 0; i < MAX_ORDERS - 2; i++) t.order([other], { t: "move", x: t.x + 180 + (i % 2) * 40, z: t.z + 50 }, true);
+      t.order([v, other, first, second], { t: "patrol", x: t.x + 400, z: t.z }, true); t.run(180); expect(t.until(() => v.x < t.x + 205, 200)).toBe(true);
+      expect([v.px > v.x, second.px > second.x, d2(v, other) < d2(v, second)]).toEqual([true, true, true]); t.s["hurt"](first, 1e9, 1); t.run(100);
+      expect([second.x < t.x, second.px > second.x, d2(v, second) < 150, other.orders.length > 2]).toEqual([true, true, true, true]);
+    });
+
+    test("with nobody else it goes along with one that has other things to do first, until another is on the way", () => {
+      const t = field(), v = t.put("mobile_radar", 0, 0), long = t.put("tank", 0, 0, 40), short = t.put("tank", 0, 0, -200); busy(t, long); t.order([short], { t: "move", x: t.x - 100, z: t.z - 300 }, true);
+      attack(t, [v, long, short], SPAN, true); t.run(20); expect(d2(v, long)).toBeLessThan(150); t.until(() => short.orders.length === 1); t.run(150); expect([long.orders.length > 1, d2(v, short) < 200]).toEqual([true, true]);
+      const u = field(), w = u.put("mobile_radar", 0, 0), last = u.put("tank", 0, 0, 40), front = three(u, 70); busy(u, last); attack(u, [w, last, ...front], SPAN, true); u.run(60); for (const f of front) u.s["hurt"](f, 1e9, 1);
+      u.run(150); expect([w.orders.length, d2(w, last) < 150]).toEqual([1, true]); // those on their way have fallen
+    });
+
+    test("when some have arrived and the rest have other things to do first, it goes to its own place", () => {
+      const t = field(), v = t.put("mobile_radar", 0, 200), other = t.put("tank", 0, 180), front = three(t, 480); for (let i = 0; i < 40 - 1; i++) t.order([other], { t: "move", x: t.x + 180 + (i % 2) * 40, z: t.z + 20 }, true);
+      attack(t, [v, other, ...front], 700, true); t.until(() => !v.orders.length, 400); expect([other.orders.length > 1, v.x > t.x + 640]).toEqual([true, true]);
+    });
+
+    test("those who gave up on the way have not got there: it does not go on without them", () => {
+      const t = field(), front = [0, 1, 2].map((i) => t.put("tank", 0, 100, 200 + 25 * i)), v = t.put("mobile_radar", 0, 0); // these three are shut in, and it is not
+      for (let k = -100; k <= 100; k += CELL / 2) for (const w of [84, 92, 100]) for (const [i, j] of [[k, w], [k, -w], [w, k], [-w, k]] as const) t.s.map.blocked[t.s.nav.cell(t.x + 100 + i, t.z + 225 + j)] = 1;
+      t.s.nav.version++; attack(t, [v, ...front], SPAN); t.run(20); expect(front.map((u) => [u.orders.length, u.x < t.x + 200])).toEqual([[0, true], [0, true], [0, true]]);
+      t.run(200); expect([v.orders.length, Math.abs(v.x - t.x) < 60]).toEqual([0, true]);
+    });
+
+    test("when what they attack has fallen it goes nowhere, also when one of them still has that order in its queue", () => {
+      const t = field(), foe = t.post("bastion", 420), v = t.put("mobile_radar", 0, 0), other = t.put("tank", 0, 0, 60), front = three(t, 60); t.run(5); busy(t, other); foe.hp = 300;
+      t.order([v, other, ...front], { t: "attack", target: foe.id }, true); expect(t.until(() => foe.dead, 400)).toBe(true); t.run(3); const { x, z } = v; t.run(60);
+      expect([other.orders.at(-1)?.t, v.orders.length, d2(v, { x, z }) < 10]).toEqual(["attack", 0, true]);
+    });
+  });
+
   test("turns back to the nearest of the others when all those it was with have fallen", () => {
     const t = field(), tanks = [0, 1].map((i) => t.put("tank", 0, 700, 30 * i)), v = t.put("mobile_radar", 0, 655), late = t.put("tank", 0, 0);
     t.order([...tanks, v, late], { t: "attackMove", x: t.x + 1000, z: t.z }); t.run(20); for (const u of tanks) t.s["hurt"](u, 1e9, 1);

@@ -25,7 +25,7 @@ const NAMED = `(${TYPE}\\s*)?${NAME}(\\s*\\b${TYPE}(?!\\s*${NAME})(\\s+${STATE})
  * then without need, so "taken" can have a `why` too. What the model reads in its next report are the `problems`, not this.
  */
 export interface Outcome { order: LlmOrder; got: "taken" | "part" | "refused" | "too many"; why?: string }
-/** For the recording only. Of one order: who did it, who did not and why, what else fell short, the units named by id, the items that named nobody, and other remarks */
+/** For the recording, but for `did`, which `send` goes by. Of one order: who did it, who did not and why, what else fell short, the units named by id, the items that named nobody, and other remarks */
 const untold = () => ({ did: new Set<number>(), missed: new Map<number | string, string>(), short: [] as string[], ids: new Set<number>(), nobody: new Set<string>(), remarks: [] as string[] });
 /** What a general has that a model with a whole side has not. */
 export interface Part {
@@ -322,7 +322,7 @@ export class LlmCommander {
     const at = () => { const p = parsePlace(sim, me, o.where ?? ""); if (!p) throw new Error(`unknown place "${o.where ?? ""}"`); return p; };
     const need = (us: Unit[]) => { if (!us.length) throw new Error(this.why() || `nobody matches "${o.who ?? ""}"`); return us.map((u) => u.id); };
     const target = () => { const m = /#?(\d+)/.exec(o.what ?? o.where ?? ""); if (!m) throw new Error("needs a target id"); return Number(m[1]); };
-    const { did, missed, short, ids: byId, remarks } = this.told; // nothing here may decide what is done
+    const { did, missed, short, ids: byId, remarks } = this.told; // but for `did` in `send`, nothing here may decide what is done
     /** Those who are of use for this order. The others count as named for nothing, or only those of them that were named by id. */
     const only = (us: Unit[], use: (u: Unit, i: number) => unknown, why: string, named?: Set<number>) => us.filter((u, i) => { if (use(u, i)) return true; if (!named || named.has(u.id)) missed.set(u.id, why); return false; });
     const picked = (ids: number[]) => remarks.push(`the game picked ${ids.map((id) => `#${id}`).join(", ")}`);
