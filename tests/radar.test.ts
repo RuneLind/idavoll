@@ -259,6 +259,37 @@ describe("a Vor", () => {
       t = camp(); expect(t.tell({ do: "focus", who: "eyes", what: `#${t.foe.id}` })).toMatchObject({ vor: "", failed: [`focus #${t.foe.id} by eyes: those units cannot attack`], got: ["refused"] });
     });
 
+    test("it knows of all who go, also when one of them is new and in the same command", () => {
+      const all = (t: ReturnType<typeof camp>) => (t.v.orders.at(-1) as { with?: [Unit, Order][] }).with!.map(([u]) => u.id).sort();
+      for (const first of ["main", "eyes"]) for (const later of [{ do: "attack", where: "" }, { do: "patrol", where: "" }, { do: "focus", what: "" }] as LlmOrder[]) {
+        const t = camp(), fresh = t.put("tank", 0, 0, 150); t.run(3); if (later.do === "focus") later.what = `#${t.foe.id}`; else later.where = t.at(SPAN);
+        expect([t.tell({ do: "move", who: first, where: t.at(-60) }, { ...later, who: "army" }).failed, all(t)]).toEqual([[], [...t.main, fresh].map((u) => u.id).sort()]);
+      }
+      const t = camp(), fresh = t.put("tank", 0, 0, 150); t.run(3); t.tell({ do: "move", who: "main", where: t.at(-60) }, { do: "attack", who: "army", where: t.at(SPAN) });
+      t.s["hurt"](fresh, 1e9, 1); t.run(150); expect(Math.min(...t.main.map((u) => d2(t.v, u)))).toBeLessThan(150); // it does not stop when the new one falls
+    });
+
+    test("whoever could not take an order does the next one at once, and not after what it did before", () => {
+      for (const before of [[], [{ do: "move", who: "main", where: "H8" }]] as LlmOrder[][]) {
+        const t = camp("bomber"), brokk = t.put("engineer", 0, 0, 150), focus: LlmOrder = { do: "focus", who: `main, eyes, #${brokk.id}`, what: `#${t.foe.id}` }, west: LlmOrder = { do: "move", who: `eyes, #${brokk.id}, main`, where: t.at(-60) }; t.run(3);
+        t.tell({ do: "patrol", who: `eyes, #${brokk.id}`, where: t.at(200) }); expect([t.v, brokk].map((u) => u.orders.length)).toEqual([2, 2]);
+        const { vor, main } = t.tell(...before, focus, west); expect([vor, brokk.orders.map((o) => o.t), main[0]]).toEqual(["move", ["move"], before.length ? "move,attack,move" : "attack,move"]);
+      }
+    });
+
+    test("it gets a command of its own only when that is needed, with the names of those who took the order in the others", () => {
+      const sent = (t: ReturnType<typeof camp>, ...orders: LlmOrder[]) => {
+        const all: unknown[] = [], name = (ids: number[]) => ids.map((id) => (id === t.v.id ? "vor" : t.s.get(id)!.def.id)).join();
+        t.s.watch = (h) => { if (h.e === "command" && h.cmd.c === "order") all.push([h.cmd.order.t, name(h.cmd.units), !!h.cmd.queue, ...(h.cmd.with ? [name(h.cmd.with)] : [])]); }; t.tell(...orders); return all;
+      };
+      let t = camp(); const four = "tank,tank,tank,tank", attack: LlmOrder = { do: "attack", who: "army", where: t.at(SPAN) }, move: LlmOrder = { do: "move", who: "army", where: "H8" }, main: LlmOrder = { ...move, who: "main" };
+      expect(sent(t, attack, attack)).toEqual([["attackMove", `${four},vor`, false], ["attackMove", `${four},vor`, true]]);
+      expect(sent(camp(), main, move)).toEqual([["move", four, false], ["move", "vor", false], ["move", four, true]]);
+      expect(sent(camp(), main, attack)).toEqual([["move", four, false], ["attackMove", four, true], ["attackMove", "vor", false, four]]);
+      t = camp(); const full = t.main[0]!; for (let i = 0; i < MAX_ORDERS; i++) t.order([full], { t: "move", x: t.x + 10 * i, z: t.z }, true); // no room for one more
+      expect(sent(t, { ...main, who: "eyes" }, { ...attack, queue: true })).toEqual([["move", "vor", false], ["attackMove", four, true], ["attackMove", "vor", true, "tank,tank,tank"]]);
+    });
+
     test("a match played again from its commands goes the same way", () => {
       const t = camp(), log: { tick: number; cmd: string }[] = []; t.s.watch = (h) => { if (h.e === "command") log.push({ tick: t.s.tick, cmd: JSON.stringify(h.cmd) }); };
       t.tell({ do: "move", who: "main", where: t.at(-60) }, { do: "attack", who: "army", where: t.at(SPAN) }); t.run(200);

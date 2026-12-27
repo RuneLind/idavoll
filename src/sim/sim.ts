@@ -124,7 +124,7 @@ const isBuilding = (v?: Unit) => v?.def.cls === "building";
 /** Goes along with an army, but has nothing to fight or build with: a Vor. */
 export const unarmed = (u: Unit) => u.def.cls !== "building" && !u.def.weapon && !u.def.build;
 /** Whom an unarmed unit goes along with. Not with aircraft, and not with anti-air, which walks on when the others stop to fight. */
-export const goesFirst = (u: Unit) => u.def.cls === "ground" && shootsGround(u);
+const goesFirst = (u: Unit) => u.def.cls === "ground" && shootsGround(u);
 /** An unarmed unit attacks only along with others who got the order, and is told who they are. It can patrol alone. `mates`: those who took it in a command of their own. */
 function along<T extends { u: Unit; orders: Order[] }>(t: Order["t"], share: T[], mates: Unit[]): T[] {
   if (t === "move") return share;

@@ -1,5 +1,5 @@
 import { DEFS, DEF_IDS, isEngineer, offers, oneOf, starts, wasOnce, type DefId } from "../sim/defs.ts";
-import { MAX_ORDERS, REACH, goesFirst, onOrder, unarmed, type Command, type Order, type Sim, type Unit } from "../sim/sim.ts";
+import { MAX_ORDERS, REACH, onOrder, unarmed, type Command, type Order, type Sim, type Unit } from "../sim/sim.ts";
 import { parsePlace, sectorCenter, sectorOf, spotCalled } from "./places.ts";
 import type { LlmOrder, LlmReply, Unread } from "./schema.ts";
 
@@ -327,8 +327,8 @@ export class LlmCommander {
     const only = (us: Unit[], use: (u: Unit, i: number) => unknown, why: string, named?: Set<number>) => us.filter((u, i) => { if (use(u, i)) return true; if (!named || named.has(u.id)) missed.set(u.id, why); return false; });
     const picked = (ids: number[]) => remarks.push(`the game picked ${ids.map((id) => `#${id}`).join(", ")}`);
     let through = 0;
-    const give = (c: Command, took: number[] = []) => {
-      const err = sim.issue(me, c, { turn: this.turn, order: this.place, role: this.role }, took);
+    const give = (c: Command) => {
+      const took: number[] = [], err = sim.issue(me, c, { turn: this.turn, order: this.place, role: this.role }, took);
       if (took.length) through++;
       if ("units" in c) for (const id of c.units) {
         if (took.includes(id)) did.add(id);
@@ -346,15 +346,16 @@ export class LlmCommander {
         c = { ...c, units: units.filter((id) => !this.barred.has(id)) };
         if (!c.units.length) return this.why();
       }
-      const again = c.units.filter((id) => this.ordered.has(id)), first = c.units.filter((id) => !this.ordered.has(id));
-      const parts = [...(first.length ? [{ ...c, units: first }] : []), ...(again.length ? [{ ...c, units: again, queue: true }] : [])];
-      // on an attack a Vor goes along with those who get the order in the other command. So they come first, and its own command names them
-      const has = (ids: number[], what: (u: Unit) => boolean) => ids.some((id) => what(sim.get(id)!)), fight = /^(attack|attackMove|patrol)$/.test(c.order.t);
-      if (fight && has(first, unarmed) && !has(first, goesFirst)) parts.reverse();
-      const errs: (string | null)[] = []; let before: number[] = [];
-      for (const p of parts) { const took: number[] = []; errs.push(give(fight && before.length && has(p.units, unarmed) ? { ...p, with: before } : p, took)); before = took; }
+      // Those with something to do from this answer get the order after that, so in a command of their own. On an attack the unarmed go along with all who took it. When that is two commands, they get theirs last, with the names of those
+      const { units, order } = c, busy = units.filter((id) => this.ordered.has(id)), both = busy.length > 0 && busy.length < units.length;
+      const last = both && /^(attack|attackMove|patrol)$/.test(order.t) ? units.filter((id) => unarmed(sim.get(id)!)) : [];
+      const errs: (string | null)[] = [];
+      for (const late of [false, true]) for (const queue of [false, true]) {
+        const us = units.filter((id) => last.includes(id) === late && busy.includes(id) === queue), mates = late ? units.filter((id) => did.has(id)) : [];
+        if (us.length) errs.push(give({ ...c, units: us, ...(queue && { queue }), ...(mates.length && { with: mates }) }));
+      }
+      for (const id of units) if (did.has(id)) this.ordered.add(id);
       const err = errs.includes(null) ? null : errs[errs.length - 1]!; // what some of them can do is no failure
-      if (!err) for (const id of c.units) this.ordered.add(id);
       return err;
     };
     /** A command to each factory, until one is refused. */
