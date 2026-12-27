@@ -325,7 +325,7 @@ export class Hud {
         let timer: ReturnType<typeof setTimeout> | undefined, held = false;
         const lift = () => clearTimeout(timer);
         const b: HTMLElement = el("button", {
-          title: `${d.from ? "Upgrade to " : ""}${d.name}: ${d.role}\n${d.metal} metal, ${d.energy} energy, ${d.hp} hit points${d.weapon ? `, range ${d.weapon.range}` : ""}${d.from ? `\n${DEFS[d.from].build ? "The factory makes nothing meanwhile" : "It goes on mining meanwhile"}. Two-finger click to cancel and get back what it has cost, as far as there is room for it` : fac ? "\nClick to add, Shift for five, two-finger click to remove" : ""}`,
+          title: `${d.from ? "Upgrade to " : ""}${d.name}: ${d.role}\n${d.metal} metal, ${d.energy} energy, ${d.hp} hit points${d.weapon ? `, range ${d.weapon.range}` : ""}${d.from ? `\n${DEFS[d.from].build ? "The factory makes nothing meanwhile" : DEFS[d.from].radar ? "It goes on scanning meanwhile" : "It goes on mining meanwhile"}. Two-finger click to cancel and get back what it has cost, as far as there is room for it` : fac ? "\nClick to add, Shift for five, two-finger click to remove" : ""}`,
           onpointerdown: (e: PointerEvent) => { lift(); held = false; if (fac && isFinger(e)) timer = setTimeout(() => { held = true; if ($("build").contains(b)) ctl.queueUnit(id, -1); }, HOLD * 1000); },
           onpointerup: lift, onpointercancel: lift, onpointerleave: lift,
           onclick: (e: MouseEvent) => { if (held) held = false; else if (fac) ctl.queueUnit(id, e.shiftKey ? 5 : 1); else ctl.startPlace(id); },

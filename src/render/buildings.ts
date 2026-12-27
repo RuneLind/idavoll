@@ -173,7 +173,7 @@ export const buildings: Partial<Record<DefId, Plan>> = {
   radar: {
     ty: 26,
     body: (k) => {
-      base(k, 28, 1.5);
+      base(k, 28, 1.5); post(k, 8.6, 1.5, -9.8, 6, -0.8); post(k, -9, 1.5, -10, 5, 0.8);
       k.plate(eight(5.6, 0.5), 1.6, 0, 1.4, 0, DARK, { taper: 0.9 }); lattice(k, 4, 1.7, 2.6, 23.4, 4, 0.34, HULL);
       k.lathe([[0, 3], [1.1, 3], [0.9, 22], [0, 22]], 0, 0, 0, IRON, { skin: PLAIN }).lathe([[0, 22.6], [3.1, 22.6], [3.4, 23.2], [3.4, 24.4], [2.6, 25.2], [2.2, 26], [0, 26]], 0, 0, 0, HULL).lathe([[3.42, 23.3], [3.7, 23.4], [3.7, 24.2], [3.42, 24.3]], 0, 0, 0, WHITE, TEAM);
       for (const y of [9, 16]) { k.plate(eight(4 - (y - 9) * 0.11, 0.5), 0.24, 0, y, 0, IRON, { ...M, skin: MESH }); if (k.q === 2) railing(k, Array.from({ length: 9 }, (_, i): V3 => { const r = 4.1 - (y - 9) * 0.11; return [Math.sin(i * 0.7854 + 0.39) * r, y + 0.24, Math.cos(i * 0.7854 + 0.39) * r]; }), 1.2, OCHRE); }
@@ -188,6 +188,25 @@ export const buildings: Partial<Record<DefId, Plan>> = {
       k.pipe([[-6.2, 5.6, 4.2], [-3.4, 6.6, 1.4], [0, 7, 0.9], [3.4, 6.6, 1.4], [6.2, 5.6, 4.2]], 0.24, WHITE, { ...TEAM, lod: 0 }).pipe([[-6.2, 2, 4.2], [-3.4, 1, 1.6], [0, 0.7, 1.2], [3.4, 1, 1.6], [6.2, 2, 4.2]], 0.24, WHITE, { ...TEAM, lod: 0 });
       k.box(10.6, 0.5, 0.4, 0, 3.8, 1.9, WHITE, { ...shine(1.1), bevel: 0.1 }).lathe([[0, 0], [0.9, 0], [0.5, 1.4], [0, 1.4]], 0, 3.8, 8.8, BRASS, { ...MP, rx: -Math.PI / 2 }); for (const [x, y] of [[-4.4, 2], [4.4, 2], [0, 6.8]] as const) k.rod([x, y, 2], [0, 3.8, 8.6], 0.14, STEEL, { lod: 1 });
       k.lathe([[0, 0], [0.24, 0], [0.24, 0.5], [0, 0.6]], 0, 7.2, 1, "#ff5a3c", { ...SP, glow: 1.6 }).box(2.6, 1.3, 1, 0, 2.6, -3.6, IRON, S);
+    },
+  },
+
+  /** The old one with four flat antennas on legs around the mast, one to each side. They end below the dish, which goes on turning over them. */
+  radar_2: {
+    ty: 26,
+    body: (k) => { buildings.radar!.body(k); k.seed = 0; buildings.radar_2!.extra!(k); },
+    turret: (k) => buildings.radar!.turret!(k),
+    extra: (k) => {
+      k.around(4, () => {
+        k.box(1.7, 11, 1.6, 0, 6.6, 8.2, HULL, { rx: -0.26, bevel: 0.2 }).box(3, 1.3, 2.8, 0, 2, 9.8, DARK, { ...M, bevel: 0.15 });
+        // rows of brass, so that nobody takes it for a solar array
+        k.at(0, 16, 6.75, () => { k.box(7.6, 8.4, 0.4, 0, 0, 0, DARK, { bevel: 0.05 }); for (let i = 0; i < 4; i++) for (let j = 0; j < 5; j++) k.box(1.2, 0.95, 0.5, (i - 1.5) * 1.75, (j - 2) * 1.55, 0.25, BRASS, { lod: 1, bevel: 0.08 }); }, { rx: -0.16 });
+        k.box(8.8, 10.4, 1.3, 0, 16.2, 6, HULL, { rx: -0.16, bevel: 0.25 }).box(9.2, 0.9, 1.7, 0, 21.6, 5.1, WHITE, { ...TEAM, rx: -0.16, bevel: 0.12 }).box(3.4, 4.4, 1.2, 0, 16, 4.8, DARK, { ...M, rx: -0.16 });
+      });
+      // the two bars of level 2, in front
+      k.both((b) => b.box(2.8, 1, 0.5, 1.9, 10.4, 7.9, WHITE, { ...shine(1.7), rx: -0.16 }));
+      // what it takes to read them, and the cable up to it
+      k.box(4.4, 3.4, 4.6, 10.6, 3.1, -3, HULL, { bevel: 0.2 }).box(4.7, 0.4, 4.9, 10.6, 5, -3, DARK, M).box(0.2, 1.6, 3, 12.9, 3.2, -3, IRON, { ...S, skin: GRILLE }).cable([8.8, 5, -3], [5.4, 12, -2], 1, 0.22);
     },
   },
 
