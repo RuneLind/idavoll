@@ -114,6 +114,13 @@ describe("report", () => {
     expect(a).toContain("rush");
   });
 
+  test("the brief has its parts in this order, with a blank line between two", () => {
+    const parts = (style: string) => buildBrief(duel(), 0, style).split("\n\n").map((p) => p.trim().split(/[\n:]| \(| \d| in /)[0]);
+    expect(parts("")).toEqual(["You command one side", "ECONOMY", "UNITS AND STRUCTURES", "MAP", "HOW TO ORDER", "ADVICE"]);
+    expect(parts("rush")).toEqual(["You command one side", "How to play this match", "ECONOMY", "UNITS AND STRUCTURES", "MAP", "HOW TO ORDER", "ADVICE"]);
+    expect(buildBrief(duel(), 0, "").split("\n\n")[4]).toMatch(/^HOW TO ORDER\nReply with one JSON object [^\n]*\n\{"plan":[^\n]*\nEach order: /);
+  });
+
   test("the brief says what each factory makes, and how one is upgraded", () => {
     const a = buildBrief(duel(), 0, "");
     expect(a).toContain("land_factory_2 makes: engineer, scout, raider, tank, artillery, flak, heavy_tank, sniper, engineer_2, heavy_flak, armed_engineer.");

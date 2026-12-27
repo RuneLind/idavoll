@@ -1,12 +1,16 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { DEFS, DEF_IDS, SIZES } from "../src/sim/defs.ts";
 import { Sim, type Unit } from "../src/sim/sim.ts";
-import { sectorOf, sectorSide } from "../src/llm/places.ts";
+import { sectorCenter, sectorOf, sectorSide } from "../src/llm/places.ts";
 import { buildBrief } from "../src/llm/brief.ts";
+import { throughServer } from "../src/llm/conversation.ts";
+import { LlmDriver } from "../src/llm/driver.ts";
+import { Staff } from "../src/llm/general.ts";
 import { ROLES, roleBrief } from "../src/llm/role.ts";
 import { readLog, type Line } from "../src/record/log.ts";
 import { tell } from "../src/record/story.ts";
-import { camp, THEM, trouble } from "./staff.ts";
+import { GENERALS } from "./generals.ts";
+import { camp, settle, THEM, trouble } from "./staff.ts";
 
 const lines = <E extends Line["e"]>(c: { log(): string }, e: E) => readLog(c.log()).lines.filter((l): l is Extract<Line, { e: E }> => l.e === e);
 const settled = (c: { log(): string }) => lines(c, "settled").map((l) => `${l.role} ${l.n} ${l.how}`);
@@ -115,6 +119,14 @@ describe("4: a unit that you order is yours", () => {
     const failed = c.models.war.reports.map((r) => /ORDERS THAT FAILED (.*)/.exec(r.text)?.[1]).find((t) => t?.includes("alpha"))!.split("; "), mine = "follows your commander now", other = "not under your command", id = (...us: { id: number }[]) => us.map((u) => `#${u.id}`).join(", ");
     expect(failed.map((f) => f.slice(f.indexOf(": refused by ") + 13))).toEqual([`${id(tank)}: ${mine}`, `${id(tank, two)}: ${mine}`, `${id(scout)}: ${other}, refused by ${id(tank, two)}: ${mine}`, `${id(factory)}: ${mine}`, `${id(factory)}: ${mine}`, `${id(brokk)}: ${other}`, `${id(scout)}: ${other}`]);
     expect(tank.orders.length + two.orders.length + factory.queue.length).toBe(0);
+  });
+  test("an order for all, or that names nobody, goes only to those that the general leads", async () => {
+    const c = camp(), { jarl, factory } = c.mine, { war, economy } = c.models, other = c.sim.spawn("land_factory", 0, factory.x, factory.z + 90, 1), foe = c.sim.spawn("tank", 1, jarl.x + 60, jarl.z, 1), refused = (role: "war" | "economy") => c.models[role].reports.map((r) => /ORDERS THAT FAILED (.*)/.exec(r.text)?.[1]).find(Boolean);
+    c.hand({ c: "rally", factory: factory.id, x: 500, z: 500 }); await c.quiet(); c.sim.players[0]!.energy = 1000; c.sim.players[0]!.visible.fill(1);
+    war.next.push({ orders: [{ do: "rally", who: "all", where: "H8" }, { do: "produce", what: "tank" }, { do: "overcharge", what: `#${foe.id}` }, { do: "overcharge" }] }); economy.next.push({ orders: [{ do: "rally", who: "all", where: "C3" }, { do: "produce", what: "tank" }] });
+    c.staff.tell("", "go"); await c.on(130);
+    expect([factory, other].map((f) => [f.rally?.x === 500, !!f.making || f.queue.length > 0])).toEqual([[true, false], [false, true]]); expect(other.rally).toEqual(sectorCenter("H8", c.sim.map.size)); expect(jarl.orders).toEqual([]);
+    const jarls = `refused by #${jarl.id}: not under your command`; expect(refused("war")).toBe(`overcharge #${foe.id}: ${jarls}; overcharge: ${jarls}`); expect(refused("economy")!.split("not under your command").length - 1).toBe(2);
   });
   test("one named with others does not get it, the others do, and the general is told", async () => {
     const c = camp(["war"]), { tank } = c.mine, two = c.sim.spawn("tank", 0, tank.x + 20, tank.z, 1); c.move(tank, tank.x, tank.z);
@@ -302,6 +314,12 @@ describe("9: the Jarl stays near home", () => {
     expect(failed[1]).toContain(`refused by #${jarl.id}: ${told}`); expect(failed.join().split(told).length - 1).toBe(6);
     expect(lines(c, "command").filter((l) => (l.cmd as { units: number[] }).units.includes(jarl.id)).map((l) => (l.cmd as { order: { t: string } }).order.t)).toEqual(["move"]);
   });
+  test("nor to a building that is only remembered, also when it is gone, nor to a wreck", async () => {
+    const c = await setup(), { jarl } = c.mine, p = c.out(3), side = c.sim.players[0]!, put = (dz: number) => c.sim.spawn("mex", 1, p.x, p.z + dz, 1), stands = put(0), gone = put(100); for (const u of [stands, gone]) side.ghosts.set(u.id, { id: u.id, owner: 1, def: u.def, x: u.x, z: u.z }); gone.dead = true;
+    c.sim.wrecks.set(9999, { id: 9999, def: DEFS.tank, x: p.x, z: p.z + 200, heading: 0, metal: 50, full: 50 }); side.explored.fill(1);
+    c.models.economy.next.push({ orders: [stands, gone].map((u): object => ({ do: "focus", who: "commander", what: `#${u.id}` })).concat({ do: "reclaim", who: "commander", where: `${Math.round(p.x)},${Math.round(p.z + 200)}` }) }); await c.on(130);
+    expect(lines(c, "orders").find((l) => l.orders.length)!.orders.map((o) => o.why)).toEqual(Array(3).fill(`refused by #${jarl.id}: ${told}`)); expect(jarl.orders).toEqual([]);
+  });
   test("what it can hit from where it stands takes it nowhere", async () => {
     const c = await setup(), { jarl } = c.mine; c.put(1.5); c.sim.players[0]!.energy = 1000; const p = c.out(2), foe = c.sim.spawn("bastion", 1, p.x, p.z, 1); c.sim.players[0]!.visible.fill(1);
     c.models.economy.next.push({ orders: [{ do: "overcharge", what: `#${foe.id}` }] }); c.staff.tick(); await c.on(0); await new Promise((ok) => setImmediate(ok)); c.sim.players[0]!.visible.fill(1); c.staff.tick();
@@ -354,6 +372,22 @@ describe("12: a turn that failed has told nobody anything", () => {
     const c = camp(["war"]); c.shut(trouble("This server is full.", { full: true, unasked: true })); c.staff.tell("war", "go"); await c.on(30);
     expect([c.g("war").state, c.models.war.reports.length]).toEqual(["no room on the server", 0]); expect(c.talk("note")).toEqual(["Tyr: does not answer: This server is full."]);
     c.shut(null); await c.on(60); expect(c.g("war").state).toBe(""); expect(c.last("war")).not.toContain("not usable"); expect(listed(c.last("war")).at(-1)).toContain("1 "); expect(c.models.war.reports[0]!.text).toContain('1 NEW "go"');
+  });
+});
+
+describe("over the server that the page came from", () => {
+  const real = globalThis.fetch; afterEach(() => { globalThis.fetch = real; });
+  test("a general asks for answers that can say what a general says, and an LLM player does not", async () => {
+    const sim = new Sim(7, [{ name: "A" }, { name: "B" }]), asked: unknown[] = [];
+    globalThis.fetch = (async (url: string, init: RequestInit) => { if (url.endsWith("/open")) asked.push(JSON.parse(String(init.body)).general); return Response.json({ id: "x" }); }) as unknown as typeof fetch;
+    const staff = new Staff(sim, 0, GENERALS, THEM, null, throughServer), player = new LlmDriver(sim, 1, { model: "m", effort: "low", style: "", gap: 0, wait: false });
+    staff.tick(); await settle(); while (sim.tick < 5) sim.step(); player.tick(); await settle(); staff.close(); player.close();
+    expect(asked).toEqual([true, true, true, undefined]);
+  });
+  test("a server with no room is called that, and not a loss of contact", async () => {
+    const sim = new Sim(7, [{ name: "A" }, { name: "B" }]); globalThis.fetch = (async () => Response.json({ error: "This server is full." }, { status: 429 })) as unknown as typeof fetch;
+    const staff = new Staff(sim, 0, [GENERALS[2]!], THEM, null, throughServer); for (let i = 0; i < 30; i++) { staff.tick(); sim.step(); await settle(); }
+    expect(staff.generals[0]!.state).toBe("no room on the server"); staff.close();
   });
 });
 

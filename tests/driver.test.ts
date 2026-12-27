@@ -114,6 +114,35 @@ test("a turn that failed has told an LLM player nothing, and only one that it wa
   expect([e.includes(castle), e.includes(blamed)]).toEqual([true, true]);
 });
 
+test("what the opponent said comes again after a turn that failed, and the time counts from the last report that was answered", async () => {
+  type Sent = { tick: number; text: string }; const sim = new Sim(7, [{ name: "A" }, { name: "B" }]), sent: Sent[] = [];
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (!url.endsWith("/turn")) return Response.json({ id: "x" });
+    sent.push({ tick: sim.tick, text: JSON.parse(String(init.body)).report }); return sent.length === 2 ? unusable("down")() : orders();
+  }) as unknown as typeof fetch;
+  const d = new LlmDriver(sim, 0, { model: "m", effort: "low", style: "", gap: 5, wait: false });
+  while (sent.length < 4 && sim.tick < 400) { d.tick(); sim.step(); await new Promise((ok) => setImmediate(ok)); if (sent.length === 1) d.brain.inbox = ["give up"]; }
+  d.close(); const [a, b, c, e] = sent as [Sent, Sent, Sent, Sent], since = (r: Sent, from: Sent) => `(${Math.round((r.tick - from.tick) / 10)} s since the last one)`;
+  expect([a, b, c, e].map((r) => r.text.includes('"give up"'))).toEqual([false, true, true, false]);
+  expect(since(c, a)).not.toBe(since(c, b)); expect([b, c, e].map((r) => /\(\d+ s since the last one\)/.exec(r.text)?.[0])).toEqual([since(b, a), since(c, a), since(e, c)]);
+});
+
+test("one failure is only waited out, and the second in a row shows on the card", async () => {
+  const sim = new Sim(7, [{ name: "A" }, { name: "B" }]), shown: string[] = []; let asked = 0;
+  globalThis.fetch = (async (url: string) => (!url.endsWith("/turn") ? Response.json({ id: "x" }) : ++asked < 3 ? unusable("down")() : orders())) as unknown as typeof fetch;
+  const d = new LlmDriver(sim, 0, { model: "m", effort: "low", style: "", gap: 0, wait: false });
+  for (let was = 0; asked < 4 && sim.tick < 300; ) { d.tick(); sim.step(); await new Promise((ok) => setImmediate(ok)); if (asked > was && !d.busy) { was = asked; shown.push(d.status); } }
+  d.close(); expect(shown.slice(0, 3)).toEqual(["next report in 2 s", "no contact", "next report in 0 s"]);
+});
+
+test("a conversation is ended also when the page is left with the match", async () => {
+  const sim = new Sim(7, [{ name: "A" }, { name: "B" }]), closed: object[] = [];
+  globalThis.fetch = (async (url: string, { body, keepalive }: RequestInit) => { if (url.endsWith("/close")) closed.push({ ...JSON.parse(String(body)), keepalive }); return url.endsWith("/turn") ? orders() : Response.json({ id: "x" }); }) as unknown as typeof fetch;
+  const d = new LlmDriver(sim, 0, { model: "m", effort: "low", style: "", gap: 0, wait: false });
+  while (!d.turns && sim.tick < 50) { d.tick(); sim.step(); await new Promise((ok) => setImmediate(ok)); }
+  d.close(); expect(closed).toEqual([{ id: "x", keepalive: true }]); // without it the browser drops the request
+});
+
 /** An LLM player whose server answers its turns with these, and then with nothing to do. */
 async function through(answers: (() => Response)[]) {
   const sim = new Sim(7, [{ name: "A" }, { name: "B" }]), reports: string[] = [], n = answers.length;
@@ -136,7 +165,7 @@ test("after several failures in a row the report says once that the last answer 
 
 describe("a server that breaks is not the model's fault, and the player reads what happened", () => {
   const page = (status: number) => () => new Response("<html>Something went wrong</html>", { status }), cut = () => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"reply":')); }, pull(c) { c.error(new TypeError("network error")); } }));
-  test.each([["a page instead of an answer", page(500), "the server sent something that is no answer (HTTP 500)"], ["such a page from something between", page(502), "the server sent something that is no answer (HTTP 502)"], ["a connection that ends in the middle", cut, "the connection to the server broke off in the middle of an answer"]] as const)("%s", async (_, broken, says) => {
+  test.each([["a page instead of an answer", page(500), "the server sent something that is no answer (HTTP 500)"], ["such a page from something between", page(502), "the server sent something that is no answer (HTTP 502)"], ["a connection that ends in the middle", cut, "the connection to the server broke off in the middle of an answer"], ["no connection at all", () => { throw new TypeError("Failed to fetch"); }, "Failed to fetch"], ["a turn that is still going on", () => Response.json({ error: "still thinking" }, { status: 409 }), "still thinking"]] as const)("%s", async (_, broken, says) => {
     const { failed, errors } = await through([castle, broken, broken]), still = 'build castle: no structure called "castle"';
     expect(failed).toEqual(["", still, still, still]); expect(errors).toEqual([says]);
   });
