@@ -84,7 +84,7 @@ export class StaffPanel {
       e.preventDefault(); this.input.focus();
     }, { signal });
     const here = (e: Event) => this.box.contains(e.target as Node);
-    window.addEventListener("pointerdown", (e) => { if (here(e)) this.still = performance.now() + STILL; else this.input.blur(); }, { signal }); // a tap on the map does not take the focus everywhere
+    window.addEventListener("pointerdown", (e) => { if (here(e)) this.hold(); else this.input.blur(); }, { signal }); // a tap on the map does not take the focus everywhere
     window.addEventListener("click", () => { this.still = 0; }, { signal, capture: true }); // with a finger this comes later than the release
     window.addEventListener("pointercancel", (e) => { if (here(e)) this.still = 0; }, { signal });
   }
@@ -100,6 +100,8 @@ export class StaffPanel {
     this.box.classList.toggle("folded", this.prefs.folded);
     Object.assign(this.fold, { textContent: this.prefs.folded ? "+" : "−", title: this.prefs.folded ? "Show all" : "Show only the names and what was said last", ariaLabel: this.prefs.folded ? "Unfold" : "Fold" });
   }
+  /** Its height too, or the card of an opponent below would push it together when it grows. */
+  private hold(): void { this.still = performance.now() + STILL; Object.assign(this.box.style, { flex: "none", height: `${this.box.getBoundingClientRect().height}px` }); }
   /** What "here" and "these" mean now. */
   private where(): string {
     const { ctl, scene, sim } = this, { world } = sim.map.size, p = ctl.pointed, on = p && p.x >= 0 && p.z >= 0 && p.x < world && p.z < world, at = on ? p : scene.cam, mine = ctl.selection.filter((u) => u.owner === ctl.side);
@@ -116,6 +118,7 @@ export class StaffPanel {
     const { staff, sim } = this, { generals } = staff;
     if (sim.over) this.over = true;
     if (performance.now() < this.still) return;
+    if (this.box.style.height) this.box.style.flex = this.box.style.height = "";
     if (this.over && !this.slowly.hidden) this.slowly.hidden = true;
     if (this.over && !this.form.hidden && !this.writing) this.form.hidden = true;
     for (const r of this.rows) {

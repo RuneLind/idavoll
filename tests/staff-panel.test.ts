@@ -82,6 +82,10 @@ describe("the panel", () => {
       const p = await press(); later = 900; expect(p.all()).toBe(p.was); later = 1001; expect(p.all()).not.toBe(p.was); p.panel.close();
       const q = await press(); win.fire("pointercancel", { target: doc.body }); expect(q.all()).toBe(q.was); win.fire("pointercancel", { target: q.x }); expect(q.all()).not.toBe(q.was);
     });
+    test("it keeps its height meanwhile, also when the card of an opponent below it grows", async () => {
+      const p = await press(), { style } = p.box as unknown as { style: { flex?: string; height?: string } }, size = () => { p.draw(); return [style.flex, style.height]; };
+      expect(size()).toEqual(["none", "56px"]); win.fire("click", { target: p.x }); expect(size()).toEqual(["", ""]);
+    });
     test("a press beside it holds nothing", async () => { const p = await open(["war"]); win.fire("pointerdown", { target: doc.body }); p.write("one"); expect(p.text("li span")).toEqual(["one"]); });
     test("the match can end meanwhile, and then a click on a name leads to no field", async () => {
       const p = await press((q) => { q.sim.over = { winner: 0 }; }); expect(p.all()).toBe(p.was); p.rows()[0]!.mouse(); expect([doc.activeElement === p.field, p.enter()]).toEqual([false, false]);
