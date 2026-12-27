@@ -2,7 +2,7 @@
  * Models that each lead a part of a side. They take orders in words from whoever leads it, or have nobody over them. When each of them gets a
  * report, what it may say, what it asks of the others, and whose units are whose. Nothing here knows of a page.
  */
-import { wasOnce } from "../sim/defs.ts";
+import { isCommander, wasOnce } from "../sim/defs.ts";
 import type { Happening, Sim, Unit } from "../sim/sim.ts";
 import { LEAD, type GeneralInfo, type Settled } from "../record/log.ts";
 import type { Recorder } from "../record/recorder.ts";
@@ -281,9 +281,10 @@ export class Staff {
 
   // -------------------------------------------------------------------- units
 
-  /** An order that comes from no model and no rule takes the units it is given to. */
+  /** An order that comes from no model and no rule takes the units it is given to. The upgrade of one that can walk does not: it goes on with its work meanwhile, so its general goes on leading it. */
   private heard(h: Happening): void {
     if (h.e !== "command" || h.player !== this.side || h.from || h.answer !== null) return;
+    if ("factory" in h.cmd && this.sim.get(h.cmd.factory)?.def.cls !== "building") return;
     for (const id of h.took ?? ("units" in h.cmd ? h.cmd.units : [h.cmd.factory])) this.hand.set(id, this.sim.tick);
   }
   /** The general whose part of the side it is, also when that one leads nobody any more. */
@@ -302,7 +303,7 @@ export class Staff {
   bar(role: Role, u: Unit, to?: { x: number; z: number }): string | null {
     if (!role.owns(u)) return NOT_YOURS;
     if (this.hand.has(u.id)) return `follows ${this.leader!.called} now`;
-    return to && u.def.id === "commander" && this.fromHome(to) > NEAR ? "the Jarl stays within two sectors of home: send an engineer" : null;
+    return to && isCommander(u.def) && this.fromHome(to) > NEAR ? "the Jarl stays within two sectors of home: send an engineer" : null;
   }
 
   tick(): void {
@@ -311,8 +312,8 @@ export class Staff {
     for (const [id, at] of this.hand) {
       const u = sim.get(id);
       if (!u || u.dead) this.hand.delete(id);
-      else if (u.orders.length || u.making || u.queue.length) this.hand.set(id, sim.tick);
-      else if (!fighting(u) && sim.tick - at >= BACK && !(u.def.id === "commander" && this.fromHome(u) > NEAR)) this.hand.delete(id);
+      else if (u.orders.length || (u.def.cls === "building" && (u.making || u.queue.length))) this.hand.set(id, sim.tick);
+      else if (!fighting(u) && sim.tick - at >= BACK && !(isCommander(u.def) && this.fromHome(u) > NEAR)) this.hand.delete(id);
     }
     if (!sim.over) this.sendHome();
     for (const g of this.generals) g.tick();

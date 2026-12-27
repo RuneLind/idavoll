@@ -31,7 +31,7 @@ describe("models", () => {
 
   test("a finished upgrade has on it all that was built on the old building", () => {
     for (const id of ids.filter((id) => DEFS[id].from)) for (const q of [0, 1, 2, 3]) {
-      const { body, extra } = model(id), at = (g: BufferGeometry) => corners(g, q).map((i) => ["position", "normal"].flatMap((k) => [0, 1, 2].map((c) => g.getAttribute(k).getComponent(i, c).toFixed(3))).join()), whole = new Set(at(body)), added = at(extra!);
+      const { body, turret, extra } = model(id), at = (g: BufferGeometry) => corners(g, q).map((i) => ["position", "normal"].flatMap((k) => [0, 1, 2].map((c) => g.getAttribute(k).getComponent(i, c).toFixed(3))).join()), whole = new Set(at(DEFS[id].cls === "building" ? body : turret!)), added = at(extra!);
       expect([id, q, added.length > 100, added.filter((c) => !whole.has(c)).length]).toEqual([id, q, true, 0]);
     }
   });
@@ -86,7 +86,7 @@ describe("models", () => {
     }
   });
 
-  const WALK: DefId[] = ["commander", "jotun", "fenrir"];
+  const WALK: DefId[] = ["commander", "commander_2", "jotun", "fenrir"];
   test("whatever drives leaves tracks inside its own width, and whatever walks does not", () => {
     for (const id of ids) {
       const t = model(id).body.userData.track as [number, number] | null;

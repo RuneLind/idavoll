@@ -56,6 +56,16 @@ test("with the fog over both sides a wreck shows where either has been, and glow
   look(BOTH); expect([fogs.at(-1), wiped]).toEqual([[0, 1], 1]);
 });
 
+test("what the upgrade adds to the Jarl rises on his shoulders and turns with them, and is there only while it goes on", () => {
+  const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), u = sim.commander(0)!, cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles(), put: { part: string; at: number[]; solid: number }[] = [];
+  cam.w = 1440; cam.h = 860; cam.jump(u.x, u.z, 200); u.heading = u.pheading = 0; u.turret = u.pturret = 1;
+  const scene = staged({ sim, cam, fx, traces: new Traces(sim, fx), ...hands(), part: (id: DefId, name: string) => (name === "turret" && !model(id).turret ? null : { put: (m: Matrix4, ...a: number[]) => put.push({ part: `${id} ${name}`, at: m.toArray(), solid: a[4]! }) }) });
+  const look = () => { put.length = 0; draw(scene, 0, false); const of = (part: string) => put.find((p) => p.part === part); return { on: of("commander turret"), extra: of("commander_2 extra"), up: of("commander_2 turret") }; };
+  expect(look().extra).toBeUndefined();
+  for (const progress of [0.25, 0.75]) { u.making = { def: "commander_2", progress }; const { on, extra } = look(); expect([extra!.at, extra!.solid]).toEqual([on!.at, progress]); }
+  u.making = null; u.def = DEFS.commander_2; const { extra, up, on } = look(); expect([extra, on, !!up]).toEqual([undefined, undefined, true]);
+});
+
 test("a builder's beams come out of its tool once it has turned to its work, and never go through its own body", () => {
   const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), u = sim.commander(0)!, cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles(), beams: number[][] = [];
   const site = sim.findPlacement("silo", u.x - 50, u.z)!, way = Math.atan2(site.x - u.x, site.z - u.z), off = () => Math.abs(angleDiff(u.turret, way));

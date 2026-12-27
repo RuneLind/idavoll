@@ -29,7 +29,7 @@ On the start screen you choose the map by its number, and how large it is. Large
 
 "Begin with" says what both sides have when the match starts: only the commander, or a small economy too. That is 3 extractors and 4 solar arrays, already built, so that you can begin with a land factory.
 
-You start with one commander, the Jarl. It builds extractors on the metal spots, solar arrays for energy, and then factories. A finished land factory or air factory can be upgraded where it stands, and then makes heavier units, a finished extractor can be upgraded to mine twice the metal, and a finished radar to reach much further. The level 2 land factory also makes a heavy builder, the Sindre, and nobody else can start a bastion, a fusion plant or a Forge. Another builder from there, the Andvari, has a gun. Press H and click, and it holds the area around that place: it builds an extractor on every free metal spot, repairs them, puts up new ones for those that are destroyed, and shoots down those of the enemy to take the spot. It stays away from spots that an enemy tower you know of can hit. A factory takes orders while it is still being built, and begins on them once it stands. Everything you build draws metal and energy little by little while it is being built, so running out slows all of it down. Destroy the enemy's Jarl to win. Lose yours and the match is over.
+You start with one commander, the Jarl. It builds extractors on the metal spots, solar arrays for energy, and then factories. A finished land factory or air factory can be upgraded where it stands, and then makes heavier units, a finished extractor can be upgraded to mine twice the metal, and a finished radar to reach much further. The Jarl can be upgraded too: select it and press I. It goes on with its work meanwhile, and has almost twice the hit points when it is done. Builders you send to it help with what it is building, and with the upgrade while it builds nothing. The level 2 land factory also makes a heavy builder, the Sindre. Only a Sindre can start a Forge, and only a Sindre or an upgraded Jarl a bastion or a fusion plant. Another builder from there, the Andvari, has a gun. Press H and click, and it holds the area around that place: it builds an extractor on every free metal spot, repairs them, puts up new ones for those that are destroyed, and shoots down those of the enemy to take the spot. It stays away from spots that an enemy tower you know of can hit. A factory takes orders while it is still being built, and begins on them once it stands. Everything you build draws metal and energy little by little while it is being built, so running out slows all of it down. Destroy the enemy's Jarl to win. Lose yours and the match is over.
 
 ![A base with solar arrays, extractors, two land factories and an air factory, while builders put up more](docs/images/base.jpg)
 
@@ -43,6 +43,7 @@ One zoom goes all the way from a single tank to the whole map, where units turn 
 | Unit | |
 |---|---|
 | **Jarl** | the commander: builds, fights, and has a heavy overcharge shot |
+| **High Jarl** | the Jarl after its upgrade: 8000 hit points where it had 4200, and it can start a bastion and a fusion plant. Lose it and the match is over, as before |
 | **Brokk** | builds, repairs, helps factories and reclaims wrecks for metal |
 | **Ratatosk** | very fast scout that sees far and hardly fights |
 | **Ulv** | fast raider that hunts extractors and builders |
@@ -52,7 +53,7 @@ One zoom goes all the way from a single tank to the whole map, where units turn 
 | **Vor** | radar on wheels that goes with an army. It shows what is around as dots, so that Mjolnirs can shoot at what nobody sees. It has no weapon, and keeps behind those it is sent with |
 | **Berserk** | heavy tank, slow and tough, that breaks a line of Huskarls |
 | **Ull** | long-range gun that kills Berserks from behind the line, but is fragile and slow to reload |
-| **Sindre** | heavy builder that works three times as fast as a Brokk, and the only one that can start a bastion, a fusion plant or a Forge |
+| **Sindre** | heavy builder that works three times as fast as a Brokk, can start a bastion and a fusion plant, and is the only one that can start a Forge |
 | **Andvari** | builder with a gun that keeps the extractors in an area going. Alone it beats three Ulvs, but loses to a Huskarl or a laser tower |
 | **Heimdall** | heavy anti-air that lets an army live under bombers, also with fighters around them: one for every three or four aircraft |
 | **Hugin** | fighter, only hits aircraft |
@@ -182,7 +183,7 @@ Up to three Claude models can each lead a part of your side and take orders in p
 Press **Enter** in the match, write "take the metal in the north" or "scout their base", and press Enter again. Click a name to choose whom you write to, or begin with it: "Tyr, hold here" or "Tyr is it safe at F7?". A sentence about a general, such as "Tyr needs two engineers", goes to the one you have chosen. "Here" is where your pointer is, or the middle of the view, and "these" is what you have selected. The match runs at a fifth of its speed while you write, unless you turn that off, and you can also write in a pause. A click on a place in what they say takes you there. When the match ends while you write, its last screen waits until you have left the field.
 
 - An order stands in the list until the general says that it is done, or you call it off with ×. Each general keeps eight, and a ninth pushes out the oldest. A question is over when it has been answered.
-- A unit that you give an order yourself is yours: its panel says "Follows you". Builders and buildings go back to their general after ten seconds with nothing to do, the army and the scouts when you press "Give back".
+- A unit that you give an order yourself is yours: its panel says "Follows you". The upgrade of the Jarl does not count: Njord goes on leading it. Builders and buildings go back to their general after ten seconds with nothing to do, the army and the scouts when you press "Give back".
 - The Jarl stays within two sectors of home while Njord leads it. Take it further yourself, and it stays yours.
 - They ask each other for what they need, and what is asked of a general you do not have is said to you.
 - Each has as many turns as an LLM player. After the last one its units are yours, and an order that comes too late for it is not kept, which the panel says. "Stop the clock" does not wait for them.

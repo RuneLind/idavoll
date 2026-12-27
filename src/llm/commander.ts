@@ -1,4 +1,4 @@
-import { DEFS, DEF_IDS, isEngineer, offers, oneOf, starts, wasOnce, type DefId } from "../sim/defs.ts";
+import { DEFS, DEF_IDS, isCommander, isEngineer, offers, oneOf, starts, wasOnce, type DefId } from "../sim/defs.ts";
 import { MAX_ORDERS, REACH, onOrder, unarmed, type Command, type Order, type Sim, type Unit } from "../sim/sim.ts";
 import { parsePlace, sectorCenter, sectorOf, spotCalled } from "./places.ts";
 import { NOT_YOURS } from "./role.ts";
@@ -108,8 +108,10 @@ export class LlmCommander {
       return `${o.t === "attackMove" ? "attacking towards" : o.t} ${this.sector(o.x, o.z)}${more}`;
     };
     const hp = (us: Unit[]) => Math.round((us.reduce((s, u) => s + u.hp, 0) / us.reduce((s, u) => s + u.def.hp, 0)) * 100);
+    /** How far something that upgrades itself has come. */
+    const state = (u: Unit) => { const next = u.def.grows?.to; return u.progress < 1 ? ` under construction ${Math.round(u.progress * 100)}%` : u.making ? ` becoming ${u.making.def} ${Math.round(u.making.progress * 100)}%` : next && onOrder(u, next) ? ` with ${next} on order` : ""; };
     const boss = sim.commander(me);
-    if (boss) out.push(`${this.part?.jarl ?? "COMMANDER"}${this.mayOrder(boss) ? "" : OTHERS} #${boss.id} ${this.sector(boss.x, boss.z)} hp ${hp([boss])}%${sim.tick - boss.lastHit < 50 ? " UNDER FIRE" : ""}: ${doing(boss)}`);
+    if (boss) out.push(`${this.part?.jarl ?? "COMMANDER"}${this.mayOrder(boss) ? "" : OTHERS} #${boss.id}${boss.def.from ? ` ${boss.def.id}` : ""}${state(boss)} ${this.sector(boss.x, boss.z)} hp ${hp([boss])}%${sim.tick - boss.lastHit < 50 ? " UNDER FIRE" : ""}: ${doing(boss)}`);
     const eng = mine.filter((u) => isEngineer(u.def) && u.progress >= 1);
     const mates = eng.filter((u) => this.mayOrder(u)), rest = eng.length - mates.length;
     out.push("ENGINEERS " + (mates.length ? mates.map((u) => `#${u.id} ${u.def.id === "engineer" ? "" : `${u.def.id} `}${this.sector(u.x, u.z)} ${doing(u)}`).join("; ") : "none") + (rest ? `; ${rest}${OTHERS}` : ""));
@@ -122,8 +124,6 @@ export class LlmCommander {
     const other = mine.filter((u) => u.def.cls === "building" && !u.def.build);
     out.push("STRUCTURES " + (list(count(other.filter((u) => u.progress >= 1), (u) => u.def.id)) || "none"));
     const mines = other.filter((u) => wasOnce(u.def, "mex"));
-    /** How far a building that upgrades itself has come. */
-    const state = (u: Unit) => { const next = u.def.grows?.to; return u.progress < 1 ? ` under construction ${Math.round(u.progress * 100)}%` : u.making ? ` becoming ${u.making.def} ${Math.round(u.making.progress * 100)}%` : next && onOrder(u, next) ? ` with ${next} on order` : ""; };
     /** One line for its own, and one for those that it does not lead. */
     const lines = (name: string, us: Unit[], one: (u: Unit) => string, sep: string, own = (u: Unit) => this.mayOrder(u)) => { for (const its of [true, false]) { const some = us.filter((u) => own(u) === its); if (some.length) out.push(`${name}${its ? "" : OTHERS} ` + some.map(one).join(sep)); } };
     lines("EXTRACTORS", mines, (u) => `${sim.spotAt(u.x, u.z)?.id ?? this.sector(u.x, u.z)} #${u.id} ${u.def.id}${state(u)}`, ", ");
@@ -147,7 +147,7 @@ export class LlmCommander {
     const seen = foes.filter((u) => sim.sees(me, u)), blips = foes.filter((u) => !sim.sees(me, u));
     const bySector = new Map<string, Unit[]>();
     for (const u of seen) { const s = this.sector(u.x, u.z); bySector.set(s, [...(bySector.get(s) ?? []), u]); }
-    const vip = (us: Unit[]) => us.filter((u) => u.def.id === "commander" || u.def.level === 3).map((u) => ` [${u.def.id} #${u.id} hp ${hp([u])}%]`).join("");
+    const vip = (us: Unit[]) => us.filter((u) => isCommander(u.def) || u.def.level === 3).map((u) => ` [${u.def.id} #${u.id} hp ${hp([u])}%]`).join("");
     out.push("ENEMY UNITS IN SIGHT " + ([...bySector].map(([s, us]) => `${s}: ${list(count(us, (u) => u.def.id))}${vip(us)}`).join("; ") || "none"));
     if (blips.length) out.push("RADAR CONTACTS " + [...count(blips, (u) => this.sector(u.x, u.z))].map(([s, n]) => `${n} at ${s}`).join(", "));
     const known = [...p.ghosts.values()];
@@ -249,7 +249,7 @@ export class LlmCommander {
     if (s === "idle") return us.filter((u) => u.def.build && u.def.cls !== "building" && !u.orders.length);
     if (s === "builders" || s === "engineers") return us.filter((u) => isEngineer(u.def));
     if (s === "army" || s === "all") return this.fighters(us);
-    return isDef(kind) && (kind === "commander" || isEngineer(DEFS[kind])) ? us.filter((u) => u.def.id === kind) : null;
+    return isDef(kind) && (isCommander(DEFS[kind]) || isEngineer(DEFS[kind])) ? us.filter((u) => wasOnce(u.def, kind)) : null;
   }
 
   /** The items of a text, each read by `find`. One that gives nothing named nobody. */
@@ -327,9 +327,9 @@ export class LlmCommander {
 
   /** What it takes to start a building that not every builder can: who can, and which of them there are, are on order, or have to be made. */
   private takes(def: DefId): string {
-    const mine = this.mine(), kinds = DEF_IDS.filter((id) => starts(DEFS[id], def)), have = mine.filter((u) => u.progress >= 1 && starts(u.def, def)), soon = mine.filter((u) => kinds.some((k) => onOrder(u, k))), from = DEF_IDS.filter((id) => offers(DEFS[id]).some((d) => kinds.includes(d)));
+    const mine = this.mine(), kinds = DEF_IDS.filter((id) => starts(DEFS[id], def)), have = mine.filter((u) => u.progress >= 1 && starts(u.def, def)), soon = mine.filter((u) => kinds.some((k) => onOrder(u, k))), from = DEF_IDS.flatMap((id) => { const d = offers(DEFS[id]).find((k) => kinds.includes(k)); return d ? [`${oneOf(id)} ${DEFS[d].from === id ? "becomes" : "makes"} one`] : []; });
     const ids = (us: Unit[]) => us.map((u) => `#${u.id}`).join(", ");
-    return `only ${kinds.map(oneOf).join(" or ")} can start ${oneOf(def)}: ${have.length ? `you have ${ids(have)}` : soon.length ? `one is on order in ${ids(soon)}` : `${from.map(oneOf).join(" or ")} makes one`}. Any builder can assist one that has begun`;
+    return `only ${kinds.map(oneOf).join(" or ")} can start ${oneOf(def)}: ${have.length ? `you have ${ids(have)}` : soon.length ? `one is on order in ${ids(soon)}` : from.join(" or ")}. Any builder can assist one that has begun`;
   }
 
   private one(as: LlmOrder): string | null {

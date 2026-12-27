@@ -20,8 +20,9 @@ describe("the way to each thing", () => {
     for (const id of BIG_WORKS) expect(tree.wayTo(id)).toEqual(["commander", "land_factory", "land_factory_2", "engineer_2", id]);
   });
 
-  test("who can make it: for a building of level 1 every builder, for a bastion only a Sindre", () => {
-    expect([tree.makersOf("solar"), tree.makersOf("bastion"), tree.makersOf("tank"), tree.makersOf("mex_2"), tree.makersOf("commander")]).toEqual([["commander", "engineer", "engineer_2", "armed_engineer"], ["engineer_2"], ["land_factory", "land_factory_2"], ["mex"], []]);
+  test("who can make it: for a building of level 1 every builder, for a bastion a Sindre or a High Jarl", () => {
+    expect([tree.makersOf("solar"), tree.makersOf("bastion"), tree.makersOf("tank"), tree.makersOf("mex_2"), tree.makersOf("commander")]).toEqual([["commander", "commander_2", "engineer", "engineer_2", "armed_engineer"], ["commander_2", "engineer_2"], ["land_factory", "land_factory_2"], ["mex"], []]);
+    expect([tree.makersOf("forge"), tree.makersOf("commander_2")]).toEqual([["engineer_2"], ["commander"]]);
   });
 
   test("what is left of it goes by what a side has, and nothing is asked for that it can do without", () => {
@@ -33,6 +34,8 @@ describe("the way to each thing", () => {
     expect(left("forge", "commander", "land_factory_2")).toEqual(["engineer_2", "forge"]);
     expect(left("tank", "commander", "land_factory_2")).toEqual(["tank"]);
     expect(left("forge", "commander", "engineer_2")).toEqual(["forge"]);
+    // a High Jarl is another way to what is of level 2, but only when there is one, and never to a Forge
+    expect([left("bastion", "commander_2"), left("fusion", "commander_2", "land_factory"), left("bastion", "commander"), left("forge", "commander_2")]).toEqual([["bastion"], ["fusion"], ["land_factory", "land_factory_2", "engineer_2", "bastion"], ["land_factory", "land_factory_2", "engineer_2", "forge"]]);
     // the Sindre that began the Forge is dead: a Jotun takes none, another Forge does
     expect([left("jotun", "commander", "forge"), left("forge", "commander", "land_factory", "forge")]).toEqual([["jotun"], ["land_factory_2", "engineer_2", "forge"]]);
     expect(left("land_factory", "commander", "engineer")).toEqual(["land_factory"]);
@@ -74,6 +77,9 @@ describe("the dialog", () => {
     const got = [...svg().matchAll(/<path d="M([\d.]+) ([\d.]+)([^"]*)"/g)].map(([, x, y, rest]) => { let [px, py] = [Number(x), Number(y)]; const turns = [[px, py]]; for (const [, k, v] of rest!.matchAll(/([HV])([\d.]+)/g)) { if (k === "H") px = Number(v); else py = Number(v); turns.push([px, py]); } return turns as [number, number][]; });
     const touches = (t: readonly number[], [x, y]: [number, number], by = 0.5) => x >= t[0]! - by && x <= t[2]! + by && y >= t[1]! - by && y <= t[3]! + by;
     expect([got.length, svg().match(/class="up /g)!.length, svg().match(/>upgrade</g)!.length]).toEqual([DEF_IDS.length - 1, ...Array(2).fill(DEF_IDS.filter((id) => DEFS[id].from).length)]);
+    // the word stands just over the line into each upgrade, beside it
+    const words = [...svg().matchAll(/<text x="[\d.]+" y="([\d.]+)">upgrade</g)].map((t) => Number(t[1])).sort(), upgrades = DEF_IDS.filter((id) => DEFS[id].from).map((id) => (edges(tile(id))[1] + edges(tile(id))[3]) / 2 - 6);
+    expect(words).toEqual(upgrades.sort());
     const want = DEF_IDS.filter((id) => id !== "commander").map((id) => [tree.wayTo(id).at(-2)!, id] as const);
     for (const [from, to] of want) {
       const end = group(to) ?? tile(to);
@@ -92,9 +98,10 @@ describe("the dialog", () => {
     point("bastion");
     expect([lit().sort(), doc.activeElement === tile("bastion"), tiles().filter((b) => b.className.includes("on")).map((b) => b.kids[1])]).toEqual([names("bastion"), true, [DEFS.bastion.name]]);
     expect(about()).toContain(`With all that comes before it, it costs ${sum("metal", ...way)} metal and ${sum("energy", ...way)} energy.`);
-    for (const text of [DEFS.bastion.role, `${DEFS.bastion.metal} metal, 4,500 energy`, `Hit points${DEFS.bastion.hp.toLocaleString("en")}`, `${Math.round(DEFS.bastion.work / DEFS.engineer_2.build!.power)} s with one ${DEFS.engineer_2.name}`, "Made bySindre", "range 280", "hits only the ground"]) expect(about()).toContain(text);
-    tile("solar").focus(); expect([lit().sort(), about().includes("comes before it"), about().includes("Made byJarl, Brokk, Sindre")]).toEqual([names("solar"), false, true]); // with the keys too
+    for (const text of [DEFS.bastion.role, `${DEFS.bastion.metal} metal, 4,500 energy`, `Hit points${DEFS.bastion.hp.toLocaleString("en")}`, `${Math.round(DEFS.bastion.work / DEFS.engineer_2.build!.power)} s with one ${DEFS.engineer_2.name}`, "Made byHigh Jarl, Sindre", "range 280", "hits only the ground"]) expect(about()).toContain(text);
+    tile("solar").focus(); expect([lit().sort(), about().includes("comes before it"), about().includes("Made byJarl, High Jarl, Brokk, Sindre")]).toEqual([names("solar"), false, true]); // with the keys too
     tile("mex_2").onclick!({}); expect(about()).toContain(`${Math.round(DEFS.mex_2.work / DEFS.mex.grows!.power)} s by itself`);
+    point("commander_2"); expect(about()).toContain("125 s by itself"); expect(about()).toContain("an upgrade of the Jarl"); expect(lit().sort()).toEqual(names("commander_2"));
     expect(tiles().some((b) => b.className.includes("far") || b.kids[2] instanceof El && b.kids[2].textContent)).toBe(false); // nobody has anything yet
   });
 
@@ -112,6 +119,10 @@ describe("the dialog", () => {
     // a Jarl that fell is not made again, and without a builder nothing can be started
     const lost = open({ name: "You", have: new Map([["land_factory", 1]]) }, "commander"); expect(lost.about()).not.toContain("Nothing has to come first.");
     expect(["commander", "solar", "tank"].map((id) => lost.tile(id as DefId).className.includes("far"))).toEqual([true, true, false]);
+    const high = open({ name: "You", have: new Map([["commander_2", 1]]) }, "commander"), pale = (o: ReturnType<typeof open>, id: DefId) => o.tile(id).className.includes("far"); // but one who has become a High Jarl is still there
+    expect([pale(high, "commander"), pale(high, "commander_2"), pale(high, "bastion"), pale(high, "forge")]).toEqual([false, false, false, true]);
+    expect(high.about()).toContain("It has been upgraded."); expect(high.about()).not.toContain("costs"); expect([lost.about(), says("commander")].some((t) => t.includes("It has been upgraded."))).toBe(false);
+    const alone = open({ name: "You", have: new Map([["land_factory_2", 1]]) }, "tank"); expect(pale(alone, "land_factory")).toBe(true); // nobody is left to build another
     lost.point("solar"); expect(lost.about()).toContain(`First: ${DEFS.engineer.name}. With that it costs`);
     const none = open({ name: "You", have: new Map() }, "solar"); expect([none.about().includes("Nothing has to come first."), none.tiles().every((b) => b.className.includes("far"))]).toEqual([false, true]);
     // through the eyes of somebody else

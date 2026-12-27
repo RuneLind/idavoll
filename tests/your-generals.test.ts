@@ -336,8 +336,8 @@ describe("8: in a pause", () => {
   });
 });
 
-describe("9: the Jarl stays near home", () => {
-  const setup = async (roles: Parameters<typeof camp>[0] = ["economy"]) => { const c = camp(roles), side = sectorSide(c.sim.map.size), home = c.sim.map.starts[0]!, to = home.x < c.sim.map.size.world / 2 ? 1 : -1; return { ...c, home, out: (n: number) => ({ x: home.x + to * n * side, z: home.z }), far: () => Math.hypot(c.mine.jarl.x - home.x, c.mine.jarl.z - home.z) / side, put: (n: number) => { c.mine.jarl.x = home.x + to * n * side; c.mine.jarl.z = home.z; c.mine.jarl.orders = []; } }; };
+for (const type of ["commander", "commander_2"] as const) describe(`9: the ${DEFS[type].name} stays near home`, () => {
+  const setup = async (roles: Parameters<typeof camp>[0] = ["economy"]) => { const c = camp(roles); c.mine.jarl.def = DEFS[type]; const side = sectorSide(c.sim.map.size), home = c.sim.map.starts[0]!, to = home.x < c.sim.map.size.world / 2 ? 1 : -1; return { ...c, home, out: (n: number) => ({ x: home.x + to * n * side, z: home.z }), far: () => Math.hypot(c.mine.jarl.x - home.x, c.mine.jarl.z - home.z) / side, put: (n: number) => { c.mine.jarl.x = home.x + to * n * side; c.mine.jarl.z = home.z; c.mine.jarl.orders = []; } }; };
   const told = "the Jarl stays within two sectors of home: send an engineer";
   test("an order that would take it further is refused for it alone, and the general reads why", async () => {
     const c = await setup(), { jarl, brokk } = c.mine, at = (n: number) => { const p = c.out(n); return `${Math.round(p.x)},${Math.round(p.z)}`; }, foe = c.sim.spawn("tank", 1, c.out(3).x, c.out(3).z, 1);

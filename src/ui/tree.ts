@@ -1,18 +1,18 @@
 /** The tech tree: what makes what, from the commander to the last of level 3. All but where each thing stands comes from the table of units. */
 import { iconUrl } from "../render/icons.ts";
-import { DEFS, DEF_IDS, TICK, type DefId, type UnitDef } from "../sim/defs.ts";
+import { DEFS, DEF_IDS, TICK, isCommander, wasOnce, type DefId, type UnitDef } from "../sim/defs.ts";
 import type { Sim } from "../sim/sim.ts";
 import { el } from "./hud.ts";
 import { verb } from "./names.ts";
 
 /** What one of these can make, or turn into. */
-const gives = (d: UnitDef): DefId[] => d.build?.options ?? (d.grows ? [d.grows.to] : []);
+const gives = (d: UnitDef): DefId[] => [...(d.build?.options ?? []), ...(d.grows ? [d.grows.to] : [])];
 /** Who can make it. */
 export const makersOf = (id: DefId): DefId[] => DEF_IDS.filter((m) => gives(DEFS[m]).includes(id));
-/** The first who makes each thing when one goes step by step from what there is. */
+/** The first who makes each thing when one goes step by step from what there is. A High Jarl counts only when there is one: else the way to a bastion or a fusion plant goes over the factories, as it does to all else of level 2. */
 function steps(start: DefId[]): Map<DefId, DefId | null> {
   const from = new Map<DefId, DefId | null>(start.map((id) => [id, null]));
-  for (const id of from.keys()) for (const to of gives(DEFS[id])) if (!from.has(to)) from.set(to, id);
+  for (const [id, by] of from) if (!by || !isCommander(DEFS[id])) for (const to of gives(DEFS[id])) if (!from.has(to)) from.set(to, id);
   return from;
 }
 /** The same from the commander, whom nobody makes. */
@@ -31,6 +31,8 @@ export function owned(sim: Sim, side: number): Have {
 export interface Side { name: string; have: Have }
 /** Whether it can be started with what a side has. */
 const can = (id: DefId, have: Have): boolean => makersOf(id).some((m) => have.has(m));
+/** Of what a side has none of: whether it is something else by now, and nobody could make another. That is the Jarl after its upgrade. */
+const grown = (id: DefId, have: Have): boolean => !makersOf(id).length && [...have.keys()].some((k) => wasOnce(DEFS[k], id));
 /** What is left to make on the way to something, itself last. From the commander when there is nothing to begin with. */
 export function ahead(id: DefId, have: Have | null): DefId[] {
   const from = steps([...(have?.keys() ?? [])].filter((k) => k !== id)); // who made the one a side has may be gone
@@ -41,7 +43,7 @@ const W = 84, H = 60;
 const COL = [0, 124, 224, 324, 424, 564, 664, 764, 904, 1004], ROW = [44, 137, 215, 295, 369, 449];
 /** Where each thing stands: a column and a row, or half way between two rows. The way to the Forge is one straight line. */
 const AT: Record<DefId, [col: number, row: number]> = {
-  commander: [0, 2.5],
+  commander: [0, 2.5], commander_2: [5, 3.5],
   solar: [1, 0], silo: [2, 0], fabricator: [3, 0], mex: [4, 0], mex_2: [5, 0], fusion: [7, 0],
   laser_tower: [1, 1], aa_tower: [2, 1], radar: [3, 1], radar_2: [5, 1], bastion: [7, 1],
   land_factory: [1, 2.5], engineer: [2, 2], scout: [3, 2], raider: [4, 2], tank: [2, 3], artillery: [3, 3], flak: [4, 3], mobile_radar: [2, 4],
@@ -62,7 +64,7 @@ function lines(way: DefId[]): string {
     const beside = Math.abs(AT[from][1] - AT[to][1]) === 0.5; // it hangs on the line out of its factory
     const x = beside ? b.x + W / 2 : right ? (group ? box(group.ids).x : b.x) : b.x + W, tip = beside ? (end < y ? b.y + H : b.y) : end;
     const d = beside ? `M${out} ${y}H${x}V${tip}` : `M${out} ${y}${end === y ? "" : `H${gap}V${end}`}H${x}`, head = beside ? (end < y ? "l-4 6h8z" : "l-4 -6h8z") : right ? "l-7 -4v8z" : "l7 -4v8z";
-    return `<g class="${up ? "up " : ""}${lit ? "lit" : ""}"><path d="${d}"/><path class="head" d="M${x} ${tip}${head}"/>${up ? `<text x="${(COL[4]! + W + COL[5]!) / 2}" y="${y - 6}">upgrade</text>` : ""}</g>`;
+    return `<g class="${up ? "up " : ""}${lit ? "lit" : ""}"><path d="${d}"/><path class="head" d="M${x} ${tip}${head}"/>${up ? `<text x="${(COL[4]! + W + COL[5]!) / 2}" y="${end - 6}">upgrade</text>` : ""}</g>`;
   }).join("")}</svg>`;
 }
 
@@ -75,7 +77,7 @@ function hurts(w: NonNullable<UnitDef["weapon"]>, air: boolean): string {
 }
 /** What there is to say about one of them. */
 function facts(id: DefId): [string, string][] {
-  const d = DEFS[id], from = FROM.get(id), m = from ? DEFS[from] : null, power = m?.build?.power ?? m?.grows?.power ?? 0;
+  const d = DEFS[id], from = FROM.get(id), m = from ? DEFS[from] : null, power = (d.from ? m?.grows ?? m?.build : m?.build)?.power ?? 0;
   return [
     ...(m ? [["Price", `${many(d.metal)} metal, ${many(d.energy)} energy`], ["Time", `${many(d.work / power)} s ${d.from ? "by itself" : `with one ${m.name}`}`], ["Made by", d.from ? `an upgrade of the ${m.name}` : makersOf(id).map((k) => DEFS[k].name).join(", ")]] as [string, string][] : []),
     ["Hit points", many(d.hp)],
@@ -105,7 +107,7 @@ export class Tree {
     this.side = side; this.color = color; this.tiles.clear();
     for (const id of Object.keys(AT) as DefId[]) {
       const { x, y } = spot(id), n = have?.get(id), show = () => { if (this.id !== id) this.show(id); }, point = () => { show(); tile.focus({ preventScroll: true }); }; // the ring of the keys goes along with the pointer, once it moves: when the dialog opens, it lies on some tile
-      const tile = el("button", { type: "button", className: have && !n && !can(id, have) ? "far" : "", style: `left:${x}px;top:${y}px`, onclick: point, onfocus: show, onpointermove: (e: PointerEvent) => { if (e.movementX || e.movementY) point(); } }, el("img", { src: iconUrl(id, color), alt: "" }), DEFS[id].name, el("b", { textContent: n ? String(n) : "" }));
+      const tile = el("button", { type: "button", className: have && !n && !can(id, have) && !grown(id, have) ? "far" : "", style: `left:${x}px;top:${y}px`, onclick: point, onfocus: show, onpointermove: (e: PointerEvent) => { if (e.movementX || e.movementY) point(); } }, el("img", { src: iconUrl(id, color), alt: "" }), DEFS[id].name, el("b", { textContent: n ? String(n) : "" }));
       this.tiles.set(id, tile);
     }
     const levels = [[1, 4], [5, 7], [8, 9]].map(([a, b], i) => el("div", { className: "level", style: `left:${COL[a!]! - 14}px;width:${COL[b!]! + W + 28 - COL[a!]!}px` }, `Level ${i + 1}`));
@@ -127,7 +129,7 @@ export class Tree {
     for (const [k, b] of this.tiles) { b.classList.toggle("way", way.includes(k)); b.classList.toggle("on", k === id); }
     this.lines.innerHTML = lines(way);
     const sum = (what: "metal" | "energy") => many(left.reduce((s, k) => s + DEFS[k][what], 0)), all = `it costs ${sum("metal")} metal and ${sum("energy")} energy`;
-    const now = [n ? `${side!.name} ${verb(side!.name, "has", "have")} ${n}.` : "", first.length ? (have ? `First: ${first.join(", then ")}. With ${first.length > 1 ? "those" : "that"} ${all}.` : `With all that comes before it, ${all}.`) : have && !n && can(id, have) ? "Nothing has to come first." : ""].filter(Boolean).join(" ");
+    const now = [n ? `${side!.name} ${verb(side!.name, "has", "have")} ${n}.` : "", first.length ? (have ? `First: ${first.join(", then ")}. With ${first.length > 1 ? "those" : "that"} ${all}.` : `With all that comes before it, ${all}.`) : !have || n ? "" : grown(id, have) ? "It has been upgraded." : can(id, have) ? "Nothing has to come first." : ""].filter(Boolean).join(" ");
     this.about.replaceChildren(
       el("img", { src: iconUrl(id, this.color), alt: "" }),
       el("div", {}, el("h3", { textContent: d.name }), el("p", { textContent: d.role }), el("p", { className: first.length ? "yet" : "fine", textContent: now })),

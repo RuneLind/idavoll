@@ -1,8 +1,8 @@
-import { DEF_IDS, DEFS, isEngineer, type DefId } from "../sim/defs.ts";
+import { DEF_IDS, DEFS, isCommander, isEngineer, type DefId } from "../sim/defs.ts";
 import { heightAt, type GameMap } from "../sim/map.ts";
 import { shortOf } from "../sim/short.ts";
 import type { Sim, Unit } from "../sim/sim.ts";
-import { builderMenu, factories, factoryMenu, foreman, makers, type Choice, type Controls, type Mode } from "../input/controls.ts";
+import { builderMenu, factories, factoryMenu, foreman, makers, walkerMenu, type Choice, type Controls, type Mode } from "../input/controls.ts";
 import { HOLD, isFinger } from "../input/touch.ts";
 import { LETTERS, sectorSide } from "../llm/places.ts";
 import type { ModelSide } from "../llm/top.ts";
@@ -44,7 +44,7 @@ const CMDS: { mode: Mode | "stop"; key: string; label: string; ok: (us: Unit[]) 
   { mode: "repair", key: "R", label: "Repair", ok: (us) => us.some((u) => u.def.build) },
   { mode: "reclaim", key: "E", label: "Reclaim", ok: (us) => us.some((u) => u.def.build) },
   { mode: "hold", key: "H", label: "Hold area", ok: (us) => us.some((u) => u.def.holds) },
-  { mode: "overcharge", key: "D", label: "Overcharge", ok: (us) => us.some((u) => u.def.id === "commander") },
+  { mode: "overcharge", key: "D", label: "Overcharge", ok: (us) => us.some((u) => isCommander(u.def)) },
 ];
 const HINTS: Record<Mode, string> = {
   attackMove: "Click where to attack", patrol: "Click patrol points, Shift for several", guard: "Click a friendly unit to guard", repair: "Click a friendly unit, site or factory",
@@ -214,7 +214,7 @@ export class Hud {
     for (const m of this.sim.map.spots) c.fillRect(m.x * s - 2, m.z * s - 2, 4, 4);
     const dot = (x: number, z: number, r: number, col: string) => { c.fillStyle = "#000"; c.fillRect(x * s - r - 1, z * s - r - 1, r * 2 + 2, r * 2 + 2); c.fillStyle = col; c.fillRect(x * s - r, z * s - r, r * 2, r * 2); };
     if (p) for (const g of p.ghosts.values()) dot(g.x, g.z, 3, TEAM[g.owner]!);
-    for (const u of this.sim.units) if (!u.dead && (v < 0 || this.sim.detects(v, u))) dot(u.x, u.z, u.def.id === "commander" ? 6 : u.def.cls === "building" ? 3 : 2.5, TEAM[u.owner]!);
+    for (const u of this.sim.units) if (!u.dead && (v < 0 || this.sim.detects(v, u))) dot(u.x, u.z, isCommander(u.def) ? 6 : u.def.cls === "building" ? 3 : 2.5, TEAM[u.owner]!);
     const { cam } = this.scene, b = cam.bounds(0);
     c.strokeStyle = "#fff"; c.lineWidth = 2;
     if (b.free) { c.beginPath(); for (const p of cam.corners) c.lineTo(p.x * s, p.z * s); c.closePath(); c.stroke(); }
@@ -280,18 +280,21 @@ export class Hud {
     const kinds = new Map<DefId, number>();
     for (const id of DEF_IDS) { const n = sel.filter((s) => type(s).id === id).length; if (n) kinds.set(id, n); } // in a fixed order, so that they do not change places when a unit dies
     const own = sim.over ? [] : sel.filter((s) => s.owner === ctl.me), builder = foreman(own, ctl.me), menu = builder ? null : factoryMenu(own, ctl.me);
-    const fac = menu?.maker, options: Choice[] = menu?.choices ?? (builder ? builderMenu(builder.def) : []), pl = own.length ? sim.players[ctl.me]! : null, takers = makers(own, ctl.me);
+    const fac = menu?.maker, options: Choice[] = menu?.choices ?? (builder ? [...builderMenu(builder.def), ...walkerMenu(own, ctl.me)] : []), pl = own.length ? sim.players[ctl.me]! : null, takers = makers(own, ctl.me);
+    const queued = (id: DefId) => !!fac || !!DEFS[id].from; // it goes through a queue. All else is placed on the map
     const q = (id: DefId) => takers.reduce((n, f) => n + f.queue.reduce((m, e) => m + (e.def === id ? e.n : 0), 0) + (f.making?.def === id ? 1 : 0), 0);
     const next = u && !mine && (this.viewer < 0 || u.owner === this.viewer) ? DEF_IDS.map((id) => [u.queue.reduce((n, e) => n + (e.def === id ? e.n : 0), 0), DEFS[id].name] as const).filter(([n]) => n).map(([n, name]) => `${n} ${name}`).join(", ") : "";
     const live = !seen ? "unseen" : u ? `${Math.ceil(u.hp)}/${u.def.hp}/${Math.round(u.progress * 100)}/${u.orders[0]?.t ?? ""}${u.orders.length}/${u.making ? Math.round(u.making.progress * 100) : ""}` : "";
     const lead = u && !sim.over ? this.whose(u) : "";
-    const sig = [[...kinds].join(), lead, live, next, ctl.mode, p?.def, ctl.buildKeys, (builder ?? fac)?.id, fac?.repeat, options.map(({ def: d }) => `${fac ? q(d) : ""}${pl && pl.metal < DEFS[d].metal * 0.25 ? "p" : ""}`).join()].join("|");
+    const sig = [[...kinds].join(), lead, live, next, ctl.mode, p?.def, ctl.buildKeys, (builder ?? fac)?.id, fac?.repeat, options.map(({ def: d }) => `${queued(d) ? q(d) : ""}${pl && pl.metal < DEFS[d].metal * 0.25 ? "p" : ""}`).join()].join("|");
     if (sig === this.sig) return;
     this.sig = sig;
 
     const color = TEAM[sel[0]!.owner]!;
     if (u) {
-      const d = type(u), now = !seen ? "" : u.progress < 1 ? `Under construction, ${Math.round(u.progress * 100)}%${next && `, then ${next}`}` : u.making ? `${DEFS[u.making.def].from ? "Becoming a" : "Building"} ${DEFS[u.making.def].name}, ${Math.round(u.making.progress * 100)}%${next && `, then ${next}`}` : u.orders.length ? { move: "Moving", attackMove: "Attacking", patrol: "On patrol", attack: "Attacking", guard: "Guarding", repair: "Repairing or assisting", overcharge: "Overcharging", reclaim: "Reclaiming", build: "Building", hold: "Holding an area" }[u.orders[0]!.t] + (u.orders.length > 1 ? `, ${u.orders.length - 1} more queued` : "") : u.owner === ctl.eyes && u.def.build ? "Idle" : "";
+      const d = type(u), making = !u.making ? "" : `${DEFS[u.making.def].from ? "Becoming a" : "Building"} ${DEFS[u.making.def].name}, ${Math.round(u.making.progress * 100)}%${next && `, then ${next}`}`;
+      const order = u.orders.length ? { move: "Moving", attackMove: "Attacking", patrol: "On patrol", attack: "Attacking", guard: "Guarding", repair: "Repairing or assisting", overcharge: "Overcharging", reclaim: "Reclaiming", build: "Building", hold: "Holding an area" }[u.orders[0]!.t] + (u.orders.length > 1 ? `, ${u.orders.length - 1} more queued` : "") : !making && u.owner === ctl.eyes && u.def.build ? "Idle" : "";
+      const now = !seen ? "" : u.progress < 1 ? `Under construction, ${Math.round(u.progress * 100)}%${next && `, then ${next}`}` : [making, order].filter(Boolean).join(". "); // the Jarl goes on with its orders while it is upgraded
       const [, , hp, does] = this.fill("info", `one ${d.id}`, () => [el("h3", { textContent: d.name }), el("p", { textContent: d.role }), el("p"), el("p")]);
       hp!.textContent = seen ? `${Math.ceil(u.hp)} of ${u.def.hp} hit points` : "Out of sight";
       does!.textContent = [now, lead && (lead === "you" ? "Follows you" : `${lead} leads it`)].filter(Boolean).join(". ");
@@ -312,18 +315,18 @@ export class Hud {
         let timer: ReturnType<typeof setTimeout> | undefined, held = false;
         const lift = () => clearTimeout(timer);
         const b: HTMLElement = el("button", {
-          title: `${d.from ? "Upgrade to " : ""}${d.name}: ${d.role}\n${d.metal} metal, ${d.energy} energy, ${d.hp} hit points${d.weapon ? `, range ${d.weapon.range}` : ""}${d.from ? `\n${DEFS[d.from].build ? "The factory makes nothing meanwhile" : DEFS[d.from].radar ? "It goes on scanning meanwhile" : "It goes on mining meanwhile"}. Two-finger click to cancel and get back what it has cost, as far as there is room for it` : fac ? "\nClick to add, Shift for five, two-finger click to remove" : ""}`,
-          onpointerdown: (e: PointerEvent) => { lift(); held = false; if (fac && isFinger(e)) timer = setTimeout(() => { held = true; if ($("build").contains(b)) ctl.queueUnit(id, -1); }, HOLD * 1000); },
+          title: `${d.from ? "Upgrade to " : ""}${d.name}: ${d.role}\n${d.metal} metal, ${d.energy} energy, ${d.hp} hit points${d.weapon ? `, range ${d.weapon.range}` : ""}${d.from ? `\n${DEFS[d.from].cls !== "building" ? "It goes on with all it does meanwhile. Builders who help it work on the upgrade while it builds nothing" : DEFS[d.from].build ? "The factory makes nothing meanwhile" : DEFS[d.from].radar ? "It goes on scanning meanwhile" : "It goes on mining meanwhile"}. Two-finger click to cancel and get back what it has cost, as far as there is room for it` : fac ? "\nClick to add, Shift for five, two-finger click to remove" : ""}`,
+          onpointerdown: (e: PointerEvent) => { lift(); held = false; if (queued(id) && isFinger(e)) timer = setTimeout(() => { held = true; if ($("build").contains(b)) ctl.queueUnit(id, -1); }, HOLD * 1000); },
           onpointerup: lift, onpointercancel: lift, onpointerleave: lift,
-          onclick: (e: MouseEvent) => { if (held) held = false; else if (fac) ctl.queueUnit(id, e.shiftKey ? 5 : 1); else ctl.startPlace(id); },
-          oncontextmenu: (e: MouseEvent) => { e.preventDefault(); if (fac && !isFinger(e as PointerEvent)) ctl.queueUnit(id, e.shiftKey ? -5 : -1); },
+          onclick: (e: MouseEvent) => { if (held) held = false; else if (queued(id)) ctl.queueUnit(id, e.shiftKey ? 5 : 1); else ctl.startPlace(id); },
+          oncontextmenu: (e: MouseEvent) => { e.preventDefault(); if (queued(id) && !isFinger(e as PointerEvent)) ctl.queueUnit(id, e.shiftKey ? -5 : -1); },
         }, ...(key ? [el("kbd", { textContent: key.toUpperCase() })] : []), el("img", { src: iconUrl(id, TEAM[ctl.me]!), alt: "" }), d.from ? "Upgrade" : d.name, el("small", { textContent: `${num(d.metal)} · ${num(d.energy)}` }), el("span", { className: "q" }));
         return b;
       }),
       ...(fac?.def.build ? [el("button")] : []),
     ]);
     options.forEach(({ def: id }, i) => {
-      const b = items[i]!, n = fac ? q(id) : 0;
+      const b = items[i]!, n = queued(id) ? q(id) : 0;
       b.classList.toggle("on", p?.def === id);
       b.classList.toggle("poor", pl!.metal < DEFS[id].metal * 0.25);
       b.lastElementChild!.textContent = n ? String(n) : "";
@@ -349,11 +352,11 @@ export class Hud {
     this.newsAt = this.sim.tick;
     for (const n of list) {
       if (!n.def) continue;
-      const d = DEFS[n.def], base = d.cls === "building" || n.def === "commander" || isEngineer(d);
+      const d = DEFS[n.def], base = d.cls === "building" || isCommander(d) || isEngineer(d);
       let text = "", good = false;
       if (n.kind === "attacked" && base) text = `${d.name} under attack`;
       else if (n.kind === "lost" && base) text = `${d.name} lost`;
-      else if (n.kind === "built" && d.size >= 5) { text = `${d.name} finished`; good = true; }
+      else if (n.kind === "built" && (d.size >= 5 || isCommander(d))) { text = `${d.name} finished`; good = true; }
       if (!text || this.sim.tick - (this.lastToast.get(text) ?? -999) < 100) continue;
       this.lastToast.set(text, this.sim.tick);
       const b = el("button", { className: good ? "good" : "", textContent: text, title: "Go there", onclick: () => this.scene.cam.flyTo(n.x, n.z, Math.min(this.scene.cam.goal, 520)) });

@@ -1,4 +1,4 @@
-import { DEFS, isEngineer, wasOnce } from "../sim/defs.ts";
+import { DEFS, isCommander, isEngineer, wasOnce } from "../sim/defs.ts";
 import type { Sim, Unit } from "../sim/sim.ts";
 import { adviceFor, briefParts } from "./brief.ts";
 
@@ -25,7 +25,7 @@ export const fighting = (u: Unit) => u.def.cls !== "building" && !u.def.build;
 export const ROLES: readonly Role[] = [
   {
     id: "economy", name: "Njord", title: "quartermaster", area: "the builders, the extractors, the radars and the Jarl near home",
-    owns: (u) => isEngineer(u.def) || wasOnce(u.def, "mex") || wasOnce(u.def, "radar") || u.def.id === "commander",
+    owns: (u) => isEngineer(u.def) || wasOnce(u.def, "mex") || wasOnce(u.def, "radar") || isCommander(u.def),
     duty: () => `You lead the builders (the unit of type commander too, but only to build near home and never towards the enemy: the match is lost with it, so when it is shot at, move it away at once, and do not ask first), the extractors and the radars. Metal and energy are yours to look after: take metal spots and keep on taking them, keep energy ahead of what is wanted, upgrade extractors when income allows, and a radar (${DEFS.radar_2.metal} M and ${DEFS.radar_2.energy} E, to see ${DEFS.radar_2.radar} instead of ${DEFS.radar.radar}) when there is energy to spare, put a laser_tower at outer extractors, rebuild what was lost, and reclaim wrecks that lie safe. An extractor fits only on a free metal spot: one that the enemy holds has to be shot first. Build another factory when the metal bar stays over half full. What factories make and what the army does is for others, but a builder with nothing better to do can assist a factory.`,
     wants: [["war", "two more engineers, please"], ["scouting", "is the metal in the south free?"]],
     told: "take the metal nearest to home, then build a second land_factory at home",
@@ -107,7 +107,7 @@ export function topBrief(sim: Sim, me: number, all: readonly Role[], style: stri
 ${style ? `\nHow to play this match: ${style}\n` : ""}
 YOUR GENERALS
 ${all.map((r) => `- ${r.name}, ${r.title}, leads ${r.area}.`).join("\n")}
-The Jarl is the unit of type commander, the one that a side must not lose.
+The Jarl is the unit of type commander, or commander_2 after its upgrade: the one that a side must not lose.
 ${whole ? "" : `You lead ${own.map((r) => r.area).join(", and ")} yourself, as in HOW TO ORDER. An order of yours to a unit that a general leads is refused: tell the general.\n`}Each is a language model like you. Each sees only a report on what it leads, and acts at once and on its own between your words${whole ? ": metal spots are taken, factories kept busy, scouts sent and attackers met without you" : ""}. What they lack is the whole picture and one aim for all of you. That is your work: decide what the side goes for, when and where to attack, what the metal goes to first and when to change, and see in the report if it happens.
 An order has at most 40 words, in plain language, and says what, where and until when, with sectors, metal spots, types and numbers. How it is done is for the general: name no single units, and leave to it what follows from its trade. It stands word for word in every report that general gets until the general has done it or you call it off, so give it once. At most 8 stand for each, and a ninth pushes out the oldest. When you change your mind, call the old order off, or it goes on beside the new one. Before you give one, read the general's plan and your orders in force: when they cover it, give none. A general needs time to carry one out, and too many pull ${n > 1 ? "them apart" : "it apart"}: after the opening one or two in a minute are plenty${n > 1 ? ", for all of them together" : ""}, so most of your answers have none.
 ${n > 1 ? "They ask each other for what they need. " : ""}What ${n > 1 ? "one" : "it"} says to you stands in the next report. When it is a question, answer it with an order.

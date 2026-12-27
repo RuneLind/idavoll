@@ -1,4 +1,4 @@
-import { CELL, DEFS, STRUCTURES, offers, starts, type DefId, type UnitDef } from "../sim/defs.ts";
+import { CELL, DEFS, STRUCTURES, isCommander, offers, starts, type DefId, type UnitDef } from "../sim/defs.ts";
 import type { Order, Sim, Unit } from "../sim/sim.ts";
 import type { Overlay, Scene3D } from "../render/scene.ts";
 import { DRAWN } from "../render/camera.ts";
@@ -14,6 +14,8 @@ export const GRID_KEYS = ["q", "w", "e", "r", "a", "s", "d", "f", "z", "x", "c",
 const FACTORY_KEYS = [...GRID_KEYS.slice(0, 7), "z"];
 /** The upgrade of the building whose choices are on show. With different ones selected together the key can make a unit instead, or nothing, and the upgrades of the others have no key: see `factoryMenu`. */
 const UPGRADE_KEY = FACTORY_KEYS[6]!;
+/** The upgrade of something that can walk, such as the Jarl: D is its overcharge, and Q and W come right after B. */
+const WALKER_KEY = "i";
 const DRAG = 6;
 /** And this far up or down it is no longer only the hand that is unsteady, while the pointer goes to the side. */
 const LEVEL = 20;
@@ -32,8 +34,10 @@ export const foreman = (sel: Unit[], me: number): Unit | undefined => sel.reduce
 export const builderMenu = (d: UnitDef): Choice[] => d.build!.options.map((def) => ({ def, key: GRID_KEYS[STRUCTURES.indexOf(def)]! }));
 /** The player's own factories. One still being built takes orders too, and begins on them once it stands. */
 export const factories = (sel: Unit[], me: number): Unit[] => sel.filter((u) => u.owner === me && u.def.build && u.def.cls === "building");
-/** The buildings that take what the keys and the panel order: those, and the finished extractors and radars that can be upgraded. Extractors come before radars, so that the key is theirs. */
+/** All that takes what the keys and the panel put in a queue: those, and whatever else is finished and can be upgraded. Extractors come before radars, so that the key is theirs. */
 export const makers = (sel: Unit[], me: number): Unit[] => [...factories(sel, me), ...sel.filter((u) => u.owner === me && u.def.grows && u.progress >= 1).sort((a, b) => +!!a.def.radar - +!!b.def.radar)];
+/** The upgrades of those that can walk. They stand beside what a builder can start, and there is only the Jarl's. */
+export const walkerMenu = (sel: Unit[], me: number): Choice[] => [...new Set(sel.flatMap((u) => (u.owner === me && u.def.cls !== "building" ? offers(u.def) : [])))].map((def) => ({ def, key: WALKER_KEY }));
 /** The choices of the factory with the highest level, the first of them if there are more, or of the extractors, else the radars, if there is no factory. One still being built counts only if none is finished. Whatever else can be upgraded comes last. */
 export function factoryMenu(sel: Unit[], me: number): { maker: Unit; choices: Choice[] } | null {
   const all = makers(sel, me);
@@ -512,7 +516,7 @@ export class Controls {
     }
     if (this.me < 0) return;
     if (GRID_KEYS.includes(k) && builder && this.buildKeys) { const c = builderMenu(builder.def).find((q) => q.key === k); if (c && plain) this.startPlace(c.def); return; }
-    const made = menu?.choices.find((c) => c.key === k);
+    const made = (menu?.choices ?? walkerMenu(sel, this.me)).find((c) => c.key === k);
     if (made) { if (plain) this.queueUnit(made.def, e.shiftKey ? 5 : 1); return; }
     if (k === "Tab") { e.preventDefault(); return this.nextIdle(); }
     if (k === "c") { const u = this.sim.commander(this.me); if (u) { this.select([u.id]); this.scene.cam.flyTo(u.x, u.z, Math.min(this.scene.cam.goal, 480)); } return; }
@@ -527,7 +531,7 @@ export class Controls {
     else if (k === "r" && builder) this.setMode("repair");
     else if (k === "e" && builder) this.setMode("reclaim");
     else if (k === "h" && sel.some((u) => u.def.holds)) this.setMode("hold");
-    else if (k === "d" && sel.some((u) => u.def.id === "commander")) this.setMode("overcharge");
+    else if (k === "d" && sel.some((u) => isCommander(u.def))) this.setMode("overcharge");
   }
 
   stop(): void { this.answer(!this.sim.issue(this.me, { c: "stop", units: [...this.overlay.selected] })); }

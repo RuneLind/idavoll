@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Voices, alertFor, falloff, fresh, listen, underFire, workshop, type Cue, type Ear } from "../src/audio/mix.ts";
 import { RATE, RECIPES, render } from "../src/audio/synth.ts";
+import { DEF_IDS } from "../src/sim/defs.ts";
 import { Rng } from "../src/sim/rng.ts";
 import { Sim, type Fx } from "../src/sim/sim.ts";
 
@@ -36,6 +37,7 @@ describe("what is heard", () => {
     expect(hear(s, here, [done("tank", 1)], -1).map((c) => c.id)).toEqual(["ready"]); // a spectator hears both sides
     expect(alertFor({ kind: "built", def: "land_factory" })).toBe("built");
     expect(alertFor({ kind: "built", def: "solar" })).toBeNull();
+    for (const def of DEF_IDS) expect([def, id({ k: "done", owner: 0, x: b.x, z: b.z, def }).length + (alertFor({ kind: "built", def }) ? 1 : 0)]).toEqual([def, 1]); // one sound for each, never two
   });
 
   test("volume falls with distance, and the far side of the map is silent", () => {
@@ -146,7 +148,8 @@ describe("what is heard", () => {
 
 test("the player is told about the commander and the base, not about every tank", () => {
   expect(alertFor({ kind: "attacked", def: "solar" })).toBe("warning");
-  expect(alertFor({ kind: "attacked", def: "commander" })).toBeNull(); // his alarm goes on for as long as he is hit
+  for (const def of ["commander", "commander_2"] as const) expect(alertFor({ kind: "attacked", def })).toBeNull(); // his alarm goes on for as long as he is hit
+  expect([alertFor({ kind: "built", def: "commander_2" }), alertFor({ kind: "built", def: "mex_2" })]).toEqual(["built", null]);
   const s = duel(), t = s.tick;
   s.commander(0)!.lastHit = t;
   expect([underFire(s, 0, t - 1), underFire(s, 0, t), underFire(s, 1, t - 1), underFire(s, -1, t - 1)]).toEqual([true, false, false, false]);

@@ -314,7 +314,7 @@ describe("economy and building", () => {
 
     test("told to upgrade again, it answers in proper English, whatever it is", () => {
       const s = new Sim(7, [{ name: "a" }, { name: "b" }]), told = DEF_IDS.filter((id) => DEFS[id].from).map((id) => s.issue(0, { c: "produce", factory: s.spawn(id, 0, 1024, 1024, 1).id, def: id, count: 1 }));
-      expect(told.sort()).toEqual(["already a land_factory_2", "already a mex_2", "already a radar_2", "already an air_factory_2"]);
+      expect(told.sort()).toEqual(["already a commander_2", "already a land_factory_2", "already a mex_2", "already a radar_2", "already an air_factory_2"]);
     });
 
     test("an enemy who remembers it does not take its spot for free, whichever of the two he saw", () => {

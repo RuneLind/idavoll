@@ -206,6 +206,23 @@ test("one press of the upgrade key goes to every extractor selected, and with fa
   h.c.dispose();
 });
 
+test("I upgrades the Jarl, whoever else is selected and also after B, and D is his overcharge before and after", async () => {
+  const { s, e } = setup("engineer_2"), b = s.commander(0)!, land = s.spawn("land_factory", 0, e.x + 90, e.z, 1), m = mex(s, 0, s.map.spots[0]!), h = await hands(s, [b]), press = (key: string, more = {}) => win.emit("keydown", { key, code: "", target: {}, preventDefault() {}, ...more }), took = () => b.queue.splice(0).map((q) => `${q.n} ${q.def}`).join();
+  h.heard();
+  for (const more of [{}, { shiftKey: true }]) { press("i", more); expect([took(), h.heard()]).toEqual(["1 commander_2", ["select"]]); }
+  for (const key of "qwzyd") press(key); expect([took(), h.c.mode as string | null]).toEqual(["", "overcharge"]); h.c.cancel();
+  for (const more of [{ ctrlKey: true }, { metaKey: true }]) { press("i", more); expect(took()).toBe(""); } // the browser's own
+  for (const sel of [[e, b], [b, e], [land, b], [b, m, land]]) { h.c.select(sel.map((u) => u.id)); press("i"); expect([took(), land.queue, m.queue]).toEqual(["1 commander_2", [], []]); }
+  h.c.select([b.id]); press("b"); press("i"); expect([took(), h.c.buildKeys]).toEqual(["1 commander_2", true]); h.c.cancel();
+  h.c.queueUnit("commander_2", 1); h.heard(); press("i"); expect(h.heard()).toEqual(["refused"]); h.c.queueUnit("commander_2", -1); expect(b.queue).toEqual([]); // on order already, and the two-finger click
+  h.c.select([e.id, land.id]); press("i"); expect([took(), land.queue]).toEqual(["", []]); // he is not among them
+  h.c.select([far(s).id]); press("i"); expect(far(s).queue).toEqual([]);
+  b.def = DEFS.commander_2; h.c.select([b.id]); h.heard(); press("i"); expect([took(), h.heard()]).toEqual(["", []]);
+  press("d"); expect(h.c.mode as string | null).toBe("overcharge"); h.c.cancel();
+  press("b"); press("d"); expect(h.c.overlay.place?.def).toBe("bastion"); h.c.cancel(); press("b"); press("v"); expect(h.c.overlay.place).toBeNull(); // no Forge
+  h.c.dispose();
+});
+
 describe("the keys of a factory go by your own factories, the finished ones first", () => {
   const press = (key: string, more = {}) => win.emit("keydown", { key, code: "", target: {}, preventDefault() {}, ...more });
   const start = async (def: DefId, owner: number, progress: number) => {
@@ -1237,6 +1254,8 @@ test("H tells an Andvari to hold the area around the click, Shift adds one more,
 });
 
 test("the help says for the upgrade key what can be upgraded", async () => {
-  const line = /<dt>D<\/dt><dd>(.*?)<\/dd>/.exec(await Bun.file(new URL("../index.html", import.meta.url)).text())![1]!;
-  expect((Object.keys(DEFS) as DefId[]).filter((id) => DEFS[id].grows).map((id) => [id, line.includes(DEFS[id].name.toLowerCase())])).toEqual([["mex", true], ["radar", true]]);
+  const page = await Bun.file(new URL("../index.html", import.meta.url)).text(), line = (key: string) => new RegExp(`<dt>${key}</dt><dd>(.*?)</dd>`).exec(page)![1]!;
+  const grow = (Object.keys(DEFS) as DefId[]).filter((id) => DEFS[id].grows && DEFS[id].cls === "building"), walk = (Object.keys(DEFS) as DefId[]).filter((id) => DEFS[id].grows && !grow.includes(id));
+  expect(grow.map((id) => [id, line("D").includes(DEFS[id].name.toLowerCase())])).toEqual([["mex", true], ["radar", true]]);
+  expect([walk, line("I").includes(DEFS.commander_2.name)]).toEqual([["commander"], true]);
 });
