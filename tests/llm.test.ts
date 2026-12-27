@@ -1001,6 +1001,7 @@ describe("Anthropic API provider", () => {
     expect(seen[0].system).toBe("BRIEF"); expect(seen[0].output_config.effort).toBe("low"); expect(seen[0].output_config.format.type).toBe("json_schema");
     expect(seen[1].messages.length).toBe(3);
     expect(seen[1].messages[0]).toEqual(seen[0].messages[0]);
+    expect(seen[1].messages[1]).toEqual({ role: "assistant", content: [{ type: "text", text: '{"plan":"hold","orders":[{"do":"stop","who":"army"}]}' }] });
     expect(seen[1].messages[2].content).toBe("two");
   });
 });

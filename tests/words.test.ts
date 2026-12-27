@@ -82,6 +82,12 @@ describe("the name of a type of unit", () => {
     const g = stage("scouting"), m = stage("one model"); expect(g.say({ do: "move", who: "scouts, tanks", where: "H8" })).toEqual({ got: ["scout", "scout2"], told: [`refused by "tanks": ${OTHERS}`] });
     expect(m.go("scouts and tanks")).toBe("scout scout2 tank tank2"); expect(m.c.outcomes[0]!.why).toBeUndefined(); expect(m.go("my scouts, gamma")).toBe("scout scout2"); expect(m.c.outcomes[0]!.why).toBe('matched nobody: "gamma"'); expect(m.go("scouts, #999")).toBe("scout scout2");
   });
+  test("beside others, when it has none of them, is kept as one that matched nobody, and the model reads nothing of it", () => {
+    for (const who of ["one model", "war"] as const) for (const [w, none] of [["tanks, raiders", "raiders"], ["raiders and tanks", "raiders"], ["my raiders & all my tanks", "my raiders"], ["tanks, engineers", "engineers"], ["idle, tanks", "idle"], ["tanks, raiders, gamma", "gamma|raiders"]] as const) {
+      const { c, us, go } = stage(who); us.brokk.dead = true; us.jarl.def = us.tank.def; /* so nobody is idle */ expect([who, w, go(w)]).toEqual([who, w, "jarl tank tank2"]);
+      expect([who, w, c.outcomes[0]!.got, c.outcomes[0]!.why]).toEqual([who, w, "taken", `matched nobody: ${none.split("|").map((n) => `"${n}"`).join(", ")}`]);
+    }
+  });
   test("changes no order that was taken before", () => {
     const { c, us, go, say } = stage("one model"); say({ do: "squad", who: `#${us.tank.id}`, what: "alpha" }); expect(go("alpha, scouts")).toBe("tank"); expect(c.outcomes[0]!.why).toBe('matched nobody: "scouts"');
     c["sim"].players[0]!.energy = 1000; const foe = c["sim"].spawn("tank", 1, us.jarl.x + 60, us.jarl.z, 1); c["sim"].step(); expect(say({ do: "overcharge", who: "tanks", what: `#${foe.id}` }).told).toEqual([]); expect(c.outcomes[0]!.why).toBe(`matched nobody: "tanks"; the game picked #${us.jarl.id}`);

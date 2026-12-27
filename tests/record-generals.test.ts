@@ -439,10 +439,10 @@ describe("the orders in words of a top general, as the match took them", () => {
   const TO = 'there is no such general, "to" is Njord, Tyr or "all"';
   test("say whom they did not reach and why, and only those that somebody got are counted", async () => {
     const c = led({ roles: ["economy", "war"] });
-    c.models.top.next.push({ tell: [{ to: "Heimdall", text: "watch" }, { to: "Tyr" }, { to: "Tyr", text: "hold F7" }, { to: "Tyr", text: "Hold F7!" }, { to: "Njord and Odin", text: "take m4" }, "attack"], callOff: [{ to: "Tyr", n: 9 }, { to: "Tyr", n: "soon" }] }, { callOff: [{ to: "Tyr", n: 1 }] }, { callOff: { to: "Tyr", n: 1 } });
+    c.models.top.next.push({ tell: [{ to: "Heimdall", text: "watch" }, { to: "Tyr" }, { to: "Tyr", text: "hold F7" }, { to: "Tyr", text: "Hold F7!" }, { to: "Njord and Odin", text: "take m4" }, "attack"], callOff: [{ to: "Tyr", n: 9 }, { to: "Tyr", n: "soon" }, { to: "nobody", n: 1 }] }, { callOff: [{ to: "Tyr", n: 1 }] }, { callOff: { to: "Tyr", n: 1 } });
     await c.on(320); c.rec.close(); const one = await turnOf(c, 1);
     expect(one.answer).toEqual([
-      ["Calls off", "Tyr, order 9", "Nothing was called off. Tyr: no such order in force"], ["Calls off", '{"to":"Tyr","n":"soon"}', "Nothing was called off. It cannot be read"],
+      ["Calls off", "Tyr, order 9", "Nothing was called off. Tyr: no such order in force"], ["Calls off", '{"to":"Tyr","n":"soon"}', "Nothing was called off. It cannot be read"], ["Calls off", "nobody, order 1", 'Nothing was called off. It does not say whom, "to" is Njord, Tyr or "all"'],
       ["Tells Heimdall", "watch", `Nobody got it. Heimdall: ${TO}`], ["Tells Tyr", '{"to":"Tyr"}', "Nobody got it. It cannot be read"], ["Tells Tyr", "hold F7"], ["Tells Tyr", "Hold F7!", "Nobody got it. Tyr: your order 1 says so already, and stands"],
       ["Tells Njord and Odin", "take m4", `Not everybody got it. Odin: ${TO}`], ["Tells another general", "attack", 'Nobody got it. It does not say whom, "to" is Njord, Tyr or "all"'],
     ]);
@@ -459,5 +459,60 @@ describe("the orders in words of a top general, as the match took them", () => {
     const c = led({ roles: ["economy", "war"] }); c.models.top.next.push({ tell: [{ to: "Heimdall", text: "watch" }, { to: "Tyr", text: "hold F7" }], callOff: [{ to: "Tyr", n: 9 }] }); await c.on(230); c.rec.close();
     expect(c.lines("orders").filter((l) => !l.role).length).toBeGreaterThan(1); expect(c.lines("words")).toHaveLength(1);
     const old = await turnOf(c, 1, (log) => log.replace(/.*"e":"words".*\n/g, "")); expect([old.row, old.answer]).toEqual(["3 in words", [["Calls off", "Tyr, order 9"], ["Tells Heimdall", "watch"], ["Tells Tyr", "hold F7"]]]);
+  });
+  test("that cannot be read, or that only call something off, are not counted as orders", async () => {
+    const c = led({ roles: ["war"] }); c.models.top.next.push({ tell: [{ to: "Tyr" }, { to: "Tyr", please: 1 }] }, { callOff: { to: "Tyr", n: 9 } }); await c.on(215); c.rec.close();
+    expect((await turnOf(c, 1)).row).toBe("2 reached nobody"); expect((await turnOf(c, 2)).row).toBe("no orders");
+    const p = await page(c.log()); p.open(0, undefined, 2); expect(p.texts(p.v["turns"]["page"], ".quiet")).toEqual(["It gave no orders."]);
+  });
+  test("in the same words as before are marked only where they came too late", async () => {
+    const c = led({ roles: ["war"] }), again = { tell: { to: "Tyr", text: "attack H8" } }; c.models.top.next.push(again, again); c.models.war.next.push({}, { done: [1] });
+    await c.on(20); expect(c.g("war").orders).toEqual([]); c.models.war.hold = true; c.g("war").turns = c.sim.map.size.turns - 1; c.staff.tell("war", "wait"); await c.on(200); await c.let("war"); await c.on(3); c.rec.close();
+    expect([(await turnOf(c, 1)).answer, (await turnOf(c, 2)).answer]).toEqual([[["Tells Tyr", "attack H8"]], [["Tells Tyr", "attack H8", "Nobody got it. Tyr: it had its last turn before this came"]]]);
+  });
+  const PUSHED = "newer orders pushed this out before its next report", LAST = "it had its last turn before this came", nobody = (why: string) => `Nobody got it. Tyr: ${why}`;
+  test("ten in the last turn of a general reached nobody, also those that the others pushed out", async () => {
+    const c = led({ roles: ["war"] }), orders = Array.from({ length: 10 }, (_, i) => `hold A${i + 1}`); c.models.war.hold = true; c.g("war").turns = c.sim.map.size.turns - 1; c.models.top.next.push({ tell: orders.map((text) => ({ to: "Tyr", text })) });
+    await c.on(12); await c.let("war"); await c.on(3); c.rec.close(); const { row, answer, log } = await turnOf(c, 1);
+    expect(row).toBe("10 reached nobody"); expect(answer).toEqual(orders.map((text, i) => ["Tells Tyr", text, nobody(i < 2 ? PUSHED : LAST)]));
+    const p = await page(log); p.open(0, "war", 1); expect([p.said().length, ...p.said().slice(1, 3)]).toEqual([10, "Order 2 from Opus 5.6 at 0:00, and it never got it: “hold A2”. Pushed out by newer orders at 0:00", "Order 3 from Opus 5.6 at 0:00, after its last report, so it never got it: “hold A3”. It had its last turn at 0:01"]);
+  });
+  test("are told apart when one begins as another does", async () => {
+    const c = led({ roles: ["war"] }), orders = ["hold", "hold F7", ...Array.from({ length: 7 }, (_, i) => `take m${i + 1}`)]; c.models.war.hold = true; c.models.top.next.push({ tell: orders.map((text) => ({ to: "Tyr", text })) });
+    await c.on(12); await c.let("war"); await c.on(10); c.rec.close(); expect(c.last("war")).toContain('2 NEW "hold F7"');
+    const { row, answer } = await turnOf(c, 1); expect([row, answer]).toEqual(["8 in words", orders.map((text, i) => ["Tells Tyr", text, ...(i ? [] : [nobody(PUSHED)])])]);
+  });
+  test("one that only one of two had read when it was called off says who had not", async () => {
+    const c = led({ roles: ["economy", "war"] }); await c.on(3); c.models.war.hold = true; c.staff.tell("war", "wait"); await c.on(3); c.models.top.next.push({ tell: { to: "all", text: "come home" } }, { callOff: { to: "all", n: 1 } }, { callOff: { to: "Tyr", n: 2 } });
+    await c.on(330); await c.let("war"); await c.on(5); c.rec.close(); expect(c.last("war")).not.toContain("come home");
+    const turns = c.lines("answer").filter((l) => l.role === undefined && l.text.includes("tell")).map((l) => l.turn), { row, answer } = await turnOf(c, turns[0]); expect([row, answer]).toEqual(["1 in words", [["Tells all", "come home", "Not everybody got it. Tyr: this was called off before its next report"]]]);
+  });
+  describe("count as given only when a report to that general had them, however they ended", () => {
+    const WHY: Record<Settled, string> = { done: "this was over before its next report", answered: "this was over before its next report", calledOff: "this was called off before its next report", pushedOut: PUSHED, late: LAST }, HOW: Record<Settled, string> = { done: "Done", answered: "Answered", calledOff: "Called off", pushedOut: "Pushed out by newer orders", late: "It had its last turn" }, ENDS = Object.keys(WHY) as Settled[], war = { side: 0, role: "war" };
+    /** Told at 0:02. The next report of Tyr is at 0:04, when there is one, and the order ends then or two seconds around it. */
+    const run = async (how: Settled | undefined, when: "before" | "just before" | "just after" | "after" | "no report", closed = true, words = true): Promise<(string | undefined)[]> => {
+      const s = stage([LED, MODEL]), top = s.model({ side: 0 }), tyr = s.model(war), over = () => { if (how) s.rec.settled(war, 1, how); }, report = () => { if (when !== "no report") tyr.report(); };
+      s.until(10); top.report(); tyr.report(); s.until(20); top.answers({ plan: "", orders: [], tell: { to: "Tyr", text: "hold F7" } }); top.obeys(); s.rec.said(war, "hold F7", { by: "lead", n: 1 }); if (words) s.rec.words({ side: 0 }, 1, [{ got: ["war"], lost: [] }], []);
+      if (when === "before" || when === "no report") { s.until(30); over(); } s.until(40); if (when === "just before") over(); report(); if (when === "just after") over(); s.until(50); if (when === "after") over(); if (closed) s.rec.close();
+      const p = await page(s.log()); p.pick("turns", "Fjord: Opus 5.6"); const row = p.rows("turns")[1]!.replace("0:01Fjord: Opus 5.61", ""); p.open(0, undefined, 1); const [, , lost] = p.answer()[0]!; p.open(0, "war", when === "no report" ? 1 : 2); return [row, lost, p.said()[0]];
+    };
+    const order = (but = "", end = "") => `Order 1 from Opus 5.6 at 0:02${but}: “hold F7”${end}`;
+    test("before the next report, or in its tick before it", async () => {
+      for (const how of ENDS) for (const [when, at] of [["before", "0:03"], ["just before", "0:04"], ["no report", "0:03"]] as const) for (const closed of [true, false])
+        expect([how, when, closed, ...await run(how, when, closed)]).toEqual([how, when, closed, "1 reached nobody", nobody(WHY[how]), order(how === "late" ? ", after its last report, so it never got it" : ", and it never got it", `. ${HOW[how]} at ${at}`)]);
+    });
+    test("in the tick of the next report after it, or later", async () => {
+      for (const how of ENDS) if (how !== "late") for (const [when, at] of [["just after", "0:04"], ["after", "0:05"]] as const) for (const closed of [true, false]) expect([how, when, closed, ...await run(how, when, closed)]).toEqual([how, when, closed, "1 in words", undefined, order("", `. ${HOW[how]} at ${at}`)]);
+    });
+    test("not at all: with a report, without one when the match is over, and without one so far", async () => {
+      for (const closed of [true, false]) expect(await run(undefined, "after", closed)).toEqual(["1 in words", undefined, order()]);
+      expect(await run(undefined, "no report")).toEqual(["1 reached nobody", nobody("the match ended before its next report"), order(", after its last report, so it never got it")]);
+      expect(await run(undefined, "no report", false)).toEqual(["1 not read yet", nobody("it had not read it yet, as far as the recording goes"), order(". It had not got it yet, as far as the recording goes")]);
+    });
+    test("in a recording that does not say what became of them it reads as it did", async () => {
+      for (const how of ["calledOff", "pushedOut"] as const) expect(await run(how, "before", true, false)).toEqual(["1 in words", undefined, order("", `. ${HOW[how]} at 0:03`)]);
+      expect(await run("calledOff", "no report", true, false)).toEqual(["1 in words", undefined, order(", after its last report, so it never got it", ". Called off at 0:03")]);
+      expect(await run("calledOff", "no report", false, false)).toEqual(["1 in words", undefined, order(". It had not got it yet, as far as the recording goes", ". Called off at 0:03")]);
+    });
   });
 });

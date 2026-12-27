@@ -41,7 +41,7 @@ class WhoPick {
   show(of: Whose): void { this.box.value = pickOf(of); }
 }
 const BOTH: [Whose, string] = [{}, "Both sides"];
-const LATE = ", after its last report, so it never got it";
+const LATE = ", after its last report, so it never got it", NEVER = ", and it never got it";
 /** What became of an order in words. */
 const OVER: Record<string, string> = { done: "Done", calledOff: "Called off", pushedOut: "Pushed out by newer orders", answered: "Answered", late: "It had its last turn" };
 const over = (m: Said) => (m.over ? `${Object.hasOwn(OVER, m.over.how) ? OVER[m.over.how] : `“${m.over.how.slice(0, 30)}”`} at ${at(m.over.tick)}` : "");
@@ -239,7 +239,7 @@ class TurnsView implements View {
     if ("start" in t) return [teamed(span("time", "Start"), t.side), who, span("what", "What it was told")];
     const bad = t.asked.filter((a) => kindOf(a) === "refused").length, part = t.asked.filter((a) => a.got === "part").length;
     const words = t.role === undefined && inStaff(this.s, t) ? inWords(this.s, t) : undefined;
-    const [cls, text] = t.state === "failed" ? ["bad", "failed"] : t.state === "none" ? ["quiet", "no answer"] : t.unused ? ["quiet", "not used"] : bad ? ["bad", `${bad} refused`] : part ? ["warn", `${part} in part`] : t.done === undefined ? ["quiet", "not carried out"] : t.asked.length ? ["", many(t.asked.length, "order")] : words?.got ? ["", `${words.got} in words`] : words?.none ? ["bad", `${words.none} reached nobody`] : ["quiet", "no orders"];
+    const [cls, text] = t.state === "failed" ? ["bad", "failed"] : t.state === "none" ? ["quiet", "no answer"] : t.unused ? ["quiet", "not used"] : bad ? ["bad", `${bad} refused`] : part ? ["warn", `${part} in part`] : t.done === undefined ? ["quiet", "not carried out"] : t.asked.length ? ["", many(t.asked.length, "order")] : words?.got ? ["", `${words.got} in words`] : words?.none ? ["bad", `${words.none} reached nobody`] : words?.waiting ? ["quiet", `${words.waiting} not read yet`] : ["quiet", "no orders"];
     return [teamed(span("time", at(t.tick)), t.side), who, span("nr", t.turn === undefined ? "–" : String(t.turn)), span(`what ${cls}`, text), ...(t.fresh ? [el("span", { className: "tag", textContent: "new", title: `A new conversation: ${t.fresh}` })] : [])];
   }
 
@@ -256,7 +256,7 @@ class TurnsView implements View {
     // never "its commander", which is the unit that a side must not lose
     const lead = hasLeader(p) ? memberName(s, { side: t.side }).replace(/^You$/, "you") : undefined;
     const by = ({ by, n }: Said) => (by === LEAD ? (lead === undefined ? "Said to it" : `${n === undefined ? "From" : `Order ${n} from`} ${lead}`) : by !== undefined ? `From ${generalName(s, t.side, by)}` : staff ? "From the opponent" : "Said to it");
-    const said = (h: Said[], but = "") => h.map((v) => el("p", { className: "said", textContent: `${by(v)} at ${at(v.tick)}${v.over?.how === "late" ? LATE : but}: “${v.text.trim()}”${v.over ? `. ${over(v)}` : ""}` })), heard = (...all: Node[]) => (all.length ? [el("div", { className: "heard", role: "region", ariaLabel: "What was said to it" }, ...all)] : []), text = (cls: string, v: string) => el("pre", { className: cls, textContent: v, tabIndex: 0 });
+    const said = (h: Said[], but = "") => h.map((v) => el("p", { className: "said", textContent: `${by(v)} at ${at(v.tick)}${v.over?.how === "late" ? LATE : v.over?.unread ? NEVER : but}: “${v.text.trim()}”${v.over ? `. ${over(v)}` : ""}` })), heard = (...all: Node[]) => (all.length ? [el("div", { className: "heard", role: "region", ariaLabel: "What was said to it" }, ...all)] : []), text = (cls: string, v: string) => el("pre", { className: cls, textContent: v, tabIndex: 0 });
     // what came after its last report stands with that one, or at the start when it had none
     const last = s.turns.findLast((u) => u.side === t.side && u.role === t.role && u.report !== undefined), unheard = last !== ("start" in t ? undefined : t) ? [] : said(m.unheard, !s.how ? ". It had not got it yet, as far as the recording goes" : last ? LATE : ", but it never got a report, so it never got it");
     if ("start" in t) {

@@ -25,9 +25,10 @@ const LOG: Line[] = [
   { tick: 0, e: "started", id: 1, type: "commander", side: 0, ...on, built: 1 }, { tick: 0, e: "started", ...foe, ...on, built: 1 },
   { tick: 0, e: "selected", ms: 1, units: [1] }, { tick: 0, e: "camera", ms: 1, ...on, dist: 9 }, { tick: 0, e: "eyes", ms: 1, viewer: 0 }, { tick: 0, e: "paused", ms: 1, on: true }, { tick: 0, e: "speed", ms: 1, speed: 1 },
   { tick: 0, e: "brief", side: 0, text: "play" }, { tick: 1, e: "said", to: 0, text: "hello" }, { tick: 1, e: "conversation", side: 0, turn: 1, why: "it was long" }, { tick: 1, e: "report", side: 0, turn: 1, text: "all is well" },
-  { tick: 2, e: "answer", side: 0, turn: 1, text: '{"plan":"win","orders":[]}', ms: 5, inTokens: 1, outTokens: 1, costUsd: 0.1 },
+  { tick: 2, e: "answer", side: 0, turn: 1, text: '{"plan":"win","orders":[],"tell":[{"to":"Tyr","text":"wait"},{"to":"Odin","text":"help"}],"callOff":[{"to":"Tyr","n":9}]}', ms: 5, inTokens: 1, outTokens: 1, costUsd: 0.1 },
   { tick: 3, e: "command", side: 0, cmd: { c: "order", units: [1], order: { t: "build", def: "mex", ...on }, queue: true }, took: [1], from: { turn: 1, order: 0 } },
   { tick: 3, e: "orders", side: 0, turn: 1, orders: [{ order: { do: "build", what: "mex", who: "#1", where: "home", count: 1, type: "mex", queue: true }, got: "part", why: "one" }, { order: { do: "dance" }, got: "unreadable", why: "no such order" }] },
+  { tick: 3, e: "said", to: 0, role: "war", by: "lead", n: 2, text: "wait" }, { tick: 3, e: "words", side: 0, turn: 1, tell: [{ got: ["war"], lost: [] }, { got: [], lost: ["Odin: there is no such general"] }], callOff: [{ got: [], lost: ["Tyr: no such order in force"] }] }, { tick: 4, e: "settled", side: 0, role: "war", n: 2, how: "calledOff" },
   { tick: 4, e: "command", side: 1, cmd: { c: "stop", units: [2] } }, { tick: 4, e: "command", side: 1, cmd: { c: "produce", factory: 2, def: "tank", count: 1 } }, { tick: 4, e: "command", side: 1, cmd: { c: "repeat", factory: 2, on: true } }, { tick: 4, e: "command", side: 1, cmd: { c: "rally", factory: 2, ...on } },
   { tick: 4, e: "command", side: 1, cmd: { c: "order", units: [2], order: { t: "move", ...on } } }, { tick: 4, e: "command", side: 1, cmd: { c: "order", units: [2], order: { t: "attack", target: 1 } }, refused: "it is too far" },
   { tick: 5, e: "report", side: 0, turn: 2, text: "still" }, { tick: 6, e: "failed", side: 0, turn: 2, why: "the line broke", text: "{", ms: 5, inTokens: 1, outTokens: 1, costUsd: 0.1 }, { tick: 7, e: "report", side: 0, turn: 3, text: "again" }, { tick: 8, e: "answer", side: 0, turn: 3, text: "{}", ms: 5, inTokens: 1, outTokens: 1, costUsd: null },
@@ -92,6 +93,10 @@ describe("a log with a fault in it", () => {
     expect({ faults: wrong.length, some: wrong.filter((_, i) => i % Math.ceil(wrong.length / 25) === 0) }).toEqual({ faults: 0, some: [] });
   }, 60_000);
 
+  test("an empty text for why an order in words reached nobody opens, and is no reason", () => {
+    const said = (lost: string[]) => through(write(LOG.map((l) => (l.e === "words" ? { ...l, tell: [{ got: ["war"], lost }, { got: [], lost }], callOff: [{ got: [], lost }] } : l))));
+    expect(said([""])).toBe(said([])); expect(said(["", "it is late"])).toBe(said(["it is late"])); expect(said([""])).toContain("Nobody got it.");
+  });
   test("a line that lacks what the page needs of its kind ends the log there", () => {
     const at = (e: string, c?: string) => LOG.findIndex((l) => l.e === e && (!c || (l.e === "command" && l.cmd.c === c)));
     for (const [i, lost] of [[at("command", "repeat"), "on"], [at("command", "produce"), "count"], [at("lost"), "built"], [at("orders"), "orders"], [at("over"), "winner"], [at("economy"), "sides"], [at("said"), "to"]] as const) {

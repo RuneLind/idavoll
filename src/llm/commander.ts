@@ -269,7 +269,9 @@ export class LlmCommander {
       for (const w of [...as.split(/\s+/), "and", "&"]) nobody.delete(w);
       const one = type && !OWN.test(word) && ({ def: DEFS[type], owner: me } as Unit);
       if (one && part && !part.leads(one)) { this.bar(as, part.bar(one) ?? NOT_YOURS); return []; }
-      return group ?? led.filter((u) => wasOnce(u.def, type!));
+      const its = group ?? led.filter((u) => wasOnce(u.def, type!));
+      if (!its.length) nobody.add(as);
+      return its;
     });
   }
   /** @param types can it name a type too? */

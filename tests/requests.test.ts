@@ -106,6 +106,13 @@ describe("whom a model means", () => {
     expect([whom, form, c.lines("settled").map((l) => l.role)]).toEqual([whom, form, got.map((n) => c.staff.generals.find((g) => g.post.name === n)!.role)]);
     expect([whom, form, told(c.models.top.reports, "callOff")]).toEqual([whom, form, not ? [`callOff ${not} 1: there is no such general, "to" is ${to(roles)}`] : []]);
   }));
+  test("who calls an order off for nobody: it reads that it does not say whom, and the order stands", async () => {
+    for (const nobody of ["none", "Nobody", "-", "n/a", ["none", "-"]]) {
+      const c = side(), why = `it does not say whom, "to" is ${to(["economy", "scouting", "war"])}`; c.models.top.next.push({ tell: { to: "Tyr", text: "hold F7" } }, { callOff: { to: nobody, n: 1 } }); await c.on(215);
+      expect([nobody, told(c.models.top.reports, "callOff"), c.g("war").orders.map((o) => o.text)]).toEqual([nobody, [`callOff 1: ${why}`], ["hold F7"]]);
+      expect([nobody, c.lines("words").map((l) => l.callOff)]).toEqual([nobody, [[], [{ got: [], lost: [why] }]]]);
+    }
+  });
   test("who asks others: never the one that asks", async () => {
     for (const top of [true, false]) await each(async (whom, all, not, roles, form, put) => {
       if (!top && roles.length < 3) return; // with nobody over them there are always three

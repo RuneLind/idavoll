@@ -39,7 +39,7 @@ export interface Turn extends Seat {
   /** what became of its orders in words. None: it wrote none, or the recording does not say */ words?: Record<"tell" | "callOff", Reached[]>;
 }
 /** Something said to a model. `by`, `n`: as in the log. `over`: when that order stopped being in force, and how. */
-export interface Said { tick: number; text: string; by?: string; n?: number; over?: { tick: number; how: string } }
+export interface Said { tick: number; text: string; by?: string; n?: number; over?: { tick: number; how: string; /** before any report had it, in a recording that says what became of the orders of a top general */ unread?: true } }
 interface Thing { id: number; type: DefId; side: number }
 export interface Life {
   id: number; side: number; /** what it was, and what it was upgraded to since */ types: { tick: number; type: DefId }[];
@@ -261,6 +261,8 @@ export function tell({ lines, whole }: ReturnType<typeof readLog>): Story {
   // The first recordings counted only the orders that could be read when they said which one a command came from. They also knew less of each type.
   const old = !Object.values(first.types).some((t) => t.role), after = (l: Of<"orders">, place: number) => (old ? l.orders.flatMap((o, i) => (o.got === "unreadable" ? [] : [i]))[place] : place);
 
+  /** Sides whose recording says what became of orders in words. Of the others all is told as it was before there was such a line. */
+  const worded = new Set(lines.flatMap((l) => (l.e === "words" ? [l.side] : [])));
   for (const [i, l] of lines.entries()) switch (l.e) {
     case "brief": modelOf(l).brief = l.text; break;
     case "said": {
@@ -269,7 +271,7 @@ export function tell({ lines, whole }: ReturnType<typeof readLog>): Story {
       break;
     }
     case "words": { const t = turnOf(l, l.turn); if (t) t.words = l; break; }
-    case "settled": { const said = orderedBy(models.find((m) => m.side === l.side && m.role === l.role), l.n); if (said) said.over ??= { tick: l.tick, how: l.how }; break; }
+    case "settled": { const m = models.find((v) => v.side === l.side && v.role === l.role), said = orderedBy(m, l.n); if (said) said.over ??= { tick: l.tick, how: l.how, ...(worded.has(l.side) && m!.unheard.includes(said) && { unread: true as const }) }; break; }
     case "report": {
       const t: Turn = { side: l.side, role: l.role, turn: l.turn, tick: l.tick, report: l.text, state: "none", asked: [], heard: modelOf(l).unheard.splice(0) };
       turns.push(t); open.set(keyOf(l, l.turn), t);
@@ -396,17 +398,31 @@ export function saidIn(text = ""): { plan?: string; notes?: string; say?: string
   } catch { return {}; }
 }
 
-/** What a top general told and called off in a turn, and with each, when somebody did not get it, `lost`: who and why. `got`: how many orders somebody got, and `none`: how many nobody did. A recording that does not say which has all as they were written. */
+/** Why an order in words that is over never got to its general. */
+const UNREAD = new Map([["late", "it had its last turn before this came"], ["calledOff", "this was called off before its next report"], ["pushedOut", "newer orders pushed this out before its next report"]]);
+/** What a top general told and called off in a turn, and with each, when somebody did not get it, `lost`: who and why. `got`: how many orders a report brought to somebody, `none`: how many reached nobody, and `waiting`: how many may still do. A recording that does not say which has all as they were written. */
 export function inWords(s: Story, t: Turn) {
   const { tell = [], callOff = [] } = saidIn(t.text), { words } = t;
-  if (!words) return { tell: tell.map((a) => ({ ...a, lost: undefined })), callOff: callOff.map((c) => ({ c, lost: undefined })), got: tell.length + callOff.length, none: 0 };
+  if (!words) return { tell: tell.map((a) => ({ ...a, lost: undefined })), callOff: callOff.map((c) => ({ c, lost: undefined })), got: tell.length + callOff.length, none: 0, waiting: 0 };
   /** The orders that could be read have their place there, in the same order. */
   const next = (all: Reached[]) => { let i = 0; return (unread?: boolean): Reached => (unread ? undefined : all[i++]) ?? { got: [], lost: ["it cannot be read"] }; }, told = next(words.tell), off = next(words.callOff);
-  const say = ({ got, lost }: Reached, nobody: string) => (got.length && !lost.length ? undefined : `${got.length ? "Not everybody got it" : nobody}. ${lost.map((l) => l[0]!.toUpperCase() + l.slice(1)).join(". ")}`.trim());
-  const late = (role: string, text: string) => s.models.find((m) => m.side === t.side && m.role === role)?.said.some((v) => v.by === LEAD && v.tick === t.done && v.over?.how === "late" && text.trim().startsWith(v.text));
-  let got = 0;
-  const orders = tell.map((a) => { const r = told(a.unread), missed = r.got.filter((role) => late(role, a.text)), had = r.got.filter((role) => !missed.includes(role)); got += +!!had.length; return { ...a, lost: say({ got: had, lost: [...r.lost, ...missed.map((role) => `${generalName(s, t.side, role)}: it had its last turn before this came`)] }, "Nobody got it") }; });
-  return { tell: orders, callOff: callOff.map((c) => ({ c, lost: say(off(typeof c === "string"), "Nothing was called off") })), got, none: orders.length - got };
+  const say = ({ got, lost }: Reached, nobody: string) => { const whys = lost.filter(Boolean); return got.length && !whys.length ? undefined : `${got.length ? "Not everybody got it" : nobody}. ${whys.map((l) => l[0]!.toUpperCase() + l.slice(1)).join(". ")}`.trim(); };
+  /** What each general was told in this turn, in the order of the answer. */
+  const each = new Map(words.tell.flatMap((r) => r.got).map((role) => { const m = s.models.find((v) => v.side === t.side && v.role === role); return [role, { said: m?.said.filter((v) => v.by === LEAD && v.tick === t.done) ?? [], unheard: m?.unheard ?? [] }]; }));
+  let got = 0, waiting = 0;
+  const orders = tell.map((a) => {
+    const r = told(a.unread), had: string[] = [], lost = [...r.lost];
+    let waits = false;
+    for (const role of r.got) {
+      const { said, unheard } = each.get(role)!, v = said.shift();
+      if (!v || !(v.over ? v.over.unread : unheard.includes(v))) { had.push(role); continue; }
+      waits ||= !v.over && !s.how;
+      lost.push(`${generalName(s, t.side, role)}: ${v.over ? UNREAD.get(v.over.how) ?? "this was over before its next report" : s.how ? "the match ended before its next report" : "it had not read it yet, as far as the recording goes"}`);
+    }
+    if (had.length) got++; else if (waits) waiting++;
+    return { ...a, lost: say({ got: had, lost }, "Nobody got it") };
+  });
+  return { tell: orders, callOff: callOff.map((c) => ({ c, lost: say(off(typeof c === "string"), "Nothing was called off") })), got, none: orders.length - got - waiting, waiting };
 }
 
 /** Did the game keep back what a general said in this turn to whoever leads it? It writes down what it shows, tidied up and cut. */

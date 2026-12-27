@@ -50,11 +50,12 @@ export class TopGeneral extends LlmDriver {
   }
 
   protected override obeyed(r: LlmReply): void {
-    const { staff, brain } = this, all = staff.generals, stranger = `there is no such general, "to" is ${toWhom(this.posts)}`;
+    const { staff, brain } = this, all = staff.generals, stranger = `there is no such general, "to" is ${toWhom(this.posts)}`, unnamed = `it does not say whom, "to" is ${toWhom(this.posts)}`;
     this.sent = []; // it has answered, so it has read them
     const callOff = (r.callOff ?? []).map(({ to, n }): Reached => {
       const { whom, nobody } = staff.whom(to), had = whom.filter((g) => g.orders.some((o) => o.n === n)), lost: string[] = [], no = (who: string, why: string) => { brain.warn(`callOff ${who} ${n}: ${why}`); lost.push(`${who}: ${why}`); };
       if (nobody.length) no(nobody.join(" and "), stranger);
+      else if (!whom.length) { brain.warn(`callOff ${n}: ${unnamed}`); lost.push(unnamed); }
       if (whom.length && !had.length) no(to, whom.some((g) => g.had(n)) ? "it was over already" : "no such order in force");
       for (const g of had) g.callOff(n);
       return { got: had.map((g) => g.post.id), lost };
@@ -62,7 +63,7 @@ export class TopGeneral extends LlmDriver {
     const tell = (r.tell ?? []).map(({ to, text }): Reached => {
       const order = text.trim().slice(0, LONGEST), { whom, nobody } = staff.whom(to), told: General[] = [], lost: string[] = [], no = (g: General, why: string) => { brain.warn(`tell ${g.post.name} ${quoted(order)}: ${why}`); lost.push(`${g.post.name}: ${why}`); };
       if (nobody.length) { brain.warn(`tell ${nobody.join(" and ")}: ${stranger}`); lost.push(`${nobody.join(" and ")}: ${stranger}`); }
-      else if (!whom.length) { const why = `it does not say whom, "to" is ${toWhom(this.posts)}`; brain.warn(`tell ${quoted(order)}: ${why}`); lost.push(why); }
+      else if (!whom.length) { brain.warn(`tell ${quoted(order)}: ${unnamed}`); lost.push(unnamed); }
       for (const g of whom) {
         const old = g.orders.find((o) => plain(o.text) === plain(order));
         if (g.spent) no(g, "it has no turns left");
