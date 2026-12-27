@@ -118,7 +118,7 @@ export function backOff(p: { x: number; z: number }, v: { x: number; z: number }
 }
 /** Distance to a unit counts from its body, not its centre. */
 export const gap = (u: { x: number; z: number }, v: Unit) => dist(u.x - v.x, u.z - v.z) - v.def.radius * 0.7;
-const shootsGround = (v?: Unit) => !!v?.def.weapon && v.def.weapon.hits !== "air" && v.progress >= 1;
+const shootsGround = (v?: Unit) => !!v?.def.weapon && v.def.weapon.hits !== "air";
 const isBuilding = (v?: Unit) => v?.def.cls === "building";
 const bombReach = (u: Unit, v: Unit) => u.def.weapon!.range + v.def.radius * 0.5;
 /** Seconds ahead in which a bomber keeps its bomb for a building. With 1.5, two on guard broke only about 40 of 120 buildings that had tanks 80 from the edge. */
@@ -803,8 +803,10 @@ export class Sim {
    */
   private wants(u: Unit, s: MetalSpot): { own: Unit } | { foe: Ghost } | "build" | null {
     if (this.covered(u.owner, s, DEFS.mex.radius * 0.7)) return null;
+    const { ghosts, visible } = this.players[u.owner]!;
     let foe: Ghost | undefined;
-    for (const g of this.players[u.owner]!.ghosts.values()) if (wasOnce(g.def, "mex") && dist(g.x - s.x, g.z - s.z) < CELL) foe = g;
+    // one that is gone before its side's eyes counts no more, though its ghost may stay for some ticks
+    for (const g of ghosts.values()) if (wasOnce(g.def, "mex") && dist(g.x - s.x, g.z - s.z) < CELL && (this.get(g.id) || !visible[this.nav.cell(g.x, g.z)])) foe = g;
     if (foe) return { foe };
     const own = this.get(this.spotTaken.get(s.id) ?? 0);
     if (own?.owner !== u.owner) return "build";
@@ -812,7 +814,7 @@ export class Sim {
   }
 
   private hold(u: Unit, o: Extract<Order, { t: "hold" }>): void {
-    // what can shoot it comes before an extractor, and before anything else it shoots at, also when it comes later
+    // what can shoot it, or will when it is finished, comes before an extractor, and before anything else it shoots at, also when it comes later
     if ((this.tick + u.id) % 4 === 0 && !shootsGround(this.get(u.target))) u.target = this.acquire(u, u.def.weapon!.range, shootsGround) || u.target;
     let s = o.at ? this.map.spots.find((q) => q.id === o.at) : undefined, want = s && this.wants(u, s);
     if (!want && o.at) { o.at = undefined; u.hasGoal = false; }
@@ -849,8 +851,7 @@ export class Sim {
       if (v && this.detects(u.owner, v)) {
         if (!shootsGround(this.get(u.target))) u.target = v.id;
         this.engage(u, v);
-      } else if (!v && this.players[u.owner]!.visible[this.nav.cell(want.foe.x, want.foe.z)]) u.hasGoal = false; // it is gone, and at its next look around its side learns that
-      else this.go(u, want.foe.x, want.foe.z, REACH.look(u));
+      } else this.go(u, want.foe.x, want.foe.z, REACH.look(u));
     }
     if (u.hasGoal && u.arrived) { (o.shut ??= {})[s.id] = this.tick + SHUT; o.at = undefined; u.hasGoal = false; } // it cannot get that near
   }

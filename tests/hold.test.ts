@@ -167,6 +167,38 @@ describe("an Andvari that holds an area", () => {
     }
   });
 
+  test("walks on when somebody else destroys the extractor it is on its way to", () => {
+    for (let k = 0; k < 4; k++) {
+      const t = field(), p = [...t.spots].sort((a, b) => d2(b, t.at) - d2(a, t.at))[0]!, m = t.mex(p, 1); for (const q of t.spots) if (q !== p) t.mex(q, 0);
+      t.put("scout", 0, p.x + 60, p.z).def = { ...DEFS.scout, weapon: undefined }; t.run(4); t.hold();
+      expect(t.until(() => t.u.speed > 30 && t.s.tick % 4 === k)).toBe(true); expect(d2(t.u, p)).toBeGreaterThan(120);
+      t.s["hurt"](m, 1e9, 0); let slowest = Infinity; t.run(6, () => { slowest = Math.min(slowest, t.u.speed); });
+      expect([k, slowest > 30, t.until(() => t.own().includes(p.id))]).toEqual([k, true, true]);
+    }
+  });
+
+  test("goes to look when the extractor it knows of was destroyed out of sight, and builds there", () => {
+    const t = field(), p = [...t.spots].sort((a, b) => d2(b, t.at) - d2(a, t.at))[0]!, m = t.know("mex", p.x, p.z); for (const q of t.spots) if (q !== p) t.mex(q, 0);
+    expect(d2(p, t.u)).toBeGreaterThan(DEFS.armed_engineer.vision); t.s["hurt"](m, 1e9, 1); t.hold();
+    expect(t.until(() => t.own().includes(p.id), 1000)).toBe(true);
+  });
+
+  test("shoots at what it passes until the extractor it is on its way to comes into sight", () => {
+    const t = field(), p = [...t.spots].sort((a, b) => d2(b, t.at) - d2(a, t.at))[0]!, m = t.know("mex", p.x, p.z); for (const q of t.spots) if (q !== p) t.mex(q, 0);
+    const q = t.s.findPlacement("solar", t.u.x + 50, t.u.z)!, solar = t.s["raise"]("solar", 1, q.x, q.z, 1); t.hold();
+    expect(t.until(() => t.u.target === solar.id, 20)).toBe(true); let other = 0;
+    t.until(() => { if (t.u.target !== solar.id && gap(t.u, solar) < 115) other++; return gap(t.u, solar) > 115 || t.s.detects(0, m) || solar.dead; }); expect(other).toBe(0);
+  });
+
+  test("shoots on at the extractor beside what cannot hit it, but first at a tower that is being built", () => {
+    for (const [id, progress, first] of [["aa_tower", 1, false], ["flak", 1, false], ["laser_tower", 0.3, true]] as const) {
+      const t = field(), p = t.spots.find((q) => d2(q, t.at) > 120)!, m = t.mex(p, 1, 1, "mex_2"); for (const q of t.spots) if (q !== p) t.mex(q, 0);
+      t.hold(); expect(t.until(() => m.hp < m.def.hp)).toBe(true); const a = Math.atan2(t.u.x - p.x, t.u.z - p.z), far = DEFS.laser_tower.weapon!.range + 30; // out there it does not cover the spot
+      const at = t.s.findPlacement("aa_tower", p.x + Math.sin(a) * far, p.z + Math.cos(a) * far)!, v = t.s.spawn(id, 1, at.x, at.z, progress); expect([d2(v, p) > far - 15, gap(t.u, v) < 115]).toEqual([true, true]);
+      t.run(20); expect([id, t.u.target === v.id, v.hp < v.def.hp * progress - 1]).toEqual([id, first, first]);
+    }
+  });
+
   test("puts nothing on a spot that somebody was quicker to take, and says when it begins on one", () => {
     const t = field(), p = t.at, [x, z] = near(t.s, p.x + 40, p.z), begun: string[] = []; for (const q of t.spots) if (q !== p) t.mex(q, 0);
     t.s.watch = (e) => { if (e.e === "started") begun.push(e.u.def.id); };
