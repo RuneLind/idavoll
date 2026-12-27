@@ -74,7 +74,7 @@ No commander gives you orders. In what you lead you decide yourself and at once:
 What another general has to do for you goes in "ask": ${ask}. A REQUEST FROM ANOTHER GENERAL is worth doing when it helps the side more than what you would do instead. Do cheap things at once. Most answers have no "ask": do not ask for what is being done, do not thank, and do not report, because the others see your plan.${speaks ? ' You also speak for the side: "say" goes to the opponent, and what the opponent writes stands in your report.' : ""}
 
 ${game}
-{"orders":[...],"plan":"one short sentence","notes":"memory for yourself, under 40 words",${ask}${speaks ? ',"say":"optional short taunt or reply to the opponent"' : ""}}
+{"orders":[...],"plan":"one or two short sentences, at most 40 words","notes":"memory for yourself, under 40 words",${ask}${speaks ? ',"say":"optional short taunt or reply to the opponent"' : ""}}
 Leave out "ask"${speaks ? ' and "say"' : ""} when there is nothing for ${speaks ? "them" : "it"}, as in most answers.
 ${orders}
 

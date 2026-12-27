@@ -48,6 +48,8 @@ const FIRST_ASKS = `(?:(?!(?<!\\.)[.!]\\s|\\n)[^?？؟])*${MARK}`;
 const ABOUT_ONE = new RegExp(`^\\s*(?:&|['’]s${END}|(?:and|or|needs|wants|asks|asked|says|said|got|lost|og|eller|trenger|vil|spør|ba|ber|sier|fikk|mistet|(?:is|was|has|had|er|var|har|hadde)(?!${FIRST_ASKS}))${END}(?!\\s+(?:you|du|dere)${END}))`, "iu");
 /** The rest of a text that begins with this name. "Tyrs" and "Tyr-gutten" are other words. */
 const afterName = (name: string, text: string): string | undefined => new RegExp(`^\\s*${name}(?!-?[\\p{L}\\p{N}])([^]*)`, "iu").exec(text)?.[1];
+/** At most so many letters of it, up to a word. */
+const upTo = (most: number, s: string) => (s.length <= most ? s : `${s.slice(0, most).replace(/\s+\S*$|.$/s, "")}…`);
 /** Types as a player reads them. */
 const tidy = (s: string, most: number) => s.trim().slice(0, most).replaceAll("_", " ");
 
@@ -139,7 +141,7 @@ export class General extends Conversation {
     this.from = sim.tick; this.seen = this.look();
     return [
       ...(this.post.id === "scouting" ? [staff.watch.line()] : []),
-      ...(others.length ? [`THE OTHER GENERALS ${others.map((g) => `${g.post.name} (${g.post.title}): ${g.plan.slice(0, 160)}`).join(" | ")}`] : []),
+      ...(others.length ? [`THE OTHER GENERALS ${others.map((g) => `${g.post.name} (${g.post.title}): ${staff.leader ? g.plan.slice(0, 160) : g.plan}`).join(" | ")}`] : []),
       ...(requests.length ? [`REQUEST FROM ANOTHER GENERAL ${requests.map((r) => `${r.from.post.name}: ${JSON.stringify(r.text)}`).join(" ")}`] : []),
       ...(calledOff.length ? [`CALLED OFF BY ${from}, so stop what is done for it\n${calledOff.map((o) => `${o.n} ${JSON.stringify(o.text)}`).join("\n")}`] : []),
       ...(orders.length ? [`ORDERS FROM ${from}, newest last (one that is to last, like "no more…", "always…" or "tell me when…", is never done)\n${orders.map((o) => `${o.n} ${o.fresh ? "NEW" : `(${Math.round((sim.tick - o.tick) / 10)} s ago)`} ${JSON.stringify(o.text)}`).join("\n")}`] : []),
@@ -163,7 +165,7 @@ export class General extends Conversation {
     this.calledOff = this.calledOff.filter((o) => !sent.calledOff.includes(o));
     this.requests = this.requests.filter((q) => !sent.requests.includes(q));
     this.sent = { ...NOTHING };
-    this.plan = r.plan.slice(0, 200);
+    this.plan = staff.leader ? r.plan.slice(0, 200) : upTo(300, r.plan); // with nobody over them it is all that the others hear of what it has seen
 
     const say = tidy(r.say ?? "", 300), known = this.orders.filter((o) => !o.fresh), about = known.find((o) => o.n === r.re)?.n;
     const answers = say ? known.filter(isQuestion) : [];
