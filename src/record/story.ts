@@ -388,7 +388,7 @@ export function saidIn(text = ""): { plan?: string; notes?: string; say?: string
   try {
     const o = answerIn(text), read = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : typeof v === "string" ? v : JSON.stringify(v)), get = (k: string) => read(o[k]);
     const all = (k: string) => { const v = o[k] ?? [], items = (Array.isArray(v) ? v : [v]).filter((i) => read(i) !== undefined); return items.length ? items as unknown[] : undefined; };
-    const ask = all("ask")?.flatMap((i) => { const { to, text } = Object(i) as Record<string, unknown>, got = requests(i); return got.length ? got.map((a) => ({ to: a.to || undefined, text: a.text })) : [{ to: read(to), text: read(text) ?? read(i)! }]; });
+    const ask = all("ask")?.flatMap((i) => { const lost: unknown[] = [], got = requests(i, lost); return [...got.map((a) => ({ to: a.to || undefined, text: a.text })), ...lost.map((l) => { const { to, text } = Object(l) as Record<string, unknown>; return { to: read(to), text: read(text) ?? read(l)! }; })]; });
     return { plan: get("plan"), notes: get("notes"), say: get("say"), ask, done: all("done")?.flatMap((i): (number | string)[] => { const got = numbers(i); return got.length ? got : [typeof i === "number" ? i : read(i)!]; }) };
   } catch { return {}; }
 }

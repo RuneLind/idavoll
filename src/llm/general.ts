@@ -34,10 +34,10 @@ const asks = (o: Kept) => /\?\s*$/.test(o.words);
 const words = (s: string) => new Set(s.toLowerCase().match(/\p{L}{3,}/gu) ?? []);
 /** Do two lines say about the same, and of the same places? */
 const alike = (a: string, b: string) => { if (placesIn(a) !== placesIn(b)) return false; const x = words(a), y = words(b); let n = 0; for (const w of x) n += +y.has(w); return a === b || n / Math.max(1, Math.min(x.size, y.size)) > 0.6; };
-/** Are they the same question? Here short words count too, as "go" can be all that it is about, and one that is part of a longer one is another. */
+/** Are they the same question? They are when they name the same places and share more than two thirds of the words of the longer one. Here short words count too, as "go" can be all that it is about. */
 const sameQuestion = (a: string, b: string) => { if (placesIn(a) !== placesIn(b)) return false; const [x, y] = [a, b].map((s) => new Set((s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !/\p{N}/u.test(w)))) as [Set<string>, Set<string>]; let n = 0; for (const w of x) n += +y.has(w); return a === b || n / Math.max(1, x.size, y.size) > 2 / 3; };
-/** What comes after a name when the sentence is about that general, and not for it. */
-const ABOUT_ONE = /^\s*(&|(['’]s|and|or|needs|wants|has|had|is|was|asks|asked|says|said|got|lost)(?![\p{L}\p{N}]))/iu;
+/** What comes after a name when the sentence is about that general, and not for it, in English and Norwegian. With "is" or "has" a question is for it: "Tyr is it safe at F7?" */
+const ABOUT_ONE = /^\s*(&|(['’]s|and|or|needs|wants|asks|asked|says|said|got|lost|og|eller|trenger|vil|spør|ba|ber|sier|fikk|mistet|(is|was|has|had|er|var|har|hadde)(?![^]*\?\s*$))(?![\p{L}\p{N}]))/iu;
 /** Types as a player reads them. */
 const tidy = (s: string, most: number) => s.trim().slice(0, most).replaceAll("_", " ");
 
@@ -110,21 +110,21 @@ export class General extends Conversation {
     const { sim } = this, since = sim.tick - this.from, atOnce = this.told || this.requests.length > 0 || this.fails > 0;
     if (sim.over || this.spent) return;
     if (this.ready) return this.obey();
-    if (!this.busy && ((atOnce && since >= 0) || since >= MOST || (since >= LEAST && sim.tick % 5 === 0 && this.look() !== this.seen))) this.go();
+    if (!this.busy && ((atOnce && since >= 0) || since >= MOST || (since >= LEAST && sim.tick % 5 === 0 && this.look() !== this.seen))) void this.ask();
   }
   /** While the match stands still: only what its leader has said is heard and answered, or two generals could talk for as long as that lasts. */
   inPause(): void {
     if (this.sim.over || this.spent) return;
     if (this.ready) return this.obey();
-    if (!this.busy && this.fails < 2 && this.told) this.go();
+    if (!this.busy && this.fails < 2 && this.told) void this.ask();
   }
-  private go(): void { this.from = this.sim.tick; this.seen = this.look(); void this.ask(); }
 
   protected system(): string { return roleBrief(this.sim, this.side, this.duty, this.staff.generals.map((g) => g.duty), this.staff.leader); }
-  /** The last lines of its report. */
+  /** The last lines of its report. What changes from here on is for the next one, however long the conversation took to open. */
   private more(): string[] {
     const { orders, calledOff, requests, staff, sim } = this, from = staff.leader.called.toUpperCase(), others = staff.generals.filter((g) => g !== this && g.plan);
     this.sent = { orders: orders.filter((o) => o.fresh), calledOff: [...calledOff], requests: [...requests] };
+    this.from = sim.tick; this.seen = this.look();
     return [
       ...(this.duty.id === "scouting" ? [staff.watch.line()] : []),
       ...(others.length ? [`THE OTHER GENERALS ${others.map((g) => `${g.duty.name} (${g.duty.title}): ${g.plan.slice(0, 160)}`).join(" | ")}`] : []),

@@ -187,6 +187,11 @@ describe("5: when a report goes out", () => {
     const c = camp(["economy", "war"]), { war } = c.models, open = c.slowly(); await c.on(2); c.staff.tell("war", "hold"); c.g("economy").asks(c.g("war"), "a scout"); await c.on(3); await open(); await c.on(10);
     expect(war.reports.length).toBe(1); expect(listed(c.last("war"))).toEqual(["1 NEW"]); expect(c.last("war")).toContain('Njord: "a scout"');
   });
+  test("not again for what changed while the conversation opened, and again for what changes while it thinks", async () => {
+    const c = camp(["scouting"]), { scouting } = c.models, open = c.slowly(); await c.on(30); c.move(c.mine.scout); await c.on(20); await open(); await c.on(125);
+    expect(scouting.reports.map((r) => r.tick)).toEqual([50, 170]); // the next one only because 120 ticks are over
+    const d = camp(["scouting"]), late = d.models.scouting; late.hold = true; await d.on(3); d.move(d.mine.scout); await d.on(30); await d.let("scouting"); await d.on(3); expect(late.reports.length).toBe(2);
+  });
   test("not for an order that was called off before any report had it", async () => {
     const c = camp(["war"]), { war } = c.models; await c.quiet(); war.hold = true; c.staff.tell("war", "one"); await c.on(1); c.staff.tell("war", "two"); c.g("war").callOff(2); await c.let("war"); await c.on(10); expect(war.reports.length).toBe(1);
   });
@@ -196,9 +201,9 @@ describe("5: when a report goes out", () => {
   test("when what it leads has changed, but not within 20 ticks, and in any case after 120", async () => {
     const c = camp(["war"]), { war } = c.models; for (let i = 0; i < 3; i++) await c.on(1);
     c.hand({ c: "produce", factory: c.mine.factory.id, def: "tank", count: 1 }); c.staff.giveBack(); await c.on(16); expect(war.reports.length).toBe(1);
-    await c.on(8); expect(war.reports.map((r) => r.tick)).toEqual([1, 20]); // the first a tick late: the conversation had to open
-    await c.on(119); const [, , third] = war.reports.map((r) => r.tick); expect(third! - 20).toBeLessThanOrEqual(120);
-    const quiet = camp(["scouting"]); await quiet.on(250); expect(quiet.models.scouting.reports.map((r) => r.tick)).toEqual([1, 120, 240]);
+    await c.on(8); expect(war.reports.map((r) => r.tick)).toEqual([1, 25]); // the first a tick late: the conversation had to open, and the pause counts from the report
+    await c.on(119); const [, , third] = war.reports.map((r) => r.tick); expect(third! - 25).toBeLessThanOrEqual(120);
+    const quiet = camp(["scouting"]); await quiet.on(250); expect(quiet.models.scouting.reports.map((r) => r.tick)).toEqual([1, 121, 241]);
   });
 });
 
@@ -393,6 +398,12 @@ describe("12: a turn that failed has told nobody anything", () => {
     c.g("war").callOff(1); war.next.push(trouble("x")); await c.on(1); c.staff.tell("war", "never read"); war.next.push(trouble("x")); await c.on(24); c.g("war").callOff(2); await c.on(60);
     const [, a, b, d] = war.reports.map((r) => r.text); for (const r of [a, b, d]) { expect(r).toContain('1 "old"'); expect(r).toContain('no unit called "castle"'); } expect(b).toContain("never read"); expect(d).not.toContain("never read");
   });
+  test("contact is lost after two failures in a row, and a good turn between them begins the count again", async () => {
+    const c = camp(["war"]), { war } = c.models, states: string[] = []; await c.quiet(); war.next.push(trouble("x"), {}, trouble("x")); c.staff.tell("war", "go");
+    for (let i = 0; i < 100 && war.next.length; i++) { await c.on(1); states.push(c.g("war").state); if (war.reports.length === 2) c.staff.tell("war", "go on"); }
+    expect([war.reports.length, new Set(states), c.talk("note")]).toEqual([3, new Set([""]), []]);
+    war.next.push(trouble("y")); await c.on(25); expect([c.g("war").state, c.talk("note")]).toEqual(["no contact", ["Tyr: does not answer: y"]]);
+  });
   test("a server with no room is not the model's fault, and the row says it", async () => {
     const c = camp(["war"]); c.shut(trouble("This server is full.", { full: true, unasked: true })); c.staff.tell("war", "go"); await c.on(30);
     expect([c.g("war").state, c.models.war.reports.length]).toEqual(["no room on the server", 0]); expect(c.talk("note")).toEqual(["Tyr: does not answer: This server is full."]);
@@ -432,8 +443,15 @@ describe("a name at the beginning of a text", () => {
   test("is not whom it is for when the sentence is about that general", () => {
     for (const next of ["'s", "’s", " and Njord,", " or Njord,", " & Njord,", "& Njord,", " needs", " wants", " has", " had", " is", " was", " asks", " asked", " says", " said", " got", " lost", " NEEDS"]) { const text = `Tyr${next} two engineers`; expect(told(text)).toEqual(Array(2).fill(`Njord: ${text}`)); }
   });
+  test("the same in Norwegian", () => {
+    for (const next of ["og Njord", "eller Njord", "trenger", "vil ha", "fikk", "mistet", "sier", "spør om", "ba om", "ber om", "er", "var", "har", "hadde", "SPØR"]) { const text = `Tyr ${next} to ingeniører`; expect(told(text)).toEqual(Array(2).fill(`Njord: ${text}`)); }
+    for (const text of ["Tyr needs two engineers?", "Tyr trenger to ingeniører?"]) expect(told(text)).toEqual(Array(2).fill(`Njord: ${text}`));
+  });
+  test("is whom a question is for that begins with is, was, has or had, in both languages", () => {
+    for (const text of ["is it safe at F7?", "was that a tank?", "has the enemy Jarl been seen? ", "had they a radar?", "er det trygt ved F7?", "var det en tank?", "har du sett Jarlen?", "hadde de en radar?"]) expect(told(`Tyr ${text}`)).toEqual(Array(2).fill(`Tyr: ${text}`));
+  });
   test("is whom it is for before any other word, and always before , : . and !", () => {
-    for (const text of ["Tyr attack F7", "Tyr, needs must", "Tyr: is it safe", "Tyr. Has it begun", "Tyr! And hurry", "tyr , and hurry", "Tyr order the tanks home", "Tyr island first", "Tyr isär", "Tyr 'stop' them"]) expect(told(text)).toEqual(Array(2).fill(`Tyr: ${text.replace(/^tyr[ ,:.!]*/i, "")}`));
+    for (const text of ["Tyr attack F7", "Tyr, needs must", "Tyr: is it safe", "Tyr. Has it begun", "Tyr, er det trygt", "Tyr: trenger du noe", "Tyr bare vent", "Tyr hardt mot F7", "Tyr village first", "Tyr! And hurry", "tyr , and hurry", "Tyr order the tanks home", "Tyr island first", "Tyr isär", "Tyr 'stop' them"]) expect(told(text)).toEqual(Array(2).fill(`Tyr: ${text.replace(/^tyr[ ,:.!]*/i, "")}`));
   });
 });
 
