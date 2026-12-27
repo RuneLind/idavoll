@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /** What the model sends back each turn. Flat on purpose: fewer tokens and fewer ways to get it wrong. */
 export const ORDER_KINDS = [
-  "build", "produce", "cancel", "repeat", "rally", "squad", "attack", "move", "patrol", "focus", "overcharge", "assist", "reclaim", "stop",
+  "build", "produce", "cancel", "repeat", "rally", "squad", "attack", "move", "patrol", "focus", "overcharge", "assist", "reclaim", "hold", "stop",
 ] as const;
 
 export const OrderSchema = z.object({

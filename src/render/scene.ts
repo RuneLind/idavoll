@@ -65,6 +65,8 @@ export interface Overlay {
   plans: boolean;
   /** what the next click would add to the queue */
   next: Order[];
+  /** the area a click here would tell the selected units to hold */
+  area?: Order | null;
 }
 
 /** Every instance of one model part, drawn in a single call. */
@@ -143,7 +145,7 @@ export function prepare(): void {
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const lerpA = (a: number, b: number, k: number) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * k; };
-export const ORDER_COLOR: Record<Order["t"], number> = { move: 0x7fd6ff, attackMove: 0xff8a5c, patrol: 0xb3a1ff, attack: 0xff4a3a, overcharge: 0xffd23a, guard: 0x8fe0a8, repair: 0x7dffb0, reclaim: 0xd6e07a, build: 0x7dffb0 };
+export const ORDER_COLOR: Record<Order["t"], number> = { move: 0x7fd6ff, attackMove: 0xff8a5c, patrol: 0xb3a1ff, attack: 0xff4a3a, overcharge: 0xffd23a, guard: 0x8fe0a8, repair: 0x7dffb0, reclaim: 0xd6e07a, build: 0x7dffb0, hold: 0x5fe0d0 };
 
 export class Scene3D {
   readonly cam: StrategicCamera;
@@ -366,6 +368,7 @@ export class Scene3D {
     if (ov.place) this.drawPlacement(ov.place, ov.viewer);
     if (ov.line && ov.line.length > 1) for (let i = 1; i < ov.line.length; i++) { const a = ov.line[i - 1]!, b = ov.line[i]!; this.lines.put(a.x, sim.height(a.x, a.z) + 2, a.z, b.x, sim.height(b.x, b.z) + 2, b.z, 0x9fe8ff); }
     if (ov.selected.size <= 12) for (const id of ov.selected) { const u = sim.get(id); if (u?.def.weapon && (u.def.cls === "building" || ov.selected.size === 1)) this.circle(u.x, u.z, u.def.weapon.range, 0x8a3b2c); }
+    this.drawAreas(ov);
 
     this.level = this.pick(free ? 0 : cam.dist);
     const cast = free ? 3 : CAST.filter((d) => cam.dist < d).length;
@@ -532,6 +535,16 @@ export class Scene3D {
     if (full) for (const s of this.plan.stops) for (const p of s.stands) this.bands.link(p, s, ORDER_COLOR[s.t]);
     this.bands.end();
     if (full) for (const s of this.plan.stops) if (s.def && !s.next && !s.begun) this.sketch(s.def, s, teamColor[ov.viewer]!, ORDER_COLOR.build, near);
+  }
+
+  /** The areas the selected units hold, and the one a click here would add. */
+  private drawAreas(ov: Overlay): void {
+    const drawn = new Set<string>(), put = (o: Order, r: number) => {
+      const key = o.t === "hold" ? `${Math.round(o.x)},${Math.round(o.z)}` : "";
+      if (o.t !== "hold" || drawn.has(key)) return;
+      drawn.add(key); this.circle(o.x, o.z, r, ORDER_COLOR.hold);
+    };
+    for (const id of ov.selected) { const u = this.sim.get(id); if (u?.def.holds && (ov.viewer < 0 || u.owner === ov.viewer)) for (const o of [...u.orders, ...(ov.area ? [ov.area] : [])]) put(o, u.def.holds); }
   }
 
   /** See-through model on its footprint, for a building that is only planned. */

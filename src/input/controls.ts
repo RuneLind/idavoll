@@ -8,7 +8,7 @@ import type { SoundId } from "../audio/mix.ts";
 import { Fingers, SLOP, isFinger } from "./touch.ts";
 import { readWheel, type WheelPrefs } from "./wheel.ts";
 
-export type Mode = "attackMove" | "patrol" | "guard" | "repair" | "reclaim" | "overcharge" | "move";
+export type Mode = "attackMove" | "patrol" | "guard" | "repair" | "reclaim" | "overcharge" | "move" | "hold";
 export const GRID_KEYS = ["q", "w", "e", "r", "a", "s", "d", "f", "z", "x", "c", "v"];
 /** A factory has nothing on F, which is full screen, and only Z after that: the other letters are taken. */
 const FACTORY_KEYS = [...GRID_KEYS.slice(0, 7), "z"];
@@ -26,8 +26,8 @@ type Click = Pick<PointerEvent, "clientX" | "clientY" | "shiftKey" | "altKey">;
 
 /** What the panel offers to build, and the key for each. A key of "" is none. */
 export interface Choice { def: DefId; key: string }
-/** The builder whose choices are on show: the one with the highest level, the first of them if there are more. An order goes to all of the selected who can build it. */
-export const foreman = (sel: Unit[], me: number): Unit | undefined => sel.reduce<Unit | undefined>((a, b) => (b.owner === me && b.def.build && b.def.cls !== "building" && (!a || b.def.level > a.def.level) ? b : a), undefined);
+/** The builder whose choices are on show: the one with the highest level, of those the one that can start most, and the first of them if there are more. An order goes to all of the selected who can build it. */
+export const foreman = (sel: Unit[], me: number): Unit | undefined => sel.reduce<Unit | undefined>((a, b) => (b.owner === me && b.def.build && b.def.cls !== "building" && (!a || b.def.level > a.def.level || (b.def.level === a.def.level && b.def.build.options.length > a.def.build!.options.length)) ? b : a), undefined);
 /** What a builder can start. The key goes by the building, so where a builder lacks one the others keep theirs. */
 export const builderMenu = (d: UnitDef): Choice[] => d.build!.options.map((def) => ({ def, key: GRID_KEYS[STRUCTURES.indexOf(def)]! }));
 /** The player's own factories. One still being built takes orders too, and begins on them once it stands. */
@@ -187,6 +187,7 @@ export class Controls {
     if (this.overlay.place) { if (this.finger && !this.down && !this.missed) this.overlay.place.at = this.overlay.place.ok = []; else this.preview(); }
     this.overlay.line = this.stroke && !this.mode && !this.overlay.place && this.liners().length > 1 ? this.stroke : null; // if letting go now would use it
     this.overlay.next = this.overlay.showOrders ? this.upcoming() : [];
+    this.overlay.area = this.mode === "hold" && this.onMap && !this.finger ? this.modeOrder(this.mx, this.my) : null;
   }
 
   /** The orders a click here and now would queue, to preview the way there. */
@@ -415,7 +416,7 @@ export class Controls {
   private modeOrder(px: number, py: number): Order | null {
     const m = this.mode!, w = this.scene.cam.pick(px, py), t = this.unitAt(px, py);
     if (m === "attackMove" && t && t.owner !== this.me) return { t: "attack", target: t.id };
-    if (m === "attackMove" || m === "patrol" || m === "move") return { t: m, x: w.x, z: w.z };
+    if (m === "attackMove" || m === "patrol" || m === "move" || m === "hold") return { t: m, x: w.x, z: w.z };
     if (m === "reclaim") { const id = this.wreckAt(w.x, w.z); return id ? { t: "reclaim", target: id } : null; }
     return t ? { t: m, target: t.id } : null;
   }
@@ -517,6 +518,7 @@ export class Controls {
     else if (k === "m") this.setMode("move");
     else if (k === "r" && builder) this.setMode("repair");
     else if (k === "e" && builder) this.setMode("reclaim");
+    else if (k === "h" && sel.some((u) => u.def.holds)) this.setMode("hold");
     else if (k === "d" && sel.some((u) => u.def.id === "commander")) this.setMode("overcharge");
   }
 

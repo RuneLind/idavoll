@@ -48,7 +48,7 @@ export const BARE: OutsetName = "bare";
 export const isOutset = (name: unknown): name is OutsetName => typeof name === "string" && Object.hasOwn(OUTSETS, name);
 
 export type DefId =
-  | "commander" | "engineer" | "scout" | "raider" | "tank" | "artillery" | "flak" | "heavy_tank" | "sniper" | "engineer_2" | "heavy_flak" | "jotun" | "fenrir"
+  | "commander" | "engineer" | "scout" | "raider" | "tank" | "artillery" | "flak" | "heavy_tank" | "sniper" | "engineer_2" | "armed_engineer" | "heavy_flak" | "jotun" | "fenrir"
   | "fighter" | "bomber" | "heavy_fighter" | "heavy_bomber"
   | "mex" | "mex_2" | "solar" | "fusion" | "fabricator" | "silo" | "radar"
   | "land_factory" | "land_factory_2" | "air_factory" | "air_factory_2" | "forge"
@@ -96,6 +96,8 @@ export interface UnitDef {
   size: number;
   weapon?: WeaponDef;
   build?: { power: number; range: number; options: DefId[] };
+  /** how far from the middle of an area it keeps extractors, when it is told to hold one */
+  holds?: number;
   /** what a building that makes nothing else can turn into, and how fast it works on that by itself */
   grows?: { to: DefId; power: number };
   makes?: { metal: number; energy: number };
@@ -167,6 +169,12 @@ const spec: Record<DefId, Spec> = {
     name: "Sindre", role: "heavy builder: builds three times as fast as the small builder, and is the only one that can start a bastion, a fusion plant or a Forge. Unarmed",
     cls: "ground", level: 2, metal: 300, energy: 2500, work: 240, hp: 900, radius: 7.5, height: 12, speed: 34, turn: 2.6, vision: 180,
     build: { power: 15, range: 90, options: STRUCTURES },
+  },
+  armed_engineer: {
+    name: "Andvari", role: "builder with a gun: holds an area by building and rebuilding extractors there and shooting down the enemy's. Loses to towers and tanks",
+    cls: "ground", level: 2, metal: 420, energy: 3800, work: 340, hp: 1700, radius: 7.5, height: 12, speed: 33, turn: 2.6, vision: 190,
+    weapon: { kind: "laser", range: 120, damage: 40, reload: 0.7, speed: 0, splash: 0, hits: "ground" },
+    build: { power: 8, range: 85, options: SMALL_WORKS }, holds: 400,
   },
   heavy_flak: {
     name: "Heimdall", role: "heavy mobile anti-air: stops bombers and the fighters with them, cannot shoot ground",
@@ -242,7 +250,7 @@ const spec: Record<DefId, Spec> = {
   land_factory_2: {
     name: "Level 2 land factory", role: "builds ground units, the heavy ones and the heavy builder too, twice as fast",
     cls: "building", level: 2, from: "land_factory", metal: 700, energy: 5000, work: 450, hp: 6000, radius: 38, height: 24, size: 5, vision: 160,
-    build: { power: 20, range: 0, options: ["engineer", "scout", "raider", "tank", "artillery", "flak", "heavy_tank", "sniper", "engineer_2", "heavy_flak"] },
+    build: { power: 20, range: 0, options: ["engineer", "scout", "raider", "tank", "artillery", "flak", "heavy_tank", "sniper", "engineer_2", "heavy_flak", "armed_engineer"] },
     store: { metal: 100, energy: 100 },
   },
   air_factory: {
@@ -295,7 +303,7 @@ export const worth = (d: UnitDef): number => d.metal + (d.from ? worth(DEFS[d.fr
 /** Whether something is `id`, or has been upgraded from it. */
 export const wasOnce = (d: UnitDef, id: DefId): boolean => d.id === id || (!!d.from && wasOnce(DEFS[d.from], id));
 
-/** A builder of either level, but not the commander. */
+/** Any builder but the commander. */
 export const isEngineer = (d: UnitDef): boolean => !!d.build && d.cls === "ground" && d.id !== "commander";
 /** Whether something that moves can start this building. Any builder can help with one that has begun. */
 export const starts = (d: UnitDef, id: DefId): boolean => d.cls !== "building" && !!d.build?.options.includes(id);
