@@ -9,13 +9,16 @@ export interface Talk { turn(report: string): Promise<TurnResult>; close(): void
 export interface Asked { model: string; effort: string; general?: boolean }
 /** The way to a model. What it throws can say more, as `Trouble`. */
 export type Open = (who: Asked, system: string) => Promise<Talk>;
-/** `gone`: the conversation is no more. `full`: there is no room for one. `unasked`: the model never got the report. */
+/** `gone`: the conversation is no more. `full`: there is no room for one. `unasked`: it says nothing of the answer of the model, which may never have got the report. */
 export interface Trouble { turn?: Partial<TurnInfo>; gone?: boolean; full?: boolean; unasked?: boolean }
 
 const send = (path: string, body: unknown, more: RequestInit = {}) => fetch(`/api/llm/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), ...more });
 async function api<T>(path: string, body: unknown): Promise<T> {
-  const r = await send(path, body).catch((e) => { throw Object.assign(new Error(e instanceof Error ? e.message : String(e)), { unasked: true }); });
-  const d = (await r.json()) as T & { error?: string; turn?: Partial<TurnInfo> };
+  const lost = (why: string) => Object.assign(new Error(why), { unasked: true } satisfies Trouble);
+  const r = await send(path, body).catch((e) => { throw lost(e instanceof Error ? e.message : String(e)); });
+  const text = await r.text().catch(() => { throw lost("the connection to the server broke off in the middle of an answer"); });
+  let d: T & { error?: string; turn?: Partial<TurnInfo> };
+  try { d = JSON.parse(text); } catch { throw lost(`the server sent something that is no answer (HTTP ${r.status})`); }
   if (!r.ok) throw Object.assign(new Error(d.error ?? `HTTP ${r.status}`), { turn: d.turn, gone: r.status === 410, full: r.status === 429, unasked: r.status !== 502 } satisfies Trouble);
   return d;
 }

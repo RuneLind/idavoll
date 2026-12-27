@@ -113,3 +113,31 @@ test("a turn that failed has told an LLM player nothing, and only one that it wa
   expect([c.includes(castle), c.includes("not usable")]).toEqual([true, false]); // the server had closed the conversation
   expect([e.includes(castle), e.includes(blamed)]).toEqual([true, true]);
 });
+
+/** An LLM player whose server answers its turns with these, and then with nothing to do. */
+async function through(answers: (() => Response)[]) {
+  const sim = new Sim(7, [{ name: "A" }, { name: "B" }]), reports: string[] = [], n = answers.length;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (!url.endsWith("/turn")) return Response.json({ id: "x" });
+    reports.push(JSON.parse(String(init.body)).report); return answers.shift()?.() ?? orders();
+  }) as unknown as typeof fetch;
+  const d = new LlmDriver(sim, 0, { model: "m", effort: "low", style: "", gap: 0, wait: false });
+  for (let i = 0; i < 2000 && reports.length <= n; i++) { d.tick(); sim.step(); await new Promise((ok) => setImmediate(ok)); }
+  d.close();
+  return { reports, failed: reports.map((r) => /ORDERS THAT FAILED (.*)/.exec(r)?.[1] ?? ""), errors: d.log.filter((l) => l.kind === "error").map((l) => l.text) };
+}
+const orders = (...of: object[]) => Response.json({ reply: { plan: "", orders: of }, unread: [], ms: 1, costUsd: null }), castle = () => orders({ do: "build", what: "castle" }), unusable = (error: string) => () => Response.json({ error }, { status: 502 });
+
+test("after several failures in a row the report says once that the last answer was not usable, before what else had failed", async () => {
+  const blamed = (why: string) => `your last answer was not usable (${why}); build castle: no structure called "castle"`;
+  const { failed } = await through([castle, unusable("one"), unusable("two"), unusable("two"), () => Response.json({ error: "gone" }, { status: 410 }), unusable("three"), orders]);
+  expect(failed).toEqual(["", 'build castle: no structure called "castle"', blamed("one"), blamed("two"), blamed("two"), blamed("two"), blamed("three"), ""]);
+});
+
+describe("a server that breaks is not the model's fault, and the player reads what happened", () => {
+  const page = (status: number) => () => new Response("<html>Something went wrong</html>", { status }), cut = () => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"reply":')); }, pull(c) { c.error(new TypeError("network error")); } }));
+  test.each([["a page instead of an answer", page(500), "the server sent something that is no answer (HTTP 500)"], ["such a page from something between", page(502), "the server sent something that is no answer (HTTP 502)"], ["a connection that ends in the middle", cut, "the connection to the server broke off in the middle of an answer"]] as const)("%s", async (_, broken, says) => {
+    const { failed, errors } = await through([castle, broken, broken]), still = 'build castle: no structure called "castle"';
+    expect(failed).toEqual(["", still, still, still]); expect(errors).toEqual([says]);
+  });
+});

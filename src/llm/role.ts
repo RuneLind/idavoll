@@ -1,4 +1,4 @@
-import { isEngineer, wasOnce } from "../sim/defs.ts";
+import { DEFS, isEngineer, wasOnce } from "../sim/defs.ts";
 import type { Sim, Unit } from "../sim/sim.ts";
 import { briefParts } from "./brief.ts";
 
@@ -19,9 +19,9 @@ export const fighting = (u: Unit) => !!u.def.weapon && u.def.cls !== "building" 
 
 export const ROLES: readonly Role[] = [
   {
-    id: "economy", name: "Njord", title: "quartermaster", leads: "the builders, the extractors and the Jarl near home",
-    owns: (u) => isEngineer(u.def) || wasOnce(u.def, "mex") || u.def.id === "commander",
-    duty: "You lead the builders (the unit of type commander too, but only to build near home and never towards the enemy: the match is lost with it, so when it is shot at, move it away at once, and do not ask first) and the extractors. Metal and energy are yours to look after: take metal spots and keep on taking them, keep energy ahead of what is wanted, upgrade extractors when income allows, put a laser_tower at outer extractors, rebuild what was lost, and reclaim wrecks that lie safe. An extractor fits only on a free metal spot: one that the enemy holds has to be shot first. Build another factory when the metal bar stays over half full. What factories make and what the army does is for others, but a builder with nothing better to do can assist a factory.",
+    id: "economy", name: "Njord", title: "quartermaster", leads: "the builders, the extractors, the radars and the Jarl near home",
+    owns: (u) => isEngineer(u.def) || wasOnce(u.def, "mex") || wasOnce(u.def, "radar") || u.def.id === "commander",
+    duty: `You lead the builders (the unit of type commander too, but only to build near home and never towards the enemy: the match is lost with it, so when it is shot at, move it away at once, and do not ask first), the extractors and the radars. Metal and energy are yours to look after: take metal spots and keep on taking them, keep energy ahead of what is wanted, upgrade extractors when income allows, and a radar (${DEFS.radar_2.metal} M and ${DEFS.radar_2.energy} E, to see ${DEFS.radar_2.radar} instead of ${DEFS.radar.radar}) when there is energy to spare, put a laser_tower at outer extractors, rebuild what was lost, and reclaim wrecks that lie safe. An extractor fits only on a free metal spot: one that the enemy holds has to be shot first. Build another factory when the metal bar stays over half full. What factories make and what the army does is for others, but a builder with nothing better to do can assist a factory.`,
     wants: [["war", "two more engineers, please"], ["scouting", "is the metal in the south free?"]],
   },
   {
@@ -46,7 +46,7 @@ export function howToAsk(role: Role, all: readonly Role[]): string {
 
 /** What a general starts with. @param all the generals of the side */
 export function roleBrief(sim: Sim, me: number, role: Role, all: readonly Role[], { called, about }: Leader): string {
-  const { economy, units, map, orders, advice } = briefParts(sim, me), from = called.toUpperCase(), ask = howToAsk(role, all);
+  const { economy, units, map, orders, advice } = briefParts(sim, me, "Jarl", "the"), from = called.toUpperCase(), ask = howToAsk(role, all);
   const others = all.filter((r) => r !== role).map((r) => `${r.name}, ${r.title}, who leads ${r.leads}${r.tip ?? ""}`).join("; ");
   return `You are ${role.name}, ${role.title} on one side in Idavoll, a real-time strategy game in the style of Supreme Commander and Beyond All Reason. The game keeps running while you think. Every few seconds you get a REPORT and answer with ORDERS for what you lead. The side wins when the enemy commander is destroyed, and loses when its own is.
 

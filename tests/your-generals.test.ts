@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SIZES } from "../src/sim/defs.ts";
+import { DEFS, DEF_IDS, SIZES } from "../src/sim/defs.ts";
+import { Sim, type Unit } from "../src/sim/sim.ts";
 import { sectorOf, sectorSide } from "../src/llm/places.ts";
+import { buildBrief } from "../src/llm/brief.ts";
 import { ROLES, roleBrief } from "../src/llm/role.ts";
 import { readLog, type Line } from "../src/record/log.ts";
 import { tell } from "../src/record/story.ts";
@@ -127,6 +129,34 @@ describe("4: a unit that you order is yours", () => {
     expect(line("war", "COMMANDER")).toContain("COMMANDER (not yours to order)"); expect(line("economy", "COMMANDER")).toContain("COMMANDER #");
     expect(line("war", "ENGINEERS")).toBe("ENGINEERS none; 1 (not yours to order)"); expect(line("economy", "FACTORIES")).toContain("land_factory (not yours to order)");
     expect(line("economy", "FIGHTING")).toContain("FIGHTING UNITS (not yours to order) "); expect(line("economy", "SQUADS")).toBeUndefined(); expect(line("war", "FIGHTING")).toContain("1 scout"); expect(line("war", "- reserve")).toContain("1 tank");
+  });
+  test("the same for extractors, radars and abandoned sites, which are for whoever leads the builders", async () => {
+    const c = camp(), { jarl } = c.mine, put = (def: "mex" | "radar" | "land_factory", dx: number, progress: number) => c.sim.spawn(def, 0, jarl.x + dx, jarl.z - 80, progress), mex = put("mex", 0, 1), other = put("mex", 60, 1), radar = put("radar", 120, 1), site = put("land_factory", 200, 0.3);
+    c.hand({ c: "produce", factory: other.id, def: "mex_2", count: 1 }); await c.on(2);
+    const lines = (role: "economy" | "scouting" | "war") => c.last(role).split("\n").filter((l) => /^(EXTRACTORS|RADARS|ABANDONED)/.test(l)).map((l) => [/^(EXTRACTORS|RADARS|ABANDONED SITES)( \(not yours to order\))?/.exec(l)![0], ...[mex, other, radar, site].filter((u) => l.includes(`#${u.id} `)).map((u) => u.id)]), not = "(not yours to order)";
+    expect(lines("economy")).toEqual([["EXTRACTORS", mex.id], [`EXTRACTORS ${not}`, other.id], ["RADARS", radar.id], ["ABANDONED SITES", site.id]]);
+    for (const role of ["scouting", "war"] as const) expect(lines(role)).toEqual([[`EXTRACTORS ${not}`, mex.id, other.id], [`RADARS ${not}`, radar.id], [`ABANDONED SITES ${not}`, site.id]]);
+  });
+});
+
+describe("what each leads", () => {
+  test("whatever can be given an order is led by exactly one of the three", () => {
+    const able = DEF_IDS.map((id) => DEFS[id]).filter((d) => d.build || d.grows || d.speed);
+    expect(able.map((def) => [def.id, ROLES.filter((r) => r.owns({ def } as Unit)).length])).toEqual(able.map((def) => [def.id, 1]));
+  });
+  test("Njord has a radar upgraded, and nobody else can", async () => {
+    const c = camp(), { jarl } = c.mine, radar = c.sim.spawn("radar", 0, jarl.x + 120, jarl.z - 80, 1), upgrade = { orders: [{ do: "produce", who: `#${radar.id}`, what: "radar_2" }] };
+    c.models.war.next.push(upgrade); await c.on(2); expect([radar.making, radar.queue]).toEqual([null, []]);
+    c.models.economy.next.push(upgrade); c.staff.tell("economy", "a better radar"); await c.on(3); expect(radar.making?.def ?? radar.queue[0]?.def).toBe("radar_2"); expect(c.staff.leads(radar)).toBe("Njord");
+    const brief = c.models.economy.system; expect(brief).toContain("a radar (240 M and 2800 E, to see 1000 instead of 620) when there is energy to spare"); expect(c.models.war.system).toContain("who leads the builders, the extractors, the radars and the Jarl near home");
+  });
+  test("a brief never calls the Jarl a commander where that could be whoever leads the general", () => {
+    const part = (text: string) => text.slice(text.indexOf("HOW TO ORDER")), type = /\bcommanders?\b/g;
+    for (const outset of ["bare", "economy"] as const) for (const role of ROLES) {
+      const sim = new Sim(7, [{ name: "A" }, { name: "B" }], "normal", outset);
+      expect(part(buildBrief(sim, 0, ""))).toContain("your commander fires its"); // which is the unit, for a player with a whole side
+      const text = part(roleBrief(sim, 0, role, ROLES, { ...THEM, called: "your leader" })); expect(text).toContain('overcharge: what="#id": the Jarl fires its'); expect([role.id, text.match(type)]).toEqual([role.id, null]);
+    }
   });
 });
 

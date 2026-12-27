@@ -31,6 +31,7 @@ const untold = () => ({ did: new Set<number>(), missed: new Map<number | string,
 export interface Part {
   /** why it may not give this unit an order, or null. `to`: where the order would take the unit */ bar(u: Unit, to?: { x: number; z: number }): string | null;
   /** has it fighting units, so that no squads is worth a line? */ fights: boolean;
+  /** does it lead the builders? A site that nobody works on is theirs, whatever it is to be */ builds: boolean;
   /** the last lines of a report */ more(): string[];
 }
 /** After the name of what a general sees but does not lead. */
@@ -52,6 +53,8 @@ export class LlmCommander {
   inbox: string[] = [];
   private lastTick = 0;
   private problems: string[] = [];
+  /** the last word of an answer that was not usable, which stands among the problems until a report with it has been answered */
+  private blame = "";
   /** what the last report brought as new, until it has been answered */
   private brought: { problems: string[]; inbox: string[]; lastTick: number } | null = null;
   /** units that already got an order in this reply: the next one follows it instead of replacing it */
@@ -111,11 +114,13 @@ export class LlmCommander {
     const mines = other.filter((u) => wasOnce(u.def, "mex"));
     /** How far a building that upgrades itself has come. */
     const state = (u: Unit) => { const next = u.def.grows?.to; return u.progress < 1 ? ` under construction ${Math.round(u.progress * 100)}%` : u.making ? ` becoming ${u.making.def} ${Math.round(u.making.progress * 100)}%` : next && onOrder(u, next) ? ` with ${next} on order` : ""; };
-    if (mines.length) out.push("EXTRACTORS " + mines.map((u) => `${sim.spotAt(u.x, u.z)?.id ?? this.sector(u.x, u.z)} #${u.id} ${u.def.id}${state(u)}`).join(", "));
+    /** One line for its own, and one for those that it does not lead. */
+    const lines = (name: string, us: Unit[], one: (u: Unit) => string, sep: string, own = (u: Unit) => this.leads(u)) => { for (const its of [true, false]) { const some = us.filter((u) => own(u) === its); if (some.length) out.push(`${name}${its ? "" : OTHERS} ` + some.map(one).join(sep)); } };
+    lines("EXTRACTORS", mines, (u) => `${sim.spotAt(u.x, u.z)?.id ?? this.sector(u.x, u.z)} #${u.id} ${u.def.id}${state(u)}`, ", ");
     const radars = other.filter((u) => wasOnce(u.def, "radar"));
-    if (radars.length) out.push("RADARS " + radars.map((u) => `#${u.id} ${u.def.id} ${this.sector(u.x, u.z)}${state(u)}`).join(", "));
+    lines("RADARS", radars, (u) => `#${u.id} ${u.def.id} ${this.sector(u.x, u.z)}${state(u)}`, ", ");
     const unfinished = mine.filter((u) => u.progress < 1 && !mine.some((b) => b.job?.id === u.id));
-    if (unfinished.length) out.push("ABANDONED SITES " + unfinished.map((u) => `#${u.id} ${u.def.id} ${this.sector(u.x, u.z)} ${Math.round(u.progress * 100)}%`).join("; "));
+    lines("ABANDONED SITES", unfinished, (u) => `#${u.id} ${u.def.id} ${this.sector(u.x, u.z)} ${Math.round(u.progress * 100)}%`, "; ", () => this.part?.builds ?? true);
 
     const all = this.fighters(mine), army = all.filter((u) => this.leads(u)), groups = new Map<string, Unit[]>();
     for (const u of army) { const n = this.squadOf(u.id); groups.set(n, [...(groups.get(n) ?? []), u]); }
@@ -197,10 +202,11 @@ export class LlmCommander {
   /** The last report has told the model nothing, so what was new in it comes again in the next. `text`: what the model has to know of that, when it had been asked. */
   fail(text?: string): void {
     const { brought: b } = this;
-    if (text) this.problems.unshift(text);
-    if (!b) return;
-    this.problems.push(...b.problems); this.inbox.unshift(...b.inbox); this.lastTick = b.lastTick;
+    if (b) { this.problems.push(...b.problems); this.inbox.unshift(...b.inbox); this.lastTick = b.lastTick; }
     this.brought = null;
+    if (!text) return;
+    this.problems = [text, ...this.problems.filter((p) => p !== this.blame)];
+    this.blame = text;
   }
   /** Something the game did or refused, for the next report. */
   warn(text: string): void { this.problems.push(text); }

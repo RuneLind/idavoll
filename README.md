@@ -149,7 +149,7 @@ Up to three Claude models can each lead a part of your side and take orders in p
 
 | General | Leads |
 | --- | --- |
-| Njord, quartermaster | the builders, the extractors, and the Jarl near home |
+| Njord, quartermaster | the builders, the extractors, the radars, and the Jarl near home |
 | Bragi, scout master | the scouts |
 | Tyr, marshal | the fighting units and the factories |
 
