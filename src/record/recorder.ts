@@ -155,7 +155,7 @@ export class Recorder {
     this.open.delete(key({ side, role }));
     this.write({ e: "orders", side, role, turn, orders: all });
   }
-  /** Somebody says something to a model. `by`: none for the other side, "lead" for whoever leads the generals of its side, and else the role of another general. `n`: the number of an order from the leader. */
+  /** Somebody says something to a general, or with no role to whoever leads the side. `by`: none for the other side, "lead" for whoever leads the generals of its side, and else the role of another general. `n`: the number of an order from the leader. */
   said({ side, role }: Seat, text: string, { by, n }: { by?: string; n?: number } = {}): void { if (!this.ended) this.write({ e: "said", to: side, role, by, n, text }); }
   /** The order with that number, which `said` had, is no longer in force. */
   settled({ side, role }: Required<Seat>, n: number, how: Settled): void { if (!this.ended) this.write({ e: "settled", side, role, n, how }); }

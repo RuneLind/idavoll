@@ -19,7 +19,7 @@ export interface Contestant {
   /** under a person or a top general, or alone */ generals?: GeneralInfo[];
 }
 /** One of several models that lead a side together, each a part of its units. */
-export interface GeneralInfo { role: string; name: string; model: string; effort?: string }
+export interface GeneralInfo { /** no other general of the side has it, and it is never "lead", which has a meaning of its own in `said` */ role: string; name: string; model: string; effort?: string }
 /** All there is to know of a type, as it was when the match was played: a log from before a field was added does not have it. */
 export type TypeInfo = UnitDef;
 export interface MatchInfo {
@@ -47,9 +47,9 @@ type Entry =
   | { e: "failed"; /** none: it got no report */ turn?: number; why: string } & Seat & Omit<Partial<TurnInfo>, "fresh">
   | { e: "orders"; turn: number; orders: Fate[] } & Seat
   | { e: "unused"; turn: number; why: string } & Seat
-  // `role`: the general it is said to. `by`: who said it: "lead" is whoever leads the generals of that side, and any other the role of one of them. None: the other side. `n`: the number of an order in words from the leader
+  // `role`: the general it is said to. None: whoever leads the side, which is its only model, its top general, or the person who plays it. `by`: who said it: "lead" is whoever leads the generals of that side, and any other the role of one of them. None: the other side. `n`: the number of an order in words from the leader, which is not used again for the same general
   | { e: "said"; to: number; role?: string; by?: string; n?: number; text: string }
-  // that order is no longer in force
+  // that order is no longer in force. The first of these for an order counts, and later ones change nothing
   | { e: "settled"; side: number; role: string; n: number; how: Settled }
   // a person. `ms` is real time since the start, which goes on in a pause
   | { e: "selected"; ms: number; units: number[] }

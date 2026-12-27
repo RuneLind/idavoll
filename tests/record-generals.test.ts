@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { glance } from "../src/record/glance.ts";
-import { readLog, type Line } from "../src/record/log.ts";
+import { readLog, type Contestant, type Line, type Seat, type Settled } from "../src/record/log.ts";
 import { Recorder } from "../src/record/recorder.ts";
 import { called, filterOrders, filterTurns, marksOf, memberName, saidIn, seatName, tell, turnKey, type Story } from "../src/record/story.ts";
 import { Sim } from "../src/sim/sim.ts";
-import { LED, MODEL, PERSON, UNLED, person, staffs } from "./generals.ts";
+import { GENERALS, LED, MODEL, PERSON, UNLED, person, staffs, stage } from "./generals.ts";
 import { Doc, El } from "./page.ts";
 
 const browser = { devicePixelRatio: 1, CSS: { escape: (t: string) => t }, HTMLInputElement: class {}, document: new Doc(), ResizeObserver: class { observe() {} } };
@@ -103,6 +103,79 @@ describe("a role that the match did not begin with", () => {
     expect(v.options("turns")).toContain("Fjord: the keeper of all the gates an"); expect(v.options("orders")).toContain("Fjord: only the keeper of all the gates an");
     v.open(0, long, 1); expect(v.said()).toEqual(["From ghost at 0:04: “boo”"]);
     v.open(0, "economy", 1); expect(v.said()).toEqual(["Order 1 from its commander at 0:00: “take the north”. “sung to sleep, and then forgot” at 0:04"]);
+  });
+});
+
+describe("something said to a side with no role", () => {
+  const YOU = { ...PERSON, generals: undefined }, SCRIPT = { name: "normal", who: "script" as const, incomeMul: 1 }, seats = (s: Story) => s.models.map((m) => [m.side, m.role]), generals = (side: number) => GENERALS.map(({ role }) => [side, role]);
+  /** What was said to both sides before and after a line that names the model of the second. */
+  const said = (players: Contestant[], name: (rec: Recorder) => void = () => {}) => { const { rec, log } = stage(players), both = (text: string) => { for (const side of [0, 1]) rec.said({ side }, text, { by: "economy" }); }; both("before"); name(rec); both("after"); rec.close(); return log(); };
+  test("is for the model that leads it", () => {
+    const s = read(said([MODEL, LED]));
+    expect(seats(s)).toEqual([[0, undefined], [1, undefined], ...generals(1)]);
+    expect(s.models.map((m) => m.unheard.map((h) => h.text))).toEqual([["before", "after"], ["before", "after"], [], [], []]);
+  });
+  test("makes no model of a person, of a script, or of generals that nobody leads", () => {
+    expect(seats(read(said([PERSON, UNLED])))).toEqual([...generals(0), ...generals(1)]);
+    expect(seats(read(said([YOU, SCRIPT])))).toEqual([]);
+  });
+  test("is for a leader that the match did not begin with once a line of its own has named it", () => {
+    const who = { side: 1 }, ways: ((rec: Recorder) => void)[] = [(rec) => rec.brief(who, "b"), (rec) => rec.report(who, 1, "r"), (rec) => rec.failed(who, undefined, "no server")];
+    for (const way of ways) { const s = read(said([PERSON, UNLED], way)), lead = s.models.filter((m) => m.role === undefined); expect(lead.map((m) => [m.side, m.said.map((h) => h.text)])).toEqual([[1, ["after"]]]); }
+    const late = said([PERSON, UNLED], (rec) => { rec.report(who, 1, "r"); rec.answer(who, 1, { text: "{}", ms: 1, inTokens: 1, outTokens: 1, costUsd: null }); }).replace(/.*"e":"report".*\n/, "");
+    expect(read(late).models.find((m) => m.role === undefined)!.said.map((h) => h.text)).toEqual(["after"]);
+  });
+  test("is on no page when no model leads it", async () => {
+    const p = await page(said([PERSON, UNLED])), none = (await page(said([YOU, SCRIPT]))).v["turns"].box as unknown as El;
+    expect(p.options("turns")).toEqual(["Both sides", "Fjord: Njord", "Fjord: Bragi", "Fjord: Tyr", "Ember: Njord", "Ember: Bragi", "Ember: Tyr"]);
+    expect(none.textContent).toContain("No model played in this match"); expect(none.textContent).not.toContain("before");
+    const { Matches } = await import("../src/ui/matches.ts"), m = new Matches(new El("main") as unknown as HTMLElement, () => false, () => undefined, () => {});
+    await m["open"]("a file", async () => ({ log: said([YOU, SCRIPT]) }));
+    expect((m["facts"] as unknown as El).textContent).not.toContain("no answers");
+  });
+});
+
+test("an order in words ends once: the first line that says so counts, and the same number of another general is another order", () => {
+  const ends = (...hows: Settled[]) => { const { rec, until, log } = stage([PERSON, MODEL]), [war, economy] = ["war", "economy"].map((role) => ({ side: 0, role })) as [Required<Seat>, Required<Seat>]; for (const who of [war, economy]) rec.said(who, "go", { by: "lead", n: 1 }); hows.forEach((how, i) => { until(10 + i * 40); rec.settled(war, 1, how); }); rec.settled(economy, 1, "answered"); rec.close(); return read(log()).models.filter((m) => m.said.length).map((m) => m.said[0]!.over); };
+  expect(ends("done", "calledOff")).toEqual([{ tick: 50, how: "answered" }, { tick: 10, how: "done" }]);
+  expect(ends("calledOff", "done", "done")).toEqual([{ tick: 90, how: "answered" }, { tick: 10, how: "calledOff" }]);
+});
+
+describe("a command given while an answer is carried out", () => {
+  /** The answer of Tyr, with something else after that many of its commands: all orders, and how many commands each order of the turn has. */
+  const mixed = (after: number, orders: (u: ReturnType<typeof stage>["units"][0]) => object[], other: "rule" | "person" | "Bragi" | "none" = "rule") => {
+    const s = stage([PERSON, MODEL]), { sim, rec } = s, u = s.units[0], tyr = s.model({ side: 0, role: "war" }), bragi = s.model({ side: 0, role: "scouting" }), issue = sim.issue.bind(sim);
+    s.until(10); tyr.report(); bragi.report(); s.until(20);
+    tyr.answers({ orders: orders(u) }); bragi.answers({ orders: [{ do: "stop", who: `#${u.scout.id}` }, { do: "build", what: "castle" }] });
+    let n = -1;
+    const then = () => { if (++n !== after || other === "none") return; if (other === "Bragi") bragi.obeys(); else issue(0, { c: "stop", units: [u.brokk.id] }, other === "rule" ? { rule: "stay", role: "economy" } : undefined); };
+    sim.issue = (...a) => { const err = issue(...a); then(); return err; };
+    then(); tyr.obeys(); rec.close();
+    const log = s.log(), told = read(log), turn = told.turns.find((t) => t.role === "war")!;
+    expect(told.orders.flatMap((r) => (r.cmd ? [r.line] : []))).toEqual(log.split("\n").flatMap((l, i) => (l.includes('"e":"command"') ? [i] : [])));
+    for (const [place, a] of turn.asked.entries()) for (const r of a.rows) expect([r.turn, r.place, r.got, r.why]).toEqual([turn, place, a.got, a.why]);
+    return [told.orders.map((r) => (r.rule ? "rule" : r.role === undefined ? "person" : `${r.role === "war" ? "" : "Bragi "}${r.place} ${r.what}: ${r.got}`)), turn.asked.map((a) => a.rows.length)];
+  };
+  const two = ({ tank, factory }: ReturnType<typeof stage>["units"][0]) => [{ do: "attack", who: `#${tank.id}`, where: "H8" }, { do: "produce", who: `#${factory.id}`, what: "tank", count: 1 }], A = "0 Attack towards: taken", B = "1 Make 1 Huskarl: taken";
+  test("stands where it was given, before, between or after those of the answer", () => {
+    for (const other of ["rule", "person"] as const) expect([0, 1, 2].map((n) => mixed(n, two, other))).toEqual([[[other, A, B], [1, 1]], [[A, other, B], [1, 1]], [[A, B, other], [1, 1]]]);
+  });
+  test("leaves each order all of its commands and its verdict, though the match said something else to them", () => {
+    const orders = (u: Parameters<typeof two>[0]) => [{ do: "cancel", who: `#${u.factory.id}`, what: "tank", count: 1 }, { do: "produce", who: `#${u.factory.id},#${u.jarl.id}`, what: "tank", count: 2 }, { do: "move", who: `#${u.scout.id},#${u.tank.id}`, where: "H8" }];
+    const own = ["0 Call off 1 Huskarl: refused", "1 Make 2 Huskarl: part", "1 Make 2 Huskarl: part", "2 Move to: taken"];
+    for (const n of [0, 1, 2, 3, 4]) expect(mixed(n, orders)).toEqual([own.toSpliced(n, 0, "rule"), [1, 2, 1]]);
+  });
+  test("leaves an order that became no command at its place, before the next one that did", () => {
+    const castle = { do: "build", what: "castle", where: "home" }, orders = (u: Parameters<typeof two>[0]) => [castle, two(u)[0]!, castle, two(u)[1]!, castle], no = (n: number) => `${n} build castle at home: refused`, A = "1 Attack towards: taken", B = "3 Make 1 Huskarl: taken", made = [0, 1, 0, 1, 0];
+    expect(mixed(0, orders, "none")).toEqual([[no(0), A, no(2), B, no(4)], made]);
+    expect([0, 1, 2].map((n) => mixed(n, orders))).toEqual([[["rule", no(0), A, no(2), B, no(4)], made], [[no(0), A, "rule", no(2), B, no(4)], made], [[no(0), A, no(2), B, "rule", no(4)], made]]);
+    expect(mixed(1, orders, "Bragi")).toEqual([[no(0), A, "Bragi 0 Stop: taken", "Bragi 1 build castle: refused", no(2), B, no(4)], made]);
+  });
+  test("of the first recordings, which counted only the orders that could be read, still finds its order, and one that no order has stands last", () => {
+    const cmd = (order: number, id: number) => ({ e: "command", side: 1, cmd: { c: "stop", units: [id] }, from: { turn: 1, order } }), odd = { order: "dance", got: "unreadable", why: "no" }, stop = { order: { do: "stop" }, got: "taken" };
+    const [first] = readLog(PLAYED).lines as [Extract<Line, { e: "match" }>], old = { ...first, types: { tank: { name: "Huskarl" } } };
+    const s = read([old, { e: "report", side: 1, turn: 1, text: "r" }, cmd(0, 1), cmd(1, 2), cmd(2, 3), { e: "orders", side: 1, turn: 1, orders: [odd, stop, stop, odd] }].map((l) => `${JSON.stringify({ tick: 0, ...l })}\n`).join(""));
+    expect(s.orders.map((r) => [r.place, r.what, r.units[0]])).toEqual([[0, "dance", undefined], [1, "Stop", 1], [2, "Stop", 2], [3, "dance", undefined], [undefined, "Stop", 3]]);
   });
 });
 

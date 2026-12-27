@@ -247,7 +247,10 @@ export function tell({ lines, whole }: ReturnType<typeof readLog>): Story {
   if (first?.e !== "match") throw new Error("this is not the log of a match");
   const info = first, end = lines.find((l) => l.e === "end"), over = lines.find((l) => l.e === "over");
   const sides: Side[] = first.players.map((p) => ({ ...p, called: called(p), cost: null, unpriced: 0, roles: [] })), models: Model[] = [], units = new Map<number, Life>(), s = { info, size: sizeOf(first), units };
-  const turns: Turn[] = [], orders: OrderRow[] = [], losses: Life[] = [], open = new Map<string, Turn>(), keyOf = (of: Seat, turn?: number) => `${seatKey(of)} ${turn}`, turnOf = (of: Seat, turn: number) => open.get(keyOf(of, turn));
+  const turns: Turn[] = [], losses: Life[] = [], open = new Map<string, Turn>(), keyOf = (of: Seat, turn?: number) => `${seatKey(of)} ${turn}`, turnOf = (of: Seat, turn: number) => open.get(keyOf(of, turn));
+  /** `given`: the commands that came from an answer. Those of others can stand between them. `before`: what goes into the list in front of a row, once it is all there. */
+  const given = new Map<Turn, OrderRow[]>(), before = new Map<OrderRow, OrderRow[]>();
+  let orders: OrderRow[] = [];
   /** The role of whoever did it. One that the match did not begin with counts as well. */
   const roleOf = ({ side, role }: Seat) => { const { roles } = sides[side]!; if (role !== undefined && !roles.includes(role)) roles.push(role); return role; };
   const modelOf = ({ side, role }: Seat): Model => { let m = models.find((v) => v.side === side && v.role === role); if (!m) models.push((m = { side, role: roleOf({ side, role }), said: [], unheard: [], cost: null, unpriced: 0, tokens: null })); return m; };
@@ -258,8 +261,12 @@ export function tell({ lines, whole }: ReturnType<typeof readLog>): Story {
 
   for (const [i, l] of lines.entries()) switch (l.e) {
     case "brief": modelOf(l).brief = l.text; break;
-    case "said": { const m = modelOf({ side: l.to, role: l.role }), said: Said = { tick: l.tick, text: l.text, by: l.by, n: l.n }; m.said.push(said); m.unheard.push(said); break; }
-    case "settled": { const said = orderedBy(models.find((m) => m.side === l.side && m.role === l.role), l.n); if (said) said.over = { tick: l.tick, how: l.how }; break; }
+    case "said": {
+      const m = l.role === undefined ? models.find((v) => v.side === l.to && v.role === undefined) : modelOf({ side: l.to, role: l.role }), said: Said = { tick: l.tick, text: l.text, by: l.by, n: l.n };
+      m?.said.push(said); m?.unheard.push(said); // none: a person leads the side, or a script, or nobody
+      break;
+    }
+    case "settled": { const said = orderedBy(models.find((m) => m.side === l.side && m.role === l.role), l.n); if (said) said.over ??= { tick: l.tick, how: l.how }; break; }
     case "report": {
       const t: Turn = { side: l.side, role: l.role, turn: l.turn, tick: l.tick, report: l.text, state: "none", asked: [], heard: modelOf(l).unheard.splice(0) };
       turns.push(t); open.set(keyOf(l, l.turn), t);
@@ -282,25 +289,26 @@ export function tell({ lines, whole }: ReturnType<typeof readLog>): Story {
     case "unused": { const t = turnOf(l, l.turn); if (t) t.unused = l.why; break; }
     case "command": {
       const { from } = l, role = roleOf({ side: l.side, role: from?.role }), answer = from && "turn" in from ? from : undefined;
-      orders.push({ line: i, tick: l.tick, side: l.side, who: role === undefined ? sides[l.side]!.who : "model", ...ruling(l, s), ...reading(s, l.cmd), cmd: l.cmd, turn: answer && turnOf({ side: l.side, role }, answer.turn), place: answer?.order, role, rule: from && "rule" in from ? from.rule : undefined });
+      const turn = answer && turnOf({ side: l.side, role }, answer.turn), row: OrderRow = { line: i, tick: l.tick, side: l.side, who: role === undefined ? sides[l.side]!.who : "model", ...ruling(l, s), ...reading(s, l.cmd), cmd: l.cmd, turn, place: answer?.order, role, rule: from && "rule" in from ? from.rule : undefined };
+      orders.push(row);
+      if (turn) { const own = given.get(turn); if (own) own.push(row); else given.set(turn, [row]); }
       break;
     }
     case "orders": {
       const t = turnOf(l, l.turn);
       if (!t) break;
       t.done = l.tick;
-      let from = orders.length; // its commands are the last ones: they were given just before this line
-      while (from && orders[from - 1]!.turn === t) from--;
-      const own = orders.splice(from);
+      const own = given.get(t) ?? [];
       for (const r of own) r.place = after(l, r.place!);
       l.orders.forEach((f, place) => {
         const rows = own.filter((r) => r.place === place), text = wrote(f), why = f.why ?? (f.got === "too many" ? "there are more orders in the answer than the game takes" : undefined);
         t.asked.push({ text, got: f.got, why, rows });
         for (const r of rows) Object.assign(r, { got: f.got, why });
-        // one that became no command still belongs among all orders
-        orders.push(...(rows.length ? rows : [{ line: i, tick: l.tick, side: l.side, who: "model" as const, got: f.got, why, units: [], what: text, where: "", types: [], turn: t, place, role: l.role }]));
+        if (rows.length) return;
+        // one that became no command still belongs among all orders: before the next of the answer that did, or last
+        const row: OrderRow = { line: i, tick: l.tick, side: l.side, who: "model", got: f.got, why, units: [], what: text, where: "", types: [], turn: t, place, role: l.role }, next = own.find((r) => (r.place ?? Infinity) > place), list = next ? before.get(next) : orders;
+        if (list) list.push(row); else before.set(next!, [row]);
       });
-      orders.push(...own.filter((r) => r.place === undefined || r.place >= l.orders.length));
       break;
     }
     case "started": Object.assign(born(l), { started: l.tick, first: l.built >= 1 }); break;
@@ -313,6 +321,7 @@ export function tell({ lines, whole }: ReturnType<typeof readLog>): Story {
       break;
     }
   }
+  orders = orders.flatMap((r) => [...(before.get(r) ?? []), r]);
   for (const r of orders) {
     if (r.got !== "part") r.took = undefined;
     r.types = [...new Set([...r.types, ...(r.target === undefined ? r.units : [...r.units, r.target]).flatMap((id) => { const u = units.get(id); return u ? [typeAt(u, r.tick)] : []; })])]; // now all units are known
