@@ -78,6 +78,7 @@ describe("the panel", () => {
       win.fire("pointerup", { target: p.x }); expect(p.all()).toBe(p.was); // with a finger the click comes later than this
       p.x.click(); win.fire("click", { target: p.x }); p.draw(); expect([p.text("li span"), p.rows()[0]!.querySelector(".plan")!.textContent, p.text(".place")]).toEqual([["three"], "metal first, then solar panels at home", ["F7"]]); expect(p.g("war").orders.map((o) => o.words)).toEqual(["three"]);
     });
+    test("a click on a name lets it go too, though it goes no further", async () => { const p = await press(); win.fire("click", { target: p.rows()[0] }, true); expect(p.all()).not.toBe(p.was); });
     test("it stays still for a second at most when nobody hears the release, and no longer when the system takes the finger", async () => {
       const p = await press(); later = 900; expect(p.all()).toBe(p.was); later = 1001; expect(p.all()).not.toBe(p.was); p.panel.close();
       const q = await press(); win.fire("pointercancel", { target: doc.body }); expect(q.all()).toBe(q.was); win.fire("pointercancel", { target: q.x }); expect(q.all()).not.toBe(q.was);

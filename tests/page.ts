@@ -7,10 +7,10 @@ export class Doc {
   readonly body = new El("body");
   /** what was given the focus, until it is taken off the page */ on: El | null = null; /** times the page may have scrolled to it */ jumps = 0;
   createElement(tag: string) { return new El(tag); }
-  private heard = new Map<string, Set<(e: object) => void>>();
-  addEventListener(kind: string, f: (e: object) => void, o?: { signal?: AbortSignal }) { const all = this.heard.get(kind) ?? new Set(); all.add(f); this.heard.set(kind, all); o?.signal?.addEventListener("abort", () => all.delete(f)); }
-  /** It happens somewhere in the page. */
-  fire(kind: string, e: object = {}) { for (const f of [...(this.heard.get(kind) ?? [])]) f(e); }
+  private heard = new Map<string, Map<(e: object) => void, boolean>>();
+  addEventListener(kind: string, f: (e: object) => void, o?: { signal?: AbortSignal; capture?: boolean }) { const all = this.heard.get(kind) ?? new Map(); all.set(f, !!o?.capture); this.heard.set(kind, all); o?.signal?.addEventListener("abort", () => all.delete(f)); }
+  /** It happens somewhere in the page. When it is stopped there, only those who hear it on the way in do. */
+  fire(kind: string, e: object = {}, stopped = false) { for (const [f, first] of [...(this.heard.get(kind) ?? [])]) if (first || !stopped) f(e); }
   querySelector(what: string) { return this.body.querySelector(what); }
   get activeElement(): El { return this.on ?? this.body; }
   /** What has the focus after that frame. */

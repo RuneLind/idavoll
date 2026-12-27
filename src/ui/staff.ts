@@ -26,7 +26,7 @@ export const PERSON: Leader = {
   about: 'Your commander is a person, and not the unit of type commander. An order can end in brackets with where the pointer or the middle of the view is, and which units are selected. That counts only when the order points at something ("here", "there", "these"). Else leave it out of account.',
 };
 
-/** Milliseconds that a press holds the panel still at most, if nobody hears how it ends. */
+/** Milliseconds that a press holds the panel still at most, however long it is: its end may never be heard. */
 const STILL = 1000;
 
 /** The panel of a match in which a person has generals: who they are, what they are at, which orders are in force, what is said, and a field to write to them. */
