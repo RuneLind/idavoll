@@ -963,7 +963,7 @@ describe("orders", () => {
     expect(ask("Tyr: one scout, please\nand two tanks\nto F7")).toEqual([{ to: "Tyr", text: "one scout, please\nand two tanks\nto F7" }]);
     expect(ask("tyr: two tanks to F7")).toEqual([{ to: "tyr", text: "two tanks to F7" }]);
     expect(ask([{ to: 3, text: "one scout" }, { to: "Tyr", text: 2 }])).toEqual([{ to: "3", text: "one scout" }, { to: "Tyr", text: "2" }]);
-    for (const v of [5, { to: "Tyr" }, { to: "Tyr", text: "" }, { to: "Tyr", text: { do: "produce" } }, { Tyr: "one scout" }, '{"to":"Tyr","text":"one sc', "Tyr:", "Tyr: none", { to: "Tyr", text: "none" }]) expect(read({ ask: [v, one] })).toEqual({ plan: "", orders: [], ask: [one], lost: { ask: [v] } });
+    for (const v of [5, { to: "Tyr" }, { to: "Tyr", text: "" }, { to: "Tyr", text: { do: "produce" } }, { Tyr: "one scout" }, '{"to":"Tyr","text":"one sc', "Tyr:"]) expect(read({ ask: [v, one] })).toEqual({ plan: "", orders: [], ask: [one], lost: { ask: [v] } });
     const done = (v: unknown) => read({ done: v }).done;
     for (const v of [[1, 2], "1, 2", "1 and 2", "#1, #2", ["order 1", "Order 2"], "orders 1, 2", ["1, 2"]]) expect(done(v)).toEqual([1, 2]);
     expect([done(3), done("order 3"), read({ re: "order 3" }).re]).toEqual([[3], [3], 3]);

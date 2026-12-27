@@ -9,22 +9,30 @@ export interface Calling { to: string; n: number }
 /** The numbers in 3, "#3", "order 3", "1, 2" or a list of these. */
 export const numbers = (v: unknown): number[] => (Array.isArray(v) ? v : [v]).flatMap((n) => { const s = String(n).replace(/\b(orders?|and)\b/gi, " "); return /^[\s\d,;&#]*$/.test(s) ? (s.match(/\d+/g) ?? []).map(Number) : []; });
 
-const NAMES = ROLES.flatMap((r) => [r.name, r.title, r.id]).join("|"), TO = new RegExp(`^\\s*(?:to\\s+)?(${NAMES}|all)\\s*[:,]\\s*(.*)$`, "is"), OFF = new RegExp(`^\\s*(${NAMES}|all)\\b\\s*[:,]?(.*)$`, "is");
+const NAMES = ROLES.flatMap((r) => [r.name, r.title, r.id]).join("|"), TO = new RegExp(`^\\s*(?:to\\s+)?(${NAMES}|all)\\s*(?:[:,](.*))?$`, "is"), OFF = new RegExp(`^\\s*(${NAMES}|all)\\b\\s*[:,]?(.*)$`, "is"), SOMEBODY = new RegExp(`\\b(${NAMES}|all|commander)\\b`, "i");
+/** A word or a sign for nothing. "No." is one too, but an answer when it is for somebody. */
+export const isNothing = (v: unknown): boolean => v == null || /^\s*(none|nothing|no|nobody|n\/a)?[\s.–—-]*$/i.test(String(v));
 /** What a model with nothing to ask writes: a word for that, or a form with nothing filled in. */
-const empty = (v: unknown): boolean => v == null || (typeof v === "object" ? Object.values(v).every(empty) : /^\s*(none|nothing|no|nobody|n\/a|-)?\.?\s*$/i.test(String(v)));
+const empty = (v: unknown): boolean => (v != null && typeof v === "object" ? Object.values(v).every(empty) : isNothing(v));
+/** Not a letter and not a number, but something like a dash. */
+const isDash = (text: string): boolean => /^[\s.–—-]*[.–—-][\s.–—-]*$/.test(text);
 const jsonIn = (text: string): unknown => { try { return JSON.parse(text); } catch { return undefined; /* most are plain words */ } };
-/** A list, one alone, "Tyr: one scout, please", or any of these as JSON in a text. `lost` gets what cannot be read. */
+/** A list, one alone, "Tyr: one scout, please", or any of these as JSON in a text. A word for nothing asks for nothing, unless it is for somebody: then it is an answer. `lost` gets what cannot be read. */
 export function requests(v: unknown, lost: unknown[] = []): Asking[] {
   if (empty(v)) return [];
   if (Array.isArray(v)) return v.flatMap((one) => requests(one, lost));
+  let to: unknown, text: unknown;
   if (typeof v === "string") {
     const json = jsonIn(v);
     if (json !== undefined) return requests(json, lost);
-    const [, to = "", text = v] = TO.exec(v) ?? [];
-    if (!empty(text) && !/^\s*(\{|\[\s*["{])/.test(text)) return [{ to, text }];
-  } else if (typeof v === "object") {
-    const { to, text } = v as { to?: unknown; text?: unknown }, plain = (p: unknown) => ["string", "number"].includes(typeof p) && !!String(p).trim();
-    if (plain(text) && !empty(text)) { if (plain(to)) return [{ to: String(to), text: String(text) }]; if (to == null || to === "") return requests(String(text), lost); }
+    const named = TO.exec(v);
+    if (named) { to = named[1]; text = (named[2] ?? "").trimStart(); }
+    else { const words = v.replace(/^[\s:]+/, ""); if (isNothing(words)) return []; if (!/^(\{|\[\s*["{])/.test(words)) return [{ to: "", text: words }]; } // else it is JSON that broke off
+  } else if (typeof v === "object") ({ to, text } = v as { to?: unknown; text?: unknown });
+  const plain = (p: unknown) => ["string", "number"].includes(typeof p) && !!String(p).trim();
+  if (plain(text)) {
+    if (isNothing(to)) return requests(String(text), lost);
+    if (plain(to)) return isDash(String(text)) || (isNothing(text) && !SOMEBODY.test(String(to))) ? [] : [{ to: String(to), text: String(text) }];
   }
   lost.push(v);
   return [];

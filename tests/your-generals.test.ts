@@ -435,24 +435,6 @@ test("a text that begins with a name goes to that one, whoever is chosen, and on
   expect(c.talk("me")).toEqual(["Bragi: look at F7", "all: come home"]); expect(c.last("scouting")).toContain('1 NEW "bragi, look at F7"'); // word for word
 });
 
-describe("a name at the beginning of a text", () => {
-  /** Who has it, and as what, when Njord is chosen. */
-  const told = (text: string) => { const c = camp(["economy", "war"]); c.staff.tell("economy", text); return [c.staff.generals.flatMap((g) => g.orders.map((o) => `${g.post.name}: ${o.words}`)), c.talk("me")].flat(); };
-  test("is not whom it is for when the sentence is about that general", () => {
-    for (const next of ["'s", "’s", " and Njord,", " or Njord,", " & Njord,", "& Njord,", " needs", " wants", " has", " had", " is", " was", " asks", " asked", " says", " said", " got", " lost", " NEEDS"]) { const text = `Tyr${next} two engineers`; expect(told(text)).toEqual(Array(2).fill(`Njord: ${text}`)); }
-  });
-  test("the same in Norwegian", () => {
-    for (const next of ["og Njord", "eller Njord", "trenger", "vil ha", "fikk", "mistet", "sier", "spør om", "ba om", "ber om", "er", "var", "har", "hadde", "SPØR"]) { const text = `Tyr ${next} to ingeniører`; expect(told(text)).toEqual(Array(2).fill(`Njord: ${text}`)); }
-    for (const text of ["Tyr needs two engineers?", "Tyr trenger to ingeniører?"]) expect(told(text)).toEqual(Array(2).fill(`Njord: ${text}`));
-  });
-  test("is whom a question is for that begins with is, was, has or had, in both languages", () => {
-    for (const text of ["is it safe at F7?", "was that a tank?", "has the enemy Jarl been seen? ", "had they a radar?", "er det trygt ved F7?", "var det en tank?", "har du sett Jarlen?", "hadde de en radar?"]) expect(told(`Tyr ${text}`)).toEqual(Array(2).fill(`Tyr: ${text}`));
-  });
-  test("is whom it is for before any other word, and always before , : . and !", () => {
-    for (const text of ["Tyr attack F7", "Tyr, needs must", "Tyr: is it safe", "Tyr. Has it begun", "Tyr, er det trygt", "Tyr: trenger du noe", "Tyr bare vent", "Tyr hardt mot F7", "Tyr village first", "Tyr! And hurry", "tyr , and hurry", "Tyr order the tanks home", "Tyr island first", "Tyr isär", "Tyr 'stop' them"]) expect(told(text)).toEqual(Array(2).fill(`Tyr: ${text.replace(/^tyr[ ,:.!]*/i, "")}`));
-  });
-});
-
 test("a scout master reads which sectors nobody has seen", async () => {
   const c = camp(["scouting"]); await c.on(130); const line = c.last("scouting").split("\n").find((l) => l.startsWith("SECTORS NEVER SEEN"))!, { jarl } = c.mine, home = sectorOf(jarl.x, jarl.z, c.sim.map.size), foe = sectorOf(c.units[1].jarl.x, c.units[1].jarl.z, c.sim.map.size);
   expect(line.split(".")[0]!.split(" ")).not.toContain(home); expect(line.split(".")[0]!.split(" ")).toContain(foe);

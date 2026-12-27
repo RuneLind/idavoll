@@ -8,6 +8,7 @@ import { LEAD, type GeneralInfo, type Settled } from "../record/log.ts";
 import type { Recorder } from "../record/recorder.ts";
 import { LlmCommander } from "./commander.ts";
 import { Conversation, type Open } from "./conversation.ts";
+import { isNothing } from "./loose.ts";
 import { LETTERS, placesIn, sectorSide } from "./places.ts";
 import { NOT_YOURS, ROLES, fighting, howToAsk, roleBrief, type Leader, type Role, type RoleId } from "./role.ts";
 
@@ -32,14 +33,21 @@ const NEAR = 1.7, FAR = 2.2;
 /** Stands for an order in what was said about each: that the Jarl is under fire. */
 const FIRE = -1;
 
-const isQuestion = (o: Kept) => /\?\s*$/.test(o.words);
+/** Any question mark: "？" and "؟" too. */
+const MARK = "[?？؟]", asks = (s: string) => new RegExp(MARK).test(s), isQuestion = (o: Kept) => new RegExp(`${MARK}\\s*$`).test(o.words);
 const words = (s: string) => new Set(s.toLowerCase().match(/\p{L}{3,}/gu) ?? []);
 /** Do two lines say about the same, and of the same places? */
 const alike = (a: string, b: string) => { if (placesIn(a) !== placesIn(b)) return false; const x = words(a), y = words(b); let n = 0; for (const w of x) n += +y.has(w); return a === b || n / Math.max(1, Math.min(x.size, y.size)) > 0.6; };
 /** Are they the same question? They are when they name the same places and share more than two thirds of the words of the longer one. Here short words count too, as "go" can be all that it is about. */
 const sameQuestion = (a: string, b: string) => { if (placesIn(a) !== placesIn(b)) return false; const [x, y] = [a, b].map((s) => new Set((s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !/\p{N}/u.test(w)))) as [Set<string>, Set<string>]; let n = 0; for (const w of x) n += +y.has(w); return a === b || n / Math.max(1, x.size, y.size) > 2 / 3; };
-/** What comes after a name when the sentence is about that general, and not for it, in English and Norwegian. With "is" or "has" a question is for it: "Tyr is it safe at F7?" */
-const ABOUT_ONE = /^\s*(&|(['’]s|and|or|needs|wants|asks|asked|says|said|got|lost|og|eller|trenger|vil|spør|ba|ber|sier|fikk|mistet|(is|was|has|had|er|var|har|hadde)(?![^]*\?\s*$))(?![\p{L}\p{N}]))/iu;
+/** No letter or number comes next, so the word ends here. */
+const END = "(?![\\p{L}\\p{N}])";
+/** Is the first sentence of this a question? A sentence ends at a line, or at "." or "!" before a space, but "2.5" and "..." do not end one. */
+const FIRST_ASKS = `(?:(?!(?<!\\.)[.!]\\s|\\n)[^?？؟])*${MARK}`;
+/** What comes after a name when the sentence is about that general, and not for it, in English and Norwegian. It is for it before "you", as in "Tyr vil du angripe?", and in a question with "is" or "has": "Tyr is it safe at F7?" */
+const ABOUT_ONE = new RegExp(`^\\s*(?:&|['’]s${END}|(?:and|or|needs|wants|asks|asked|says|said|got|lost|og|eller|trenger|vil|spør|ba|ber|sier|fikk|mistet|(?:is|was|has|had|er|var|har|hadde)(?!${FIRST_ASKS}))${END}(?!\\s+(?:you|du|dere)${END}))`, "iu");
+/** The rest of a text that begins with this name. "Tyrs" and "Tyr-gutten" are other words. */
+const afterName = (name: string, text: string): string | undefined => new RegExp(`^\\s*${name}(?!-?[\\p{L}\\p{N}])([^]*)`, "iu").exec(text)?.[1];
 /** Types as a player reads them. */
 const tidy = (s: string, most: number) => s.trim().slice(0, most).replaceAll("_", " ");
 
@@ -165,7 +173,7 @@ export class General extends Conversation {
     if (say && !leader) { if (this.speaks && (sent.word || (sim.tick >= this.spoke + QUIET && !this.lately.some((l) => alike(l, say))))) { this.lately = [...this.lately.slice(-4), say]; this.spoke = sim.tick; staff.write("aloud", this.post.name, say); } }
     else if (say) {
       const re = this.underFire() && /jarl|commander/i.test(say) ? FIRE : about, due = re === undefined ? this.spoke + QUIET : (this.about.get(re) ?? -ABOUT) + ABOUT, over = sim.tick >= due;
-      const shown = !!sent.orders.length || !!answers.length || (over && re === FIRE) || ((over || say.includes("?")) && this.isNew(say));
+      const shown = !!sent.orders.length || !!answers.length || (over && re === FIRE) || ((over || asks(say)) && this.isNew(say));
       if (shown) { this.say(say, sent.orders.some((o) => this.orders.includes(o)) && !brain.outcomes.some((o) => o.got === "taken" || o.got === "part")); this.spoke = sim.tick; if (re !== undefined) this.about.set(re, sim.tick); }
     }
     if (r.lost?.ask) { const how = howToAsk(this.post, staff.generals.map((g) => g.post)); brain.warn(`ask ${r.lost.ask.map((v) => JSON.stringify(v).slice(0, 120)).join(", ")}: cannot be read, ${how ? `write it as ${how}` : 'and there is no other general: use "say"'}`); }
@@ -175,10 +183,10 @@ export class General extends Conversation {
     for (const { from, text } of this.requests.splice(0)) staff.unheard(from, this.post.name, text);
   }
   /** A question waits only for the same one, and not for long: it may still need its answer. */
-  private isNew(line: string): boolean { return line.includes("?") ? ![...this.questions].some(([q, at]) => this.sim.tick - at < QUIET && sameQuestion(q, line)) : !this.lately.some((l) => alike(l, line)); }
+  private isNew(line: string): boolean { return asks(line) ? ![...this.questions].some(([q, at]) => this.sim.tick - at < QUIET && sameQuestion(q, line)) : !this.lately.some((l) => alike(l, line)); }
   private say(line: string, idle = false): void {
     this.lately = [...this.lately.slice(-4), line];
-    if (line.includes("?")) this.questions.set(line, this.sim.tick);
+    if (asks(line)) this.questions.set(line, this.sim.tick);
     this.staff.write("say", this.post.name, line, idle);
     this.rec?.said({ side: this.side }, line, { by: this.post.id });
     this.staff.news?.({ from: this, tick: this.sim.tick, text: line });
@@ -214,7 +222,8 @@ export class Staff {
   readonly watch: Watch;
   /** units that their leader has given an order without them, and when each was last seen at work for that. They are the leader's own until they go back */
   private hand = new Map<number, number>();
-  private passed: { key: string; text: string; tick: number }[] = [];
+  private passed: { key: string; text: string; tick: number; /** which of all requests it was */ n: number }[] = [];
+  private asked = 0;
 
   /** Each time an order is over, or a general says something to its leader. */ news?: (n: News) => void;
   /** how the side is to play. Only generals with nobody over them are told */ readonly style: string;
@@ -231,7 +240,7 @@ export class Staff {
 
   /** What a person writes. @param who "economy" and so on, or "" for all. A general that the text begins with goes before that, unless the sentence is about it. @param here what "here" and "these" mean now. @returns the general when the text is only its name: that is no order, and nothing is written */
   tell(who: string, text: string, here = ""): General | undefined {
-    const after = (g: General) => new RegExp(`^\\s*${g.post.name}\\b([^]*)`, "i").exec(text)?.[1], named = this.generals.find((g) => { const rest = after(g); return rest !== undefined && !ABOUT_ONE.test(rest); }), words = named ? after(named)!.replace(/^[\s,.:!]+/, "") : text;
+    const named = this.generals.find((g) => { const rest = afterName(g.post.name, text); return rest !== undefined && !ABOUT_ONE.test(rest); }), words = named ? afterName(named.post.name, text)!.replace(/^[\s,.:;!?？؟…–—-]+/, "") : text;
     if (named && !words) return named;
     const whom = named ? [named] : this.generals.filter((g) => !who || g.role === who), able = whom.filter((g) => !g.spent);
     this.write("me", whom.length === 1 ? whom[0]!.post.name : "all", words);
@@ -240,14 +249,14 @@ export class Staff {
   }
   /** The general that a model means by this: "Tyr", "marshal" or "war". */
   called(name: string): General | undefined { return this.generals.find((g) => [g.post.name, g.post.title, g.post.id].some((n) => n.toLowerCase() === name.trim().toLowerCase())); }
-  /** Brings a request to another general. The same one again is left out. */
+  /** Brings a request to another general. The same one again is left out, but not a "No." to something else that was asked since. */
   pass(from: General, to: string, text: string): void {
     const g = this.called(to), { tick } = this.sim;
     if (!g || g === from || g.spent) return this.unheard(from, to, text);
     this.passed = this.passed.filter((p) => tick - p.tick < AGAIN);
-    const key = `${from.role} ${g.role}`;
-    if (this.passed.some((p) => p.key === key && alike(p.text, text))) return;
-    this.passed.push({ key, text, tick });
+    const key = `${from.role} ${g.role}`, asked = isNothing(text) ? (this.passed.findLast((p) => p.key === `${g.role} ${from.role}`)?.n ?? 0) : 0;
+    if (this.passed.some((p) => p.key === key && p.n > asked && alike(p.text, text))) return;
+    this.passed.push({ key, text, tick, n: ++this.asked });
     this.write("ask", `${from.post.name} to ${g.post.name}`, tidy(text, 300));
     from.request(g, text);
   }

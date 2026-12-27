@@ -130,7 +130,8 @@ export function apiProvider(client = new Anthropic()): Provider {
             const m = parseMessage(r, ask, { logger: console });
             if (m.stop_reason !== "end_turn" || !m.parsed_output) throw new Error(`no usable answer (${m.stop_reason})`);
             messages = [...next, { role: "assistant", content: m.content }];
-            return { reply: { ...m.parsed_output, orders: m.parsed_output.orders ?? [] }, unread: [], text: "", inTokens: 0, outTokens: 0, ...info() };
+            const unread: Unread[] = [];
+            return { reply: parseReply(JSON.stringify(m.parsed_output), unread), unread, text: "", inTokens: 0, outTokens: 0, ...info() };
           } catch (e) { throw failed(e, info()); }
         },
         close() { abort.abort(); },
