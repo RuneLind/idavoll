@@ -227,7 +227,7 @@ export class Controls {
   // ------------------------------------------------------------------ pointer
 
   private press(e: PointerEvent): void {
-    const wrote = !!document.activeElement?.closest("#staff input[type=text]");
+    const wrote = !!document.activeElement?.closest("#hud input[type=text]");
     this.canvas.focus();
     getSelection()?.removeAllRanges(); // the browser keeps text marked when the click is on a picture
     this.finger = isFinger(e);

@@ -26,6 +26,9 @@ export const PERSON: Leader = {
   about: 'Your commander is a person, and not the unit of type commander. An order can end in brackets with where the pointer or the middle of the view is, and which units are selected. That counts only when the order points at something ("here", "there", "these"). Else leave it out of account.',
 };
 
+/** Milliseconds that a press holds the panel still at most, if nobody hears how it ends. */
+const STILL = 1000;
+
 /** The panel of a match in which a person has generals: who they are, what they are at, which orders are in force, what is said, and a field to write to them. */
 export class StaffPanel {
   private box = $("staff");
@@ -46,6 +49,8 @@ export class StaffPanel {
   private left = true;
   private sig = "";
   private over = false;
+  /** Until then nothing moves: the click of a press on the panel must find what the press was on. */
+  private still = 0;
   private off = new AbortController();
   private touch = matchMedia("(pointer: coarse)").matches;
   private prefs = load("staff", { slow: true, folded: this.touch });
@@ -78,7 +83,10 @@ export class StaffPanel {
       if (e.key !== "Enter" || e.repeat || this.over || document.querySelector("dialog[open]") || (e.target as HTMLElement).closest?.("input[type=text], textarea, select")) return;
       e.preventDefault(); this.input.focus();
     }, { signal });
-    window.addEventListener("pointerdown", (e) => { if (!this.box.contains(e.target as Node)) this.input.blur(); }, { signal }); // a tap on the map does not take the focus everywhere
+    const here = (e: Event) => this.box.contains(e.target as Node);
+    window.addEventListener("pointerdown", (e) => { if (here(e)) this.still = performance.now() + STILL; else this.input.blur(); }, { signal }); // a tap on the map does not take the focus everywhere
+    window.addEventListener("click", () => { this.still = 0; }, { signal, capture: true }); // with a finger this comes later than the release
+    window.addEventListener("pointercancel", (e) => { if (here(e)) this.still = 0; }, { signal });
   }
 
   /** Is one in the field? Then it has the keys, also when the match is over. */
@@ -106,7 +114,9 @@ export class StaffPanel {
   /** Call in every frame. Only what has changed is written on the page. */
   update(): void {
     const { staff, sim } = this, { generals } = staff;
-    if (sim.over && !this.over) this.over = this.slowly.hidden = true;
+    if (sim.over) this.over = true;
+    if (performance.now() < this.still) return;
+    if (this.over && !this.slowly.hidden) this.slowly.hidden = true;
     if (this.over && !this.form.hidden && !this.writing) this.form.hidden = true;
     for (const r of this.rows) {
       const { g } = r, sig = JSON.stringify([g.state, g.plan, this.to === g.role, this.over]), has = JSON.stringify([this.over, g.orders.map((o) => o.n)]);

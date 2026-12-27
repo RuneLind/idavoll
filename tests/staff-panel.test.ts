@@ -66,6 +66,32 @@ describe("the panel", () => {
     p.choose(1); expect([p.rows()[1]!.className.includes("on"), ...same()]).toEqual([true, true, true]);
     was[0]!.click(); p.draw(); expect(p.text("li span")).toEqual(["two"]); p.sim.over = { winner: 0 }; p.draw(); expect([p.text("li span"), p.text("li button")]).toEqual([["two"], []]);
   });
+  describe("while a button of the mouse or a finger is down on it", () => {
+    const now = performance.now.bind(performance); let later = 0; beforeEach(() => { later = 0; performance.now = () => now() + later; }); afterAll(() => { performance.now = now; });
+    /** Down on the first × while everything above it and in the talk becomes another. */
+    const press = async (more: (p: Awaited<ReturnType<typeof open>>) => void = () => {}) => {
+      const p = await open(["economy", "war"]); p.write("one"); p.choose(1); p.write("two"); p.write("three"); const all = () => { p.draw(); return p.box.textContent; }, was = all(), x = p.box.querySelectorAll("li")[1]!.querySelector("button")!;
+      win.fire("pointerdown", { target: x }); p.models.economy.next.push({ plan: "metal first, then solar panels at home", say: "Enemy at F7.", done: [1] }); await p.on(3); more(p); return { ...p, x, was, all };
+    };
+    test("nothing on it moves until the click has been dealt with, and then it is up to date at once", async () => {
+      const p = await press(); expect(p.all()).toBe(p.was); expect(p.g("economy").plan).toBe("metal first, then solar panels at home");
+      win.fire("pointerup", { target: p.x }); expect(p.all()).toBe(p.was); // with a finger the click comes later than this
+      p.x.click(); win.fire("click", { target: p.x }); p.draw(); expect([p.text("li span"), p.rows()[0]!.querySelector(".plan")!.textContent, p.text(".place")]).toEqual([["three"], "metal first, then solar panels at home", ["F7"]]); expect(p.g("war").orders.map((o) => o.words)).toEqual(["three"]);
+    });
+    test("it stays still for a second at most when nobody hears the release, and no longer when the system takes the finger", async () => {
+      const p = await press(); later = 900; expect(p.all()).toBe(p.was); later = 1001; expect(p.all()).not.toBe(p.was); p.panel.close();
+      const q = await press(); win.fire("pointercancel", { target: doc.body }); expect(q.all()).toBe(q.was); win.fire("pointercancel", { target: q.x }); expect(q.all()).not.toBe(q.was);
+    });
+    test("a press beside it holds nothing", async () => { const p = await open(["war"]); win.fire("pointerdown", { target: doc.body }); p.write("one"); expect(p.text("li span")).toEqual(["one"]); });
+    test("the match can end meanwhile, and then a click on a name leads to no field", async () => {
+      const p = await press((q) => { q.sim.over = { winner: 0 }; }); expect(p.all()).toBe(p.was); p.rows()[0]!.mouse(); expect([doc.activeElement === p.field, p.enter()]).toEqual([false, false]);
+      win.fire("click", { target: p.rows()[0] }); p.draw(); expect([p.text("li button"), p.box.querySelector("form")!.hidden, p.box.querySelector("label")!.hidden]).toEqual([[], true, true]);
+    });
+  });
+  test("a ninth order pushes the oldest off the list", async () => {
+    const p = await open(["war"]), n = (from: number) => Array.from({ length: 8 }, (_, i) => `order ${from + i}`); for (const o of n(1)) p.write(o); expect(p.text("li span")).toEqual(n(1)); p.write("order 9"); expect(p.text("li span")).toEqual(n(2));
+    p.box.querySelector("li button")!.click(); p.draw(); expect(p.text("li span")).toEqual(n(3).slice(0, 7));
+  });
   test("sends what the pointer is at and what is selected, as it was when the field got the focus", async () => {
     const p = await open(["war"]), at = (x: number, z: number) => sectorOf(x, z, p.sim.map.size), { x, z } = p.cam;
     p.write("hold"); p.ctl.pointed = { x: 900, z: 900 }; p.ctl.selection = [p.mine.tank, p.units[1].jarl]; p.field.focus(); p.ctl.pointed = { x: 5, z: 5 }; p.ctl.selection = []; p.field.value = "go here"; (p.box.querySelector("form") as unknown as { onsubmit(e: object): void }).onsubmit({ preventDefault() {} });

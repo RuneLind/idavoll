@@ -1167,13 +1167,13 @@ describe("fingers", () => {
     t.f.hold(t.free); t.f.move(by(t.free, 50)); t.h.c.army(); t.f.move(by(t.free, 70)); expect([t.h.went(), t.h.c.box]).toEqual([["pan -20 0"], null]);
   });
 
-  describe("while one writes to a general", () => {
+  describe("while one writes to a general or to an LLM opponent", () => {
     /** The field has the focus until the map takes it, as a browser does. */
-    const writing = async (sel: (t: { e: Unit; a: Unit; b: Unit }) => Unit[], what = "#staff input[type=text]") => { const t = await field(sel), doc = page as { activeElement?: object | null }, write = () => { doc.activeElement = { closest: (w: string) => (w === what ? {} : null) }; }; t.h.canvas.focus = () => { doc.activeElement = null; }; write(); return { ...t, doc, write }; };
+    const writing = async (sel: (t: { e: Unit; a: Unit; b: Unit }) => Unit[], what = "#staff input[type=text], #hud input[type=text]") => { const t = await field(sel), doc = page as { activeElement?: object | null }, write = () => { doc.activeElement = { closest: (w: string) => (what.split(", ").includes(w) ? {} : null) }; }; t.h.canvas.focus = () => { doc.activeElement = null; }; write(); return { ...t, doc, write }; };
     afterEach(() => { delete (page as { activeElement?: object }).activeElement; });
     test("the first touch on the map only leaves the field, and the next one counts", async () => {
-      for (const slow of [false, true]) {
-        const t = await writing(({ a }) => [a]), { f, h, a, b } = t, touch = (p: { x: number; z: number }) => { if (slow) f.hold(p); else f.down(p); f.up(p); };
+      for (const what of [undefined, "#llms input[type=text], #hud input[type=text]"]) for (const slow of [false, true]) {
+        const t = await writing(({ a }) => [a], what), { f, h, a, b } = t, touch = (p: { x: number; z: number }) => { if (slow) f.hold(p); else f.down(p); f.up(p); };
         touch(t.free); expect([slow, told(a), t.picked(), t.doc.activeElement]).toEqual([slow, [], [a.id], null]); touch(t.free); expect([slow, ...told(a)]).toEqual([slow, "move"]);
         t.write(); touch(b); expect(t.picked()).toEqual([a.id]); touch(b); expect(t.picked()).toEqual([b.id]);
       }

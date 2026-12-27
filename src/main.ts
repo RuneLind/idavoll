@@ -125,6 +125,8 @@ class Match {
   private busy = 0;
   private raf = 0;
   private ended = false;
+  /** has the match ended while somebody wrote, so that its last screen is yet to come? */
+  private due = false;
 
   constructor(readonly s: Setup) {
     // a WebGL context cannot be handed to a new renderer, so every match gets a fresh canvas
@@ -182,8 +184,8 @@ class Match {
     this.rec.look({ selected: this.ctl.overlay.selected, cam, viewer: this.ctl.overlay.viewer, paused, speed });
     this.panel?.update();
     this.hud.update(dt, { paused: this.paused, speed, waiting });
-    // the dialog would take the keys from somebody who writes
-    if (this.sim.over && !this.ended && !this.panel?.writing) { this.ended = true; setTimeout(() => this === match && this.finish(), 2600); }
+    if (this.sim.over && !this.ended) { this.ended = true; setTimeout(() => this === match && this.finish(), 2600); }
+    if (this.due && !this.panel?.writing) { this.due = false; setTimeout(() => this === match && this.result(), 1000); } // not at once, or the tap or the key that left the field would press a button of it
     this.busy = (performance.now() - t0) / 1000;
   }
 
@@ -206,6 +208,9 @@ class Match {
     this.rec.end("over");
     shelf.ended();
     sound.play(me < 0 || w === me ? "won" : "lost");
+    if (this.panel?.writing) this.due = true; else this.result(); // it would take the keys from somebody who writes
+  }
+  private result(): void {
     for (const id of ["controls", "tree"]) $<HTMLDialogElement>(id).close(); // or it would lie under this one, and Esc would close it first
     $<HTMLDialogElement>("end").showModal();
   }
