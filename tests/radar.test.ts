@@ -156,6 +156,40 @@ describe("a Vor", () => {
     t.post("bastion", SPAN); t.order(all, { t: "attackMove", x: t.x + SPAN, z: t.z }); t.run(20); expect(v.x).toBeGreaterThan(t.x + 170);
   });
 
+  test("does not go back and forth when the way to a gun on the other side of a cliff begins by leading away from it", () => {
+    for (const west of [250, 350, 450]) {
+      const t = field(); for (let i = 600 - west; i <= 1060; i += CELL / 2) for (const j of [92, 100, 108]) t.s.map.blocked[t.s.nav.cell(t.x + i, t.z + j)] = 1;
+      t.s.nav.version++; const foe = t.post("bastion", 600, -100); foe.hp = 1e9;
+      const tanks = [560, 590, 620].map((dx) => t.put("tank", 0, dx)), v = t.put("mobile_radar", 0, 600, 40), gun = t.put("artillery", 0, 600, 200); let walked = 0;
+      t.run(5); expect([d2(v, gun) < 300, t.order([...tanks, v, gun], { t: "attack", target: foe.id })]).toEqual([true, null]);
+      t.run(1200, () => { foe.reload = 1e9; }); t.run(200, () => { foe.reload = 1e9; walked += Math.hypot(v.x - v.px, v.z - v.pz); });
+      expect([west, walked < 20, Math.min(...[...tanks, gun].map((u) => d2(v, u))) < 60]).toEqual([west, true, true]);
+    }
+  });
+
+  test("goes behind a gun that shoots from the side, as far from it as Mjolnirs are from the Huskarls in a fight", () => {
+    const t = field(), foe = t.post("bastion", 600), tank = t.put("tank", 0, 480), v = t.put("mobile_radar", 0, 435), gun = t.put("artillery", 0, 482, 276); foe.hp = 1e9; const far = d2(v, gun); t.run(5);
+    expect([far > 270, far < 290, t.order([tank, v, gun], { t: "attack", target: foe.id })]).toEqual([true, true, null]); t.run(300, () => { foe.reload = 1e9; }); expect(d2(v, gun)).toBeLessThan(60);
+  });
+
+  test("stays with those who have arrived when others are still far behind, but goes along with one of these when that is nearer", () => {
+    for (const [id, from, goal] of [["artillery", -100, 900], ["artillery", -100, 760], ["tank", -100, 900], ["tank", 450, 900], ["commander", 450, 900]] as const) {
+      const t = field(), tanks = [0, 1, 2, 3].map((i) => t.put("tank", 0, 700, 30 * i - 45)), v = t.put("mobile_radar", 0, 655), late = t.put(id, 0, from); let most = 0, back = 0;
+      t.order([...tanks, v, late], { t: "attackMove", x: t.x + goal, z: t.z });
+      expect(t.until(() => { most = Math.max(most, v.x); back = Math.max(back, most - v.x); return !v.orders.length; }, 900)).toBe(true);
+      expect([id, from, goal, back < 30, v.x > t.x + goal - 100, late.orders.length]).toEqual([id, from, goal, true, true, 1]);
+    }
+    const t = field(), tanks = [0, 1].map((i) => t.put("tank", 0, 700, 30 * i)), first = t.put("tank", 0, 240), v = t.put("mobile_radar", 0, 200), late = t.put("artillery", 0, -200); let far = 0;
+    t.order([...tanks, first, v, late], { t: "attackMove", x: t.x + 760, z: t.z }); t.until(() => tanks.every((u) => !u.orders.length)); t.order([first], { t: "move", x: t.x + 240, z: t.z + 350 });
+    expect(d2(v, late)).toBeGreaterThan(320); t.run(80); expect(d2(v, late)).toBeLessThan(150); t.until(() => { far = Math.max(far, d2(v, late)); return !v.orders.length; }, 900); expect([far < 150, v.x > t.x + 660]).toEqual([true, true]);
+  });
+
+  test("turns back to the nearest of the others when all those it was with have fallen", () => {
+    const t = field(), tanks = [0, 1].map((i) => t.put("tank", 0, 700, 30 * i)), v = t.put("mobile_radar", 0, 655), late = t.put("tank", 0, 0);
+    t.order([...tanks, v, late], { t: "attackMove", x: t.x + 1000, z: t.z }); t.run(20); for (const u of tanks) t.s["hurt"](u, 1e9, 1);
+    t.run(3); const { x } = v; t.run(60); expect(v.x).toBeLessThan(x - 40); expect(t.until(() => !v.orders.length, 900)).toBe(true); expect([v.x > t.x + 900, d2(v, late) < 100]).toEqual([true, true]);
+  });
+
   test("goes along when the units it is with attack something, but attacks nothing alone. A builder does not go along", () => {
     const t = field(), foe = t.post("raider", 500), v = t.put("mobile_radar", 0, 0), tank = t.put("tank", 0, 30), brokk = t.put("engineer", 0, 0, 40), jet = t.put("bomber", 0, 0, 80); t.put("radar", 0, 300, 40); t.run(5);
     for (const us of [[v], [v, brokk]]) expect(t.order(us, { t: "attack", target: foe.id })).toBe("those units cannot attack");
