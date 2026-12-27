@@ -77,5 +77,8 @@ describe("the last screen of a match", () => {
   test("leaves no field on the card of the opponent, and no time to a next report", async () => { const m = await match("to the opponent"), st = () => m.box.querySelector(".st")!.textContent; m.sim.over = null; m.until(0); expect(st()).toStartWith("next report in"); m.sim.over = { winner: 0 }; m.until(500); expect([st(), m.form.hidden]).toEqual(["", false]); m.field.blur(); m.until(600); expect(m.form.hidden).toBe(true); m.close(); });
   test("does not wait for a page that is hidden, which has no frames, when nobody writes", async () => { const m = await match("nowhere"); m.until(0); await Bun.sleep(2700); expect(m.end.open).toBe(true); m.close(); });
   test("closes the controls and the tech tree, which would lie under it", async () => { const m = await match("nowhere"); for (const id of ["controls", "tree"]) ids.get(id)!.open = true; m.until(3000); expect(["controls", "tree", "end"].map((id) => ids.get(id)!.open)).toEqual([false, false, true]); m.close(); });
-  test("has the focus itself, so that an Enter or a space that comes just then presses no button of it", async () => { expect(await Bun.file("index.html").text()).toContain('<dialog id="end" autofocus>'); });
+  test("has the focus itself, so that an Enter or a space that comes just then presses no button of it", async () => {
+    const tag = /<dialog id="end"[^>]*>/.exec(await Bun.file(new URL("../index.html", import.meta.url)).text())![0]; expect([tag.includes('tabindex="-1"'), tag.includes("autofocus")]).toEqual([true, true]); // without the first it cannot have it
+    const m = await match("nowhere"); m.end.tabIndex = -1; m.until(3000); expect(doc.activeElement).toBe(m.end); m.close();
+  });
 });

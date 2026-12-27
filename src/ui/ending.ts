@@ -25,7 +25,8 @@ export class Ending {
     this.done = true;
     this.ctl.letGo(); // what has been held down since then would go on under it
     for (const id of ["controls", "tree"]) $<HTMLDialogElement>(id).close(); // or it would lie under this one, and Esc would close it first
-    $<HTMLDialogElement>("end").showModal();
+    const end = $<HTMLDialogElement>("end");
+    end.showModal(); end.focus(); // else some browsers give it to the first button, and an Enter or a space that comes just now would press that
   }
   /** Somebody has left the match. */
   close(): void { this.done = true; clearTimeout(this.timer); }

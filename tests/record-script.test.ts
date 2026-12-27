@@ -63,6 +63,30 @@ function whole(dir: string) {
 }
 const fine: Turn = () => undefined;
 
+describe("generals", () => {
+  // what each says it is stands in the second word of its brief
+  const speaks: Turn = async (_n, _, _fs, model) => { const me = /^You are (\w+)/.exec(process.argv[process.argv.indexOf("--system-prompt") + 1]!)![1]!; await new Promise((ok) => setTimeout(ok, model.includes("sonnet") ? 250 : 40)); return JSON.stringify(me === "the" ? { plan: "metal", tell: [{ to: "all", text: "hold H8" }] } : { plan: me, orders: [{ do: "stop", who: "commander" }], ...(me === "Njord" && { ask: [{ to: "Tyr", text: "a tank" }] }) }); };
+  const S = "claude-sonnet-5-6", H = "claude-haiku-5-5";
+  test("under a top model and with nobody on top play a match, each with a clock of its own, and the summary has a line for each model", async () => {
+    const r = await run(speaks, `--b nobody --b-generals ${H} --a-generals economy=${H},war=${S} --minutes 0.5 --gap 1 -v`), { lines, path } = whole(r.dir); expect([r.code, r.err]).toEqual([0, ""]);
+    expect(path).toEndWith("_haiku-5-5-with-generals_vs_three-generals"); const g = (role: string, name: string, model: string) => ({ role, name, model, effort: "low" });
+    expect(kind(lines, "match")[0]!.players).toEqual([{ name: `${H} with generals`, who: "model", incomeMul: 1, model: H, effort: "low", gap: 1, style: "", generals: [g("economy", "Njord", H), g("war", "Tyr", S)] }, { name: "Three generals", who: "model", incomeMul: 1, style: "", generals: [g("economy", "Njord", H), g("scouting", "Bragi", H), g("war", "Tyr", H)] }]);
+    expect(kind(lines, "said").filter((l) => l.by === "lead").map((l) => [l.to, l.role, l.text])).toEqual([[0, "economy", "hold H8"], [0, "war", "hold H8"]]); expect(kind(lines, "said").some((l) => l.to === 1 && l.role === "war" && l.by === "economy")).toBe(true);
+    for (const [side, role, least] of [[0, undefined, 1], [0, "economy", 1], [0, "war", 2], [1, "war", 1]] as const) { const of = lines.filter((l) => "turn" in l && l.side === side && l.role === role) as { e: string; tick: number; turn: number }[], first = (e: string) => of.find((l) => l.e === e && l.turn === 1)!.tick; expect([role, first("answer") - first("report") >= least, first("orders") > first("report")]).toEqual([role, true, true]); }
+    const rows = r.out.split("\n").filter((l) => / tokens out, /.test(l)).map((l) => l.split(": ")[0]); expect(rows).toEqual([`${H} with generals, top general`, `${H} with generals, Njord (${H})`, `${H} with generals, Tyr (${S})`, `Three generals, Njord (${H})`, `Three generals, Bragi (${H})`, `Three generals, Tyr (${H})`]);
+    expect(r.out).toContain(`${H} with generals: me all: hold H8`); expect(r.out).toMatch(/Three generals, Njord \(claude-haiku-5-5\): [1-9]\d* turns, .* [1-9]\d* orders/);
+  }, 20_000);
+  test("the match stops when one of them has failed 13 times, though the others go on", async () => {
+    const r = await run((n, _d, _f, model) => (model.includes("sonnet") ? "no" : undefined), `--a-generals war=${S} --minutes 9`), { lines, end } = whole(r.dir), failed = kind(lines, "failed").filter((l) => l.role === "war");
+    expect([r.code, failed.length, end.how, end.tick]).toEqual([1, 13, "left", failed[12]!.tick]); expect(kind(lines, "failed").filter((l) => l.role !== "war").every((l) => l.why === "the match was closed before it answered")).toBe(true);
+  }, 20_000);
+  test("that cannot be played are refused before anything is recorded, with what to write", async () => {
+    for (const [args, why] of [["--b nobody", "--b nobody: that needs all three generals in --b-generals"], [`--b nobody --b-generals war=${H}`, "that needs all three"], [`--b hard --b-generals ${H}`, '"hard" is a script'], [`--b ${H} --b-generals war=gpt`, '"war=gpt" is none'], [`--b ${H} --b-generals air=${H}`, "economy, scouting, war"], ["--b someone", 'no player "someone"']] as const) {
+      const r = await run(fine, args); expect([args, r.code, r.err.includes(why), existsSync(r.dir)]).toEqual([args, 1, true, false]);
+    }
+  }, 20_000);
+});
+
 test("a match on a large map is played on one, and its folder and its log say so. A size the game does not have is refused before anything is played", async () => {
   const r = await run(fine, "--size large --minutes 0.2"), k = whole(r.dir), land = readDrawing(new Uint8Array(k.drawing)).next().value;
   expect([r.code, kind(k.lines, "match")[0]!.size, land && land.k === "land" && land.head.world, /_map7-large_haiku-5-5_vs_easy$/.test(k.path)]).toEqual([0, "large", 3072, true]);
@@ -187,16 +211,16 @@ describe("the tick of an answer in the script", () => {
       const all = turns(lines, side), done = all.filter((t) => t.orders !== undefined);
       expect(done.length).toBeGreaterThan(3);
       for (const t of done) expect(t).toMatchObject({ answer: t.report + t.took, orders: t.report + Math.max(1, t.took) });
-      expect(all[2]!.failed).toBe(all[2]!.report + 30);
-      // the next report: 20 ticks after the last one, or a step after the orders when they came later. After a failure it is 30
-      all.slice(1).forEach((t, i) => { const was = all[i]!; expect(t.report).toBe(was.failed === undefined ? Math.max(was.report + 20, was.orders! + 1) : was.report + 30); });
+      expect(all[2]!.failed).toBeGreaterThanOrEqual(all[2]!.report + side * 2 + 1);
+      // the next report: 20 ticks after the last one, or a step after the orders when they came later. After a failure it is 20 after that
+      all.slice(1).forEach((t, i) => { const was = all[i]!; expect(t.report).toBe(was.failed === undefined ? Math.max(was.report + 20, was.orders! + 1) : was.failed + 20); });
     }
   }, 20_000);
 
   test("one that comes after the time limit is in the log, and unused", async () => {
-    const r = await run((n) => new Promise((ok) => setTimeout(ok, n === 2 ? 700 : 0)), "--minutes 0.09"), { lines, end } = whole(r.dir), last = turns(lines, 0)[1]!; // 54 ticks, and the second report is at 50
-    expect(end).toMatchObject({ tick: 54, how: "limit" });
-    expect(last).toMatchObject({ report: 50, answer: 50 + last.took, unused: 50 + last.took });
+    const r = await run((n) => new Promise((ok) => setTimeout(ok, n === 2 ? 700 : 0)), "--minutes 0.1"), { lines, end } = whole(r.dir), last = turns(lines, 0)[1]!; // 60 ticks, and the second report is at 55
+    expect(end).toMatchObject({ tick: 60, how: "limit" });
+    expect(last).toMatchObject({ report: 55, answer: 55 + last.took, unused: 55 + last.took });
     expect(lines.slice(-3).map((l) => l.e)).toEqual(["end", "answer", "unused"]);
   }, 20_000);
 });

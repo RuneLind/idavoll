@@ -1,3 +1,4 @@
+import type { Seat } from "../record/log.ts";
 import type { Recorder } from "../record/recorder.ts";
 import type { Sim } from "../sim/sim.ts";
 import type { LlmCommander } from "./commander.ts";
@@ -7,8 +8,8 @@ import type { Form, TurnInfo, TurnResult } from "./schema.ts";
 export interface Talk { turn(report: string): Promise<TurnResult>; close(): void }
 /** Which model, and what it can answer (see `FORMS`). */
 export interface Asked { model: string; effort: string; form: Form }
-/** The way to a model. What it throws can say more, as `Trouble`. */
-export type Open = (who: Asked, system: string) => Promise<Talk>;
+/** The way to a model. What it throws can say more, as `Trouble`. `seat`: whose model it is. */
+export type Open = (who: Asked, system: string, seat: Seat) => Promise<Talk>;
 /** `gone`: the conversation is no more. `full`: there is no room for one. `unasked`: it says nothing of the answer of the model, which may never have got the report. */
 export interface Trouble { turn?: Partial<TurnInfo>; gone?: boolean; full?: boolean; unasked?: boolean }
 
@@ -63,7 +64,7 @@ export abstract class Conversation {
       if (!this.talk) {
         const system = this.system();
         this.rec?.brief(this, system);
-        this.talk = await this.open(this.who, system);
+        this.talk = await this.open(this.who, system, { side: this.side, role: this.role });
       }
       if (this.closed || this.sim.over) { this.end(); return; } // while it opened: there is nothing left to ask about
       this.report = this.brain.report();
