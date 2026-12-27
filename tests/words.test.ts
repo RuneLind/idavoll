@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { LlmCommander, type Part } from "../src/llm/commander.ts";
 import { ROLES } from "../src/llm/role.ts";
 import { parseReply } from "../src/llm/schema.ts";
+import { DEFS, DEF_IDS, type DefId } from "../src/sim/defs.ts";
 import { Sim, type Unit } from "../src/sim/sim.ts";
 
 const OTHERS = "not yours to order", FOLLOWS = "follows your commander now";
@@ -57,4 +58,34 @@ describe("a # that no number follows is as if it were not there", () => {
     const { c, say: tell, us: u } = stage("one model"); expect(tell({ do: "squad", who: "army", type: "#tank", what: "west" }).told).toEqual([]); expect([...c.squads.get("west")!]).toEqual([u.tank.id, u.tank2.id]);
   });
   test("what the recording keeps is what the model wrote", () => { const { c, say } = stage("one model"); say({ do: "move", who: "#reserve", where: "H8" }); expect(c.outcomes[0]!.order.who).toBe("#reserve"); });
+});
+
+describe("the name of a type of unit", () => {
+  const forms = (one: string, more = `${one}s`) => [one, more, `my ${more}`, `all ${more}`, `all my ${more}`, one.toUpperCase(), ` ${more[0]!.toUpperCase()}${more.slice(1)} `, `#${more}`];
+  /** What a type is called, whose units those are, and which general leads them. */
+  const TYPES: [string[], string, "economy" | "scouting" | "war"][] = [[forms("scout"), "scout scout2", "scouting"], [forms("Ratatosk"), "scout scout2", "scouting"], [forms("tank"), "tank tank2", "war"], [forms("Huskarl"), "tank tank2", "war"], [["my engineer", "all engineers", "my builders", "all Brokks"], "brokk", "economy"], [["my commander", "my Jarl", "all Jarls"], "jarl", "economy"]];
+  for (const [names, units, leads] of TYPES) for (const w of names) test(`${JSON.stringify(w)} means all units of that type that one may order`, () => {
+    for (const who of ["one model", leads] as const) { const { c, go } = stage(who); expect([who, go(w)]).toEqual([who, units]); expect(c.outcomes[0]).toEqual({ order: { do: "move", who: w, where: "H8" }, got: "taken" }); }
+    if (!/(builders|engineers)$/.test(w)) // those are only ever one's own
+    for (const has of ["units", "none"] as const) for (const who of ["economy", "scouting", "war"] as const) if (who !== leads) { const s = stage(who, has); if (has === "none") for (const u of Object.values(s.us)) u.dead = true; expect([who, has, s.go(w)]).toEqual([who, has, `refused by "${w.trim().replace("#", "")}": ${OTHERS}`]); }
+    const none = stage(leads, "none"); expect(none.go(w)).toBe(nobody(w.replace("#", ""))); const alone = stage("one model"); for (const u of Object.values(alone.us)) u.dead = true; expect(alone.go(w)).toBe(`nobody matches "${w.replace("#", "")}"`);
+  });
+  test("is understood for each there is, by its id and by the name a player sees, and an upgraded one goes with the others", () => {
+    for (const def of DEF_IDS) for (const name of [def, DEFS[def].name]) for (const w of [name, `my ${name}s`]) { const { c, us } = stage("one model"), u = c["sim"].spawn(def, 0, us.jarl.x + 200, us.jarl.z + 90, 1); c.execute(parseReply(JSON.stringify({ plan: "", orders: [{ do: "stop", who: w }] }))); expect([w, c.failed.join().includes("nobody matches")]).toEqual([w, false]); expect(c["who"](w)).toContain(u); }
+    for (const [w, def] of [["mexes", "mex_2"], ["land factories", "land_factory_2"], ["radars", "radar_2"], ["my Jarl", "commander_2"], ["my High Jarl", "commander_2"], ["Vor", "mobile_radar"], ["Vors", "mobile_radar"]] as [string, DefId][]) { const { c, us } = stage("one model"), u = c["sim"].spawn(def, 0, us.jarl.x + 200, us.jarl.z + 90, 1); if (def === "commander_2") us.jarl.dead = true; expect([w, c["who"](w)]).toEqual([w, [u]]); }
+  });
+  test("comes after a squad with that name, which can still be made", () => {
+    for (const who of ["one model", "scouting"] as const) { const { c, us, say, go } = stage(who); expect(say({ do: "squad", who: `#${us.scout.id}`, what: "scouts" }).told).toEqual([]); expect([...c.squads.keys()]).toEqual(["scouts"]); for (const w of ["scouts", "my scouts", "all scouts", "Scouts"]) expect([w, go(w)]).toEqual([w, "scout"]); expect(go("scout")).toBe("scout scout2"); }
+  });
+  test("fills a squad, and counts", () => { const { c, us, say } = stage("one model"); expect(say({ do: "squad", who: "tanks", what: "west", count: 1 }).told).toEqual([]); expect([...c.squads.get("west")!]).toEqual([us.tank.id]); });
+  test("beside others that mean nobody: those it has go, and each of the rest is told", () => {
+    const g = stage("scouting"), m = stage("one model"); expect(g.say({ do: "move", who: "scouts, tanks", where: "H8" })).toEqual({ got: ["scout", "scout2"], told: [`refused by "tanks": ${OTHERS}`] });
+    expect(m.go("scouts and tanks")).toBe("scout scout2 tank tank2"); expect(m.c.outcomes[0]!.why).toBeUndefined(); expect(m.go("my scouts, gamma")).toBe("scout scout2"); expect(m.c.outcomes[0]!.why).toBe('matched nobody: "gamma"'); expect(m.go("scouts, #999")).toBe("scout scout2");
+  });
+  test("changes no order that was taken before", () => {
+    const { c, us, go, say } = stage("one model"); say({ do: "squad", who: `#${us.tank.id}`, what: "alpha" }); expect(go("alpha, scouts")).toBe("tank"); expect(c.outcomes[0]!.why).toBe('matched nobody: "scouts"');
+    c["sim"].players[0]!.energy = 1000; const foe = c["sim"].spawn("tank", 1, us.jarl.x + 60, us.jarl.z, 1); c["sim"].step(); expect(say({ do: "overcharge", who: "tanks", what: `#${foe.id}` }).told).toEqual([]); expect(c.outcomes[0]!.why).toBe(`matched nobody: "tanks"; the game picked #${us.jarl.id}`);
+  });
+  test("of units that follow the person now says that", () => { const { go, us } = stage("war", "taken"); expect(go("tanks")).toBe(`refused by #${us.tank.id}, #${us.tank2.id}: ${FOLLOWS}`); });
+  test("that is no name stays one that matches nobody, for a general too", () => { for (const who of ["one model", "scouting"] as const) for (const w of ["gamma", "scoutb", "scout1", "my", "my gamma", "scouts of mine", "all my"]) expect([w, stage(who).go(w)]).toEqual([w, `nobody matches "${w}"`]); });
 });

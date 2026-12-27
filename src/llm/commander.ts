@@ -14,6 +14,10 @@ const plain = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, "_");
 /** Every type by its id and by the name a player sees, which the brief uses here and there. */
 const CALLED = new Map(DEF_IDS.flatMap((id) => [[id, id], [plain(DEFS[id].name), id]] as [string, DefId][]));
 const tidyDef = (s = ""): string => { const t = plain(s); return CALLED.get(t) ?? CALLED.get(t.replace(/s$/, "")) ?? t; };
+/** The type that a word for units names, in singular or plural. */
+const typeOf = (word: string): DefId | undefined => { const t = plain(word); return [t, t.replace(/s$/, ""), t.replace(/es$/, ""), t.replace(/ies$/, "y")].map((w) => CALLED.get(w)).find((id) => id); };
+/** The words between commas and "and", and each without a "my" or "all" before it. */
+const wordsIn = (who: string) => who.split(/,|&|\band\b/i).map((s) => ({ as: s.trim(), word: s.trim().replace(/^((my|all)\s+)+/i, "") }));
 const count = <T,>(xs: T[], key: (x: T) => string) => { const m = new Map<string, number>(); for (const x of xs) m.set(key(x), (m.get(key(x)) ?? 0) + 1); return m; };
 const list = (m: Map<string, number>) => [...m].map(([k, n]) => `${n} ${k}`).join(", ");
 const label = (o: LlmOrder) => [o.do, o.count, o.type, o.what, o.who && `by ${o.who}`, o.where && `at ${o.where}`].filter(Boolean).join(" ");
@@ -74,8 +78,8 @@ export class LlmCommander {
   private told = untold();
   /** did the last `who` name no unit at all? */
   private empty = false;
-  /** units that did not get the order now being carried out, because it may not give them one. The model is told of these */
-  private barred = new Map<number, string>();
+  /** units, or a word for units, that did not get the order now being carried out, because it may not give them one. The model is told of these */
+  private barred = new Map<number | string, string>();
 
   /** @param role which general of the side it is, for the recording */
   constructor(private sim: Sim, readonly me: number, readonly role?: string, private part?: Part) {}
@@ -229,12 +233,12 @@ export class LlmCommander {
     if (part && ok.length < us.length) for (const u of us) { const why = part.bar(u); if (why && (!ok.length || ids?.has(u.id))) this.bar(u.id, why); }
     return ok;
   }
-  private bar(id: number, why: string): void { this.barred.set(id, why); this.told.missed.set(id, why); }
+  private bar(id: number | string, why: string): void { this.barred.set(id, why); this.told.missed.set(id, why); }
   /** Why some did not get the order. */
   private why(): string {
-    const by = new Map<string, number[]>();
+    const by = new Map<string, (number | string)[]>();
     for (const [id, why] of this.barred) by.set(why, [...(by.get(why) ?? []), id]);
-    return [...by].map(([why, ids]) => `refused by ${ids.slice(0, 6).map((id) => `#${id}`).join(", ")}${ids.length > 6 ? ` and ${ids.length - 6} more` : ""}: ${why}`).join(", ");
+    return [...by].map(([why, ids]) => `refused by ${ids.slice(0, 6).map((id) => (typeof id === "number" ? `#${id}` : `"${id}"`)).join(", ")}${ids.length > 6 ? ` and ${ids.length - 6} more` : ""}: ${why}`).join(", ");
   }
   /** Where an order takes a unit. None: what it is aimed at is within reach, or not there. */
   private headed(u: Unit, o: Order): { x: number; z: number } | undefined {
@@ -256,7 +260,20 @@ export class LlmCommander {
   private items<T>(text: string, find: (item: string) => T[]): T[] {
     return text.split(/[,\s]+/).filter(Boolean).flatMap((item) => { const found = find(item); if (!found.length) this.told.nobody.add(item); return found; });
   }
-  private who(sel = ""): Unit[] {
+  /** Those that go by the names of a type, "my scouts" or "tanks", when nobody goes by the text otherwise. Only its own, and of a type that it does not lead it is told so. */
+  private byType(sel: string): Unit[] {
+    const { me, part } = this, { nobody } = this.told, led = this.mine().filter((u) => u.progress >= 1 && (part?.leads(u) ?? true));
+    return wordsIn(sel).flatMap(({ as, word }) => {
+      const group = this.fixed(word, led), type = typeOf(word);
+      if (!group && !type) return [];
+      for (const w of [...as.split(/\s+/), "and", "&"]) nobody.delete(w);
+      const one = type && !OWN.test(word) && ({ def: DEFS[type], owner: me } as Unit);
+      if (one && part && !part.leads(one)) { this.bar(as, part.bar(one) ?? NOT_YOURS); return []; }
+      return group ?? led.filter((u) => wasOnce(u.def, type!));
+    });
+  }
+  /** @param types can it name a type too? */
+  private who(sel = "", types = true): Unit[] {
     const { sim, me } = this, { ids, missed } = this.told, mine = this.mine().filter((u) => u.progress >= 1), led = mine.filter((u) => this.part?.leads(u) ?? true);
     // a fixed word stands alone between the commas: "#9 engineer_2" is one unit, written as in the report
     const group = (word: string) => { const us = this.fixed(word, OWN.test(word.trim()) ? led : mine); if (us && !us.length) this.told.nobody.add(word.trim()); return us; };
@@ -267,11 +284,12 @@ export class LlmCommander {
       if (!u) missed.set(id, sim.get(id)?.owner === me ? "still being built" : "no such unit on this side");
       return [u];
     }));
-    this.empty = !named.length;
-    return this.may([...new Set(named)].filter((u) => !!u), ids);
+    const us = named.some((u) => u) || !types ? named : [...named, ...this.byType(sel)];
+    this.empty = !us.length;
+    return this.may([...new Set(us)].filter((u) => !!u), ids);
   }
   /** Why an order that found none of those it needs goes to nobody. */
-  private nobody(who = ""): string { return this.part && this.empty && who.split(",").every((w) => OWN.test(w.trim())) ? `you have nobody in "${who}" now` : `nobody matches "${who}"`; }
+  private nobody(who = ""): string { return this.part && this.empty && wordsIn(who).every(({ as, word }) => OWN.test(as) || typeOf(word) || this.fixed(word, [])) ? `you have nobody in "${who}" now` : `nobody matches "${who}"`; }
 
   /**
    * The radars an upgrade is for: all, or those with an id, or none when the order names none. `place`: the sector they have to be in, as it was written.
@@ -480,7 +498,7 @@ export class LlmCommander {
       }
       case "focus": return send({ c: "order", units: need(this.who(o.who)), order: { t: "attack", target: target() }, queue: o.queue });
       case "overcharge": {
-        const b = sim.commander(me), us = this.who(o.who); // it is always the commander: the text is read for the recording only
+        const b = sim.commander(me), us = this.who(o.who, false); // it is always the commander: the text is read for the recording only
         if (!b) return "no commander";
         if (!this.may([b]).length) return this.why();
         if (us.length !== 1 || us[0] !== b || missed.size) { missed.clear(); picked([b.id]); }

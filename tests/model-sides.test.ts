@@ -96,6 +96,10 @@ describe("a top general", () => {
     const c = side({ roles: ["economy", "war"] }), { tank, brokk, scout } = c.mine; c.models.top.next.push({ orders: [{ do: "move", who: "reserve", where: "H8" }, { do: "move", who: "builders", where: "H8" }] }); await c.on(8);
     expect([scout.orders.length, tank.orders.length, brokk.orders.length]).toEqual([1, 0, 0]); await c.on(107); expect(c.last("top")).toContain('you have nobody in "builders" now'); expect(c.last("top")).not.toContain("tell Tyr");
   });
+  test("reads whose a type is that a general leads, and reaches its own by the name of theirs", async () => {
+    const c = side({ roles: ["economy", "war"] }), { tank, tank: { orders }, scout } = c.mine; c.models.top.next.push({ orders: [{ do: "move", who: "my scouts", where: "H8" }, { do: "move", who: "tanks", where: "H8" }, { do: "move", who: "fenrirs", where: "H8" }] }); await c.on(115);
+    expect([scout.orders.length, tank.orders]).toEqual([1, orders]); for (const w of ["tanks", "fenrirs"]) expect(c.last("top")).toContain(`refused by "${w}": Tyr leads it: tell Tyr`);
+  });
   test("reads the plan of each, its orders in force, how others ended and what it says", async () => {
     const c = side(), { top, war, economy } = c.models; war.next.push({ plan: "look first" }, { plan: "tanks first", say: "Four tanks.", done: [2] }); top.next.push({ tell: [{ to: "Tyr", text: "hold F7" }, { to: "Tyr", text: "make tanks" }, { to: "Tyr", text: "how many tanks are there?" }] }); economy.hold = true; await c.on(108);
     const at = c.last("top"), line = (name: string) => at.split("\n").find((l) => l.startsWith(`- ${name}`))!;
