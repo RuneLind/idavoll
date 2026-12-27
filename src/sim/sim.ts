@@ -118,6 +118,7 @@ export function backOff(p: { x: number; z: number }, v: { x: number; z: number }
 }
 /** Distance to a unit counts from its body, not its centre. */
 export const gap = (u: { x: number; z: number }, v: Unit) => dist(u.x - v.x, u.z - v.z) - v.def.radius * 0.7;
+const shootsGround = (v?: Unit) => !!v?.def.weapon && v.def.weapon.hits !== "air" && v.progress >= 1;
 const isBuilding = (v?: Unit) => v?.def.cls === "building";
 const bombReach = (u: Unit, v: Unit) => u.def.weapon!.range + v.def.radius * 0.5;
 /** Seconds ahead in which a bomber keeps its bomb for a building. With 1.5, two on guard broke only about 40 of 120 buildings that had tanks 80 from the edge. */
@@ -772,17 +773,29 @@ export class Sim {
   /** The metal spots in the area this unit holds around a place. */
   spotsAround(u: Unit, p: { x: number; z: number }): MetalSpot[] { return this.map.spots.filter((s) => dist(s.x - p.x, s.z - p.z) <= (u.def.holds ?? 0)); }
 
+  /** Whether a tower this side knows of can hit something there. `r` is how much nearer than its middle the thing can be hit, as in `gap`. */
+  private covered(side: number, p: { x: number; z: number }, r: number): boolean {
+    for (const g of this.players[side]!.ghosts.values()) { const w = g.def.weapon; if (w && w.hits !== "air" && dist(g.x - p.x, g.z - p.z) <= w.range + r) return true; }
+    return false;
+  }
+
+  /** Where it waits: in the middle of the area. If a tower it knows of covers that, where it is, or else at the nearest metal spot in the area that none covers. Null is where it is. */
+  private post(u: Unit, o: { x: number; z: number }): { x: number; z: number } | null {
+    const r = u.def.radius * 0.7, safe = (p: { x: number; z: number }) => !this.covered(u.owner, p, r + WAIT), near = (p: { x: number; z: number }) => dist(p.x - o.x, p.z - o.z) <= u.def.holds!;
+    if (safe(o)) return o;
+    if (near(u) && !this.covered(u.owner, u, r)) return null;
+    if (u.hasGoal && near({ x: u.gx, z: u.gz }) && safe({ x: u.gx, z: u.gz })) return { x: u.gx, z: u.gz }; // or it could turn round halfway, when another one gets nearer
+    return this.spotsAround(u, o).filter(safe).sort((a, b) => dist(a.x - u.x, a.z - u.z) - dist(b.x - u.x, b.z - u.z))[0] ?? null;
+  }
+
   /**
    * What there is to do at a metal spot for whoever holds the area: at an extractor of its own side, against one of the enemy, or a new one to
    * build. It goes by what the player knows, and leaves alone what a tower the player knows of can hit.
    */
   private wants(u: Unit, s: MetalSpot): { own: Unit } | { foe: Ghost } | "build" | null {
+    if (this.covered(u.owner, s, DEFS.mex.radius * 0.7)) return null;
     let foe: Ghost | undefined;
-    for (const g of this.players[u.owner]!.ghosts.values()) {
-      const d = dist(g.x - s.x, g.z - s.z), w = g.def.weapon;
-      if (w && w.hits !== "air" && d <= w.range) return null;
-      if (wasOnce(g.def, "mex") && d < CELL) foe = g;
-    }
+    for (const g of this.players[u.owner]!.ghosts.values()) if (wasOnce(g.def, "mex") && dist(g.x - s.x, g.z - s.z) < CELL) foe = g;
     if (foe) return { foe };
     const own = this.get(this.spotTaken.get(s.id) ?? 0);
     if (own?.owner !== u.owner) return "build";
@@ -790,6 +803,8 @@ export class Sim {
   }
 
   private hold(u: Unit, o: Extract<Order, { t: "hold" }>): void {
+    // what can shoot it comes before an extractor, and before anything else it shoots at, also when it comes later
+    if ((this.tick + u.id) % 4 === 0 && !shootsGround(this.get(u.target))) u.target = this.acquire(u, u.def.weapon!.range, shootsGround) || u.target;
     let s = o.at ? this.map.spots.find((q) => q.id === o.at) : undefined, want = s && this.wants(u, s);
     if (!want && o.at) { o.at = undefined; u.hasGoal = false; }
     // while it waits it looks around twice a second
@@ -805,8 +820,9 @@ export class Sim {
       if (want) { o.at = s!.id; u.hasGoal = false; }
     }
     if (!want || !s) {
-      this.go(u, o.x, o.z, WAIT);
-      if (!u.arrived) return;
+      const to = this.post(u, o);
+      if (to) this.go(u, to.x, to.z, WAIT); else u.hasGoal = false;
+      if (to && !u.arrived) return;
       // several areas are gone round, as a patrol does with its points
       if (u.orders.length > 1) { u.orders.push(o); return this.done(u); }
       return this.lend(u);
@@ -822,7 +838,7 @@ export class Sim {
     else {
       const v = this.get(want.foe.id);
       if (v && this.detects(u.owner, v)) {
-        if (!this.get(u.target)?.def.weapon) u.target = v.id; // what can shoot back comes first
+        if (!shootsGround(this.get(u.target))) u.target = v.id;
         this.engage(u, v);
       } else this.go(u, want.foe.x, want.foe.z, REACH.look(u));
     }

@@ -16,8 +16,9 @@ function field(n = 1) {
   const run = (ticks: number, each?: () => void) => { for (let i = 0; i < ticks; i++) { for (const p of s.players) Object.assign(p, { metal: 900, energy: 900 }); s.step(); s.fx.length = 0; each?.(); } };
   const until = (f: () => boolean, max = 4000) => { let i = 0; while (!f() && i++ < max) run(1); return f(); };
   const hold = (p: { x: number; z: number } = at, who = us, queue = false) => s.issue(0, { c: "order", units: who.map((v) => v.id), order: { t: "hold", x: p.x, z: p.z }, queue });
-  const see = () => s["updateFog"]();
-  return { s, u, us, at, spots, put, mex, own, run, until, hold, see, names: spots.map((p) => p.id).sort() };
+  /** a tower of the enemy that side 0 has seen, and that does not shoot */
+  const know = (id: DefId, x: number, z: number) => { const w = s["raise"](id, 1, x, z, 1); w.reload = 1e9; s.players[0]!.ghosts.set(w.id, { id: w.id, def: w.def, owner: 1, x: w.x, z: w.z }); return w; };
+  return { s, u, us, at, spots, put, mex, own, run, until, hold, know, names: spots.map((p) => p.id).sort() };
 }
 const near = (s: Sim, x: number, z: number): [number, number] => { const c = s.nav.center(s.nav.nearestFree(x, z)); return [c.x, c.z]; };
 const busy = (u: Unit) => (u.orders[0] as Extract<Order, { t: "hold" }>).at;
@@ -81,6 +82,35 @@ describe("an Andvari that holds an area", () => {
       let went = false; t.run(400, () => { went ||= busy(t.u) === p.id; });
       expect([tower, there, went]).toEqual([tower, there, goes]);
     }
+  });
+
+  test("an extractor that a tower can hit from its edge counts as within reach, and one a little farther out does not", () => {
+    for (const [more, goes] of [[2, false], [9, false], [14, true]] as const) {
+      const t = field(), p = t.spots.find((q) => d2(q, t.at) > 120)!, m = t.spots.map((q) => t.mex(q, 0)).find((v) => d2(v, p) < 2)!, a = Math.atan2(p.x - t.at.x, p.z - t.at.z), far = DEFS.laser_tower.weapon!.range + more;
+      m.hp = 100; t.know("laser_tower", p.x + Math.sin(a) * far, p.z + Math.cos(a) * far); t.hold();
+      let went = false; t.run(400, () => { went ||= busy(t.u) === p.id; });
+      expect([more, went, m.hp > 100]).toEqual([more, goes, goes]);
+    }
+  });
+
+  test("does not wait where a tower it knows of can hit it, but goes on with the work out of reach of it", () => {
+    for (const from of ["outside", "middle"] as const) {
+      const t = field(), range = DEFS.laser_tower.weapon!.range, all = t.spots.map((p) => t.mex(p, 0)), w = t.know("laser_tower", t.at.x + 30, t.at.z), far = [...all].sort((a, b) => d2(b, w) - d2(a, w))[0]!;
+      expect(d2(far, w)).toBeGreaterThan(range + 100);
+      if (from === "outside") { const [x, z] = near(t.s, far.x + 40, far.z); Object.assign(t.u, { x, z }); }
+      const { x, z } = t.u; let nearest = Infinity; t.hold(); t.run(900, () => { nearest = Math.min(nearest, d2(t.u, w)); });
+      if (from === "outside") expect([nearest > range, d2(t.u, { x, z })]).toEqual([true, 0]); // it is in the area and out of reach, so it stays there
+      expect([from, d2(t.u, w) > range, t.u.hasGoal && !t.u.arrived]).toEqual([from, true, false]);
+      far.hp = 100; expect(t.until(() => far.hp >= far.def.hp - 1)).toBe(true);
+    }
+  });
+
+  test("shoots back at who comes while it shoots an extractor", () => {
+    const t = field(), p = t.spots.find((q) => d2(q, t.at) > 120)!; for (const q of t.spots) if (q !== p) t.mex(q, 0);
+    const m = t.mex(p, 1, 1, "mex_2"); t.hold(); expect(t.until(() => m.hp < m.def.hp)).toBe(true);
+    const foe = t.put("raider", 1, t.u.x + 60, t.u.z); t.run(20);
+    expect([foe.hp < foe.def.hp, m.dead]).toEqual([true, false]);
+    expect([t.until(() => foe.dead, 300), t.until(() => m.dead), t.until(() => t.own().includes(p.id))]).toEqual([true, true, true]);
   });
 
   test("two of them share the work, and both help with what is left", () => {
