@@ -164,7 +164,7 @@ dialog { background: #10171b; color: var(--text); border: 1px solid var(--line2)
 @media (max-width: 1180px) { #build { width: 377px; max-height: 360px; overflow: auto; } #build:has(.rep) { width: 465px; } #info { width: 170px; } #hud { --wide: 230px; } }
 /* The panel of a builder gets one more row of buttons where fewer have room beside each other, and the column ends above it */
 @media (max-width: 1250px) { .played #right { bottom: 272px; } } @media (max-width: 1000px) { #build { width: 289px; } .played #right { bottom: 342px; } } @media (max-width: 920px) { .played #right { bottom: 402px; } }
-@media (max-width: 920px) and (pointer: fine) { #build:has(.rep) { width: 289px; flex-shrink: 0; } #build .rep { grid-column: 1 / -1; display: block; padding: 3px; } } /* there it has no room beside the units */
+@media (max-width: 920px) and (pointer: fine) { #build:has(.rep) { width: 289px; } #build .rep { grid-column: 1 / -1; display: block; padding: 3px; } } /* there it has no room beside the units */
 @media (max-width: 880px) { #hint { margin-right: 0; } }
 /* metal and energy go to the right of the clock where they would lie under it, and above it where there is no room for that either */
 @media (max-width: 1240px) { #top { left: calc(var(--clock) + 20px); transform: none; gap: 16px; padding-inline: 14px; } .res { grid-template-columns: auto auto 80px auto; } }
@@ -180,7 +180,7 @@ dialog { background: #10171b; color: var(--text); border: 1px solid var(--line2)
   #hud.atop #right { z-index: 1; bottom: 8px; } /* your open panel, and a card that shows its plans: over the buttons, until it is folded again */
   #build { flex: 0 1 553px; width: auto; min-width: 200px; max-height: 330px; overflow: auto; }
 }
-@media (pointer: coarse) and (max-width: 940px) { #build:has(.rep) { width: auto; } } /* or a factory would reach over the buttons at the right */
+@media (pointer: coarse) { #build:has(.rep) { width: auto; } } /* or a factory would reach over the buttons at the right */
 @media (pointer: coarse) and (max-width: 900px) { #panel { flex-wrap: wrap; } #info { flex: 1; } #build { flex-basis: 100%; max-height: 251px; border-top: 1px solid var(--line); } #panel > #build { border-left: 0; } }
 @media (prefers-reduced-motion: no-preference) { #stall { animation: warn 1.6s ease-in-out infinite; } @keyframes warn { 50% { background: #8a2d1e; } } }
 
