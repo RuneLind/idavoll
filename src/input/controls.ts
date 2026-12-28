@@ -130,6 +130,10 @@ export class Controls {
   private shift(down: boolean): void { this.shifted = down; this.overlay.showOrders = down || this.queue; }
   setQueue(on: boolean): void { this.queue = on; this.shift(this.shifted); }
 
+  /** Is all that the units have on order on show, without Shift? It is kept for the next match. */
+  get routes(): boolean { return !!this.prefs.routes; }
+  setRoutes(on: boolean): void { this.prefs.routes = on; this.hooks.keep(); }
+
   /** The side that takes orders here now. -1 = none: who looks through the eyes of a side that somebody else plays can only look. */
   get me(): number { return this.overlay.plans ? -1 : this.side; }
   /** The side whose money, news and alarms are on show, or -1 */
@@ -207,7 +211,7 @@ export class Controls {
     this.overlay.hover = over?.id ?? 0;
     if (this.overlay.place) { if (this.finger && !this.down && !this.missed) this.overlay.place.at = this.overlay.place.ok = []; else this.preview(); }
     this.overlay.line = this.stroke && !this.mode && !this.overlay.place && this.liners().length > 1 ? this.stroke : null; // if letting go now would use it
-    this.overlay.routes = !!this.prefs.routes;
+    this.overlay.routes = this.routes;
     this.overlay.next = this.overlay.showOrders ? this.upcoming() : [];
     this.overlay.area = this.mode === "hold" && this.onMap && !this.finger ? this.modeOrder(this.mx, this.my) : null;
   }
@@ -514,7 +518,7 @@ export class Controls {
     if (k === "?") return this.help();
     if (k === "u" && plain) return this.tree();
     if (k === "f" && !this.buildKeys && plain) return this.hooks.full();
-    if (k === "y" && plain) { this.prefs.routes = !this.prefs.routes; return this.hooks.keep(); }
+    if (k === "y" && plain) return this.setRoutes(!this.routes);
     if (k === "j") return this.hooks.speed(-1);
     if (k === "k") return this.hooks.pause();
     if (k === "l") return this.hooks.speed(1);

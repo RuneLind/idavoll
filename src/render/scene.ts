@@ -65,7 +65,7 @@ export interface Overlay {
   line: { x: number; z: number }[] | null;
   /** Shift is held: show every queued order, not only the current one */
   showOrders: boolean;
-  /** the player wants to see every queued order all the time: of the selected units, or of all when none is selected */
+  /** the player wants to see every queued order all the time: of the selected units, or of all when none that has orders is selected */
   routes?: boolean;
   /** somebody else plays the viewer's side: show all it has on order, or that of the selected units */
   plans: boolean;
@@ -538,12 +538,13 @@ export class Scene3D {
     }
   }
 
-  /** The way ahead of the selected units: all of it with Shift held or when the player always wants it, else a faint line to the current order. For a side that somebody else plays always all of it. There, and when the player always wants it, it is about every unit when none is selected. */
+  /** The way ahead of the selected units: all of it with Shift held or when the player always wants it, else a faint line to the current order. For a side that somebody else plays always all of it. There, and when the player always wants it, it is about every unit when none that has anything to do is selected. */
   private drawRoutes(ov: Overlay, near: boolean): void {
     const full = ov.showOrders || ov.plans || !!ov.routes, sides = new Map<number, Unit[]>();
     for (const id of ov.selected) { const u = this.sim.get(id); if (!u || (ov.viewer >= 0 && u.owner !== ov.viewer)) continue; const us = sides.get(u.owner); if (us) us.push(u); else sides.set(u.owner, [u]); }
-    const chosen = sides.size > 0;
-    if ((ov.plans || ov.routes) && !chosen) for (const p of this.sim.players) if (ov.viewer < 0 || p.id === ov.viewer) sides.set(p.id, this.sim.units.filter((u) => u.owner === p.id && !u.dead));
+    // selected ones that have nothing to do, as the commander at the start, do not hide what the others are at
+    const chosen = sides.size > 0 && (ov.next.length > 0 || [...sides.values()].some((us) => us.some((u) => u.orders.length > 0 || u.rally)));
+    if ((ov.plans || (ov.routes && !this.sim.over)) && !chosen) for (const p of this.sim.players) if (ov.viewer < 0 || p.id === ov.viewer) sides.set(p.id, this.sim.units.filter((u) => u.owner === p.id && !u.dead));
     const plans = [...sides].map(([side, us]) => {
       let r = ov.viewer < 0 ? this.both.get(side) : this.routes;
       if (!r) this.both.set(side, (r = new Routes(this.sim)));

@@ -750,3 +750,10 @@ describe("route preview", () => {
     expect(e.orders).toMatchObject([{ t: "move" }]);
   });
 });
+
+test("the way of each unit starts at that unit, also when others with other orders stand beside it, and a group still has one", () => {
+  const s = new Sim(7, [{ name: "a" }, { name: "b" }]), c = s.commander(0)!, us = [0, 1, 2].map((i) => s.spawn("tank", 0, c.x - 60 + 60 * i, c.z + 70, 1)), routes = new Routes(s);
+  const starts = () => { routes.budget = 1e6; return routes.plan(0, us, [], true).legs.map((l) => us.findIndex((u) => Math.hypot(u.x - l.pts[0]!, u.z - l.pts[1]!) < 1)).sort(); };
+  us.forEach((u, i) => { u.orders = [{ t: "move", x: 600 + 300 * i, z: 1000 }]; }); expect(starts()).toEqual([0, 1, 2]);
+  for (const u of us) u.orders = [{ t: "move", x: 900, z: 1000 }]; expect(starts()).toEqual([1]);
+});

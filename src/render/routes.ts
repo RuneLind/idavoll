@@ -168,10 +168,11 @@ export class Routes {
         } else {
           const to = (u: Unit) => { const q = chains.get(u)![k] as Walk; return { x: q.fx ?? q.x, z: q.fz ?? q.z }; };
           for (const c of clumps(part, to, 48)) {
-            const leg = go(c, from, k, middle(c, to), 0, o.t, isNext, air);
+            // from the middle of those here who go there, also when some do so only with the next click. The others may go elsewhere
+            const goal = middle(c, to), party = k ? [] : us.filter((u) => { const q = chains.get(u)![0]; return c.includes(u) || (!!q && !("target" in q) && q.t !== "build" && d2(to(u), goal) <= 48); }), start = k ? from : middle(party, (u) => u), leg = go(c, start, k, goal, 0, o.t, isNext, air);
             mark({ ...s, ...leg.end, ok: leg.ok, stands: [] });
             if (o.t === "patrol") for (const u of c) if (!home.has(u)) home.set(u, leg.end);
-            follow(c, leg.ok ? leg.end : from, k + 1, air);
+            follow(c, leg.ok ? leg.end : start, k + 1, air);
           }
         }
       }
