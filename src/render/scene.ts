@@ -18,7 +18,7 @@ import { WRECKED, unitMaterial } from "./material.ts";
 import { berth, model, seam, seat, shape, solid, type PartName } from "./models.ts";
 import { KINDS, growth } from "./plants.ts";
 import { Routes, type Plan } from "./routes.ts";
-import { building, explored, inSight, lookers, partInSight } from "./sight.ts";
+import { building, explored, inSight, lookers, partInSight, secret } from "./sight.ts";
 import { Lines, Rings } from "./signs.ts";
 import { skins } from "./skins.ts";
 import { SKY, SUN } from "./sky.ts";
@@ -318,7 +318,7 @@ export class Scene3D {
         this.icons.put(s.x, sim.height(s.x, s.z), s.z, SPOT, ICON_SPOT, 7, strat * 0.9);
     }
     for (const w of sim.wrecks.values()) {
-      if (!inView(w.x, w.z) || !explored(sim, ov.viewer, w.x, w.z)) continue;
+      if (!inView(w.x, w.z) || !explored(sim, ov.viewer, w.x, w.z) || secret(sim, ov.viewer, w)) continue;
       if (near) {
         const y = sim.height(w.x, w.z);
         this.step = stepAt(w.x, y, w.z);

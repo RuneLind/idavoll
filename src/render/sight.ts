@@ -13,6 +13,13 @@ export const inSight = (sim: Sim, viewer: number, x: number, z: number, owner = 
 /** Has this place ever been in sight? */
 export const explored = (sim: Sim, viewer: number, x: number, z: number): boolean => viewer === ALL || lookers(sim, viewer).some((p) => p.explored[sim.nav.cell(x, z)]);
 
+/** Is this the wreck of a building that a side believes still stands? It must not learn of it from the wreck. An older wreck was there before the building. */
+export const secret = (sim: Sim, viewer: number, w: { id: number; x: number; z: number }): boolean => {
+  if (viewer < 0 || sim.sees(viewer, { owner: -1, x: w.x, z: w.z })) return false;
+  for (const g of sim.players[viewer]!.ghosts.values()) if (g.x === w.x && g.z === w.z && g.id < w.id) return true;
+  return false;
+};
+
 /** Is a factory seen and heard to be building? With next to nothing to pay with, it stands still. */
 export const building = (sim: Sim, u: Unit): boolean => !!u.making && u.def.cls === "building" && sim.players[u.owner]!.eff > 0.02;
 

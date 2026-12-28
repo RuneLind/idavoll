@@ -354,6 +354,22 @@ test("rings of the same reach that overlap are drawn as one outline", () => {
   near.x = near.px = a.x; expect(look(a, near)).toBe(2 * one); // in the same place neither hides the other
 });
 
+test("the picture of a building that was found stays the same when it falls out of sight, near and far, and its wreck shows once somebody looks", () => {
+  for (const id of ["laser_tower", "radar", "land_factory", "mex"] as const) for (const dist of [200, 2400]) {
+    const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), v = sim.spawn(id, 1, 1024, 1024, 1), me = sim.players[0]!, cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles(), saw: string[] = [];
+    me.ghosts.set(v.id, { id: v.id, def: v.def, owner: 1, x: v.x, z: v.z }); me.explored.fill(1);
+    cam.w = 1440; cam.h = 860; cam.jump(v.x, v.z, dist);
+    const scene = staged({ sim, cam, fx, traces: new Traces(sim, fx), routes: new Routes(sim), ...hands(), part: (of: DefId, name: string) => (name === "turret" && !model(of).turret ? null : { put: () => { saw.push(`${of} ${name}`); } }), icons: { begin: () => {}, end: () => {}, put: (...a: number[]) => { if (a[4] !== ICON_SPOT) saw.push(`icon ${a[4]}`); } } });
+    const look = (sight: number) => { me.visible.fill(sight); saw.length = 0; draw(scene, 0); return [...saw].sort(); };
+    const old = { id: 0, def: DEFS.tank, x: v.x, z: v.z, heading: 0, metal: 90, full: 90 }; sim.wrecks.set(0, old); // it was there before the building, and is no secret
+    const before = look(0); expect(before.length).toBeGreaterThan(1);
+    (sim as unknown as { hurt(v: Unit, dmg: number, by: number): void }).hurt(v, 1e9, 0); sim.step(); sim.wrecks.set(0, old);
+    expect(look(0)).toEqual(before);
+    const seen = look(1); me.ghosts.clear(); expect(look(0).length).toBeGreaterThan(1); // the wreck and the old one
+    if (dist === 200) expect(seen.length).toBeGreaterThan(before.length); // also while the ghost is still there for some ticks
+  }
+});
+
 test("the metal under an extractor nobody has found looks as free from above as any other", () => {
   const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles(), at: string[] = [];
   const scene = staged({ sim, cam, fx, traces: new Traces(sim, fx), routes: new Routes(sim), ...hands(), icons: { begin: () => { at.length = 0; }, end: () => {}, put: (...a: number[]) => { if (a[4] === ICON_SPOT) at.push(`${a[0]} ${a[2]}`); } } });
