@@ -36,11 +36,12 @@ export const isSize = (name: unknown): name is SizeName => typeof name === "stri
 
 /**
  * What each side can have beside its commander when a match begins, the usual first. `called`: its name in the menu. `mex`, `solar`: how
- * many of each stand there, finished. Four solar arrays and the commander together give what one land factory takes at work.
+ * many of each stand there, finished. `factory`: how many level 2 land factories. The solar arrays and the commander together give the energy that one land factory takes at work: of level 1 with four, of level 2 with twelve.
  */
 export const OUTSETS = {
-  bare: { called: "Commander only", mex: 0, solar: 0 },
-  economy: { called: "Small economy", mex: 3, solar: 4 },
+  bare: { called: "Commander only", mex: 0, solar: 0, factory: 0 },
+  economy: { called: "Small economy", mex: 3, solar: 4, factory: 0 },
+  big: { called: "Big economy", mex: 6, solar: 12, factory: 1 },
 };
 export type OutsetName = keyof typeof OUTSETS;
 /** What whoever says nothing of it means, as with `USUAL`. */

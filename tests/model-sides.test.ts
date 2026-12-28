@@ -66,7 +66,7 @@ describe("the brief of a general", () => {
     for (const s of [of1(["scouting", "war"]), of1(ALL), of1(ALL, false)]) expect(s).toBe("when you have none, ask for one, once");
   });
   test("and that of a top general have \"the\" before the Jarl in the opening, and that of one model has it as it was", () => {
-    for (const outset of ["bare", "economy"] as const) {
+    for (const outset of ["bare", "economy", "big"] as const) {
       const s = new Sim(7, [{ name: "A" }, { name: "B" }], "normal", outset), texts = [topBrief(s, 0, ROLES, ""), roleBrief(s, 0, of("economy")[0]!, ROLES, TOP), roleBrief(s, 0, of("economy")[0]!, ROLES, null)];
       for (const t of texts) expect(t).toMatch(/Opening that (works|follows from that): the Jarl builds /); expect(buildBrief(s, 0, "")).toMatch(/Opening that (works|follows from that): commander builds /);
     }

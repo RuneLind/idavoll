@@ -44,7 +44,8 @@ export function briefParts(sim: Sim, me: number, jarl = "commander", your = "you
     }
     rows.push(s);
   }
-  const { mex, solar } = OUTSETS[sim.outset], one = your === "the" ? `the ${jarl}` : jarl, opening = mex ? `Both sides begin with ${mex} mex and ${solar} solar, finished, near their ${jarl}. Opening that follows from that: ${one} builds land_factory, then more solar` : `Opening that works: ${one} builds 3 mex near home, 2 solar, land_factory, more solar`;
+  const { mex, solar, factory } = OUTSETS[sim.outset], one = your === "the" ? `the ${jarl}` : jarl, opening = factory ? `Both sides begin with ${mex} mex, ${solar} solar and a land_factory_2, finished; some of the mex are far from home. Opening that follows from that: ${one} builds radar and 4 solar, then assists the land_factory_2, which takes more energy than you have without them; the first engineers build mex on more metal spots` : mex ? `Both sides begin with ${mex} mex and ${solar} solar, finished, near their ${jarl}. Opening that follows from that: ${one} builds land_factory, then more solar` : `Opening that works: ${one} builds 3 mex near home, 2 solar, land_factory, more solar`;
+  const army = factory ? "heavy_tank and tank, with a few raiders" : "raiders and tanks";
   const home = sim.map.starts[me]!, foe = sim.map.starts[1 - me]!;
   const spots = sim.map.spots
     .map((s) => ({ s, d: Math.hypot(s.x - home.x, s.z - home.z) }))
@@ -82,7 +83,7 @@ Who: ids "#5" or "#5,#8", a squad name, a builder type like "engineer_2" (all of
       { all: "Orders stay in force between turns, so only send changes.", orders: true, economy: true, scouting: MAY_REST, war: MAY_REST },
       { all: "Queue 2-4 builds per builder and put factories on repeat, because you cannot react every second.", orders: true, economy: "Queue 2-4 builds per builder, because you cannot react every second.", war: "Put factories on repeat, because you cannot react every second." },
       { all: "Never leave builders idle or factories empty.", orders: true, economy: "Never leave builders idle.", war: "Never leave factories empty." },
-      { all: `${opening}; factory makes 2-3 engineers, then raiders and tanks.`, economy: `${opening}.`, war: "The first factory makes 2-3 engineers, then raiders and tanks." },
+      { all: `${opening}; factory makes 2-3 engineers, then ${army}.`, economy: `${opening}.`, war: `${factory ? "Both sides begin with a finished land_factory_2. It" : "The first factory"} makes 2-3 engineers, then ${army}.` },
       { all: "Send engineers to take metal spots away from the enemy.", economy: true },
       { all: `In test matches between scripts, upgrading a land_factory paid when it began at an income of about 28 M/s with some army standing; it costs ${up.metal} M and stops that factory for ${up.work / DEFS.land_factory.build!.power} seconds, less if assisted. Upgrading an air_factory decided nothing, and lost matches when little was in store: wait for 40 M/s, with a fifth of your metal and two fifths of your energy storage full. It costs ${wing.metal} M and ${wing.energy} E and stops that factory for ${wing.work / DEFS.air_factory.build!.power} seconds, less if assisted.`, war: true },
       { all: `One engineer_2 is enough for bastions, a fusion and a forge. Unless you want bastions sooner, it is of little use before about ${BIG.sindre} M/s.`, economy: true, war: true },
