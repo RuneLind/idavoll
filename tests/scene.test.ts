@@ -459,7 +459,20 @@ test("the whole way of a selected unit is on show with Shift or when the player 
   for (const u of us) for (const [i, d] of [60, 120].entries()) expect(sim.issue(u.owner, { c: "order", units: [u.id], order: { t: "move", x: u.x + (u.x < 1000 ? d : -d), z: u.z }, queue: i > 0 })).toBeNull();
   const stops = (viewer: number, more: object, sel: Unit[] = us) => { scene.render(1, 0.1, { viewer, selected: new Set(sel.map((u) => u.id)), hover: -1, place: null, line: null, showOrders: false, plans: false, next: [], ...more }); return scene.plan.stops.map((s) => s.n).sort(); };
   expect([stops(0, {}), stops(0, { routes: true }), stops(0, { showOrders: true })]).toEqual([[1], [1, 2], [1, 2]]); // never those of the enemy
-  for (const v of [ALL, BOTH]) expect([stops(v, {}), stops(v, { routes: true }), stops(v, { showOrders: true }, [us[1]]), stops(v, { routes: true }, [])]).toEqual([[1, 1], [1, 1, 2, 2], [1, 2], []]);
+  for (const v of [ALL, BOTH]) expect([stops(v, {}), stops(v, { routes: true }), stops(v, { showOrders: true }, [us[1]]), stops(v, { routes: true }, []), stops(v, { showOrders: true }, [])]).toEqual([[1, 1], [1, 1, 2, 2], [1, 2], [1, 1, 2, 2], []]);
+  // with nobody selected it is about all of them, but never those of the enemy, and what a click would do is nobody's
+  expect([stops(0, {}, []), stops(0, { showOrders: true }, []), stops(0, { routes: true }, []), stops(0, { routes: true }, [us[1]])]).toEqual([[], [], [1, 2], [1, 2]]);
+  expect(stops(0, { routes: true, showOrders: true, next: [{ t: "move", x: 1000, z: 1000 }] }, []).length).toBe(2); expect(stops(0, { routes: true, showOrders: true, next: [{ t: "move", x: 1000, z: 1000 }] }, [us[0]]).length).toBe(3);
+  // one that has nothing to do is no reason to hide what the others do, unless a click would give it something
+  const idle = sim.spawn("tank", 0, us[0].x, us[0].z + 60, 1), next = [{ t: "move", x: 1000, z: 1000 }];
+  expect([stops(0, { routes: true }, [idle]), stops(0, {}, [idle]), stops(0, { routes: true, showOrders: true, next }, [idle])]).toEqual([[1, 2], [], [1]]);
+  // but one that has something to do is what it is about, also while what it is to attack is out of sight
+  idle.orders = [{ t: "attack", target: 99999 }]; expect([stops(0, { routes: true }, [idle]), stops(0, { routes: true, showOrders: true }, [idle])]).toEqual([[], []]); idle.orders = [];
+  const plant = sim.spawn("land_factory", 0, us[0].x + (us[0].x < 1000 ? 200 : -200), us[0].z, 1); expect(stops(0, { routes: true }, [plant])).toEqual([1, 2]); expect(stops(0, { routes: true, showOrders: true, next }, [plant])).toEqual([1, 2]); plant.rally = { x: plant.x, z: plant.z + 80 }; expect(stops(0, { routes: true }, [plant])).toEqual([0]); plant.dead = true;
+  // nor does it show a unit that fell, or anything of its own accord once the match is over
+  const fell = sim.spawn("tank", 0, us[0].x, us[0].z + 90, 1); fell.orders = [{ t: "move", x: 700, z: 700 }]; expect(stops(0, { routes: true }, []).length).toBe(3); fell.dead = true; expect(stops(0, { routes: true }, [])).toEqual([1, 2]);
+  expect(stops(ALL, { routes: true, showOrders: true, next }, [us[0]])).toEqual([1, 2]);
+  sim.over = { winner: 0 } as typeof sim.over; expect([stops(ALL, { routes: true }, []), stops(ALL, { routes: true }, [us[0]])]).toEqual([[], [1, 2]]); sim.over = null as typeof sim.over;
   // each side has its own, frame after frame, and what it plans has its colour
   const own = () => [0, 1].map((p) => (scene as unknown as { both: Map<number, Routes> }).both.get(p)), was = own(); stops(ALL, { routes: true });
   expect([own()[0] === was[0], own()[1] === was[1], was[0] !== was[1], !!was[0] && !!was[1]]).toEqual([true, true, true, true]);

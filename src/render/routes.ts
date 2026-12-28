@@ -105,7 +105,7 @@ export class Routes {
     }
 
     /** One leg from a place to a stop, unless another group already drew the same. Returns where it ends. */
-    const go = (us: Unit[], from: Spot, k: number, to: Spot, reach: number, t: Order["t"], isNext: boolean, air: boolean, clear?: Aim["clear"]): { end: Spot; ok: boolean } => {
+    const go = (us: Unit[], from: Spot, k: number, to: Spot, reach: number, t: Order["t"], isNext: boolean, air: boolean, still: boolean, clear?: Aim["clear"]): { end: Spot; ok: boolean } => {
       const stop = Math.max(0, reach - BRAKE), key = `${air ? "a" : "g"}${Math.round(from.x)},${Math.round(from.z)}>${Math.round(to.x)},${Math.round(to.z)}|${Math.round(reach)}`, place = `${us[0]!.id}/${k}/${t}`;
       let w = this.ways.get(key);
       if (!w || (w.version !== this.nav.version && !air)) {
@@ -117,7 +117,7 @@ export class Routes {
       this.shown.set(place, show);
       const same = drawn.get(key);
       if (same) { if (same.next && !isNext) { same.next = false; same.t = t; } } // what is ordered already counts for more
-      else if (legs.length < MAX_LEGS) { const leg = { pts: show.pts, ok: show.ok, t, next: isNext, lift: air && k === 0 && us[0]!.def.cls === "air" ? us[0]!.y : 0 }; drawn.set(key, leg); legs.push(leg); }
+      else if (legs.length < MAX_LEGS) { const leg = { pts: show.pts, ok: show.ok, t, next: isNext, lift: air && still && us[0]!.def.cls === "air" ? us[0]!.y : 0 }; drawn.set(key, leg); legs.push(leg); }
       const n = show.pts.length;
       return { end: { x: show.pts[n - 2]!, z: show.pts[n - 1]! }, ok: show.ok };
     };
@@ -131,12 +131,13 @@ export class Routes {
     /** the first stop of a patrol, as drawn */
     const home = new Map<Unit, Spot>();
     // everybody's first stop, then everybody's second: when it gets too much, only the far end is missing
-    const todo: { us: Unit[]; from: Spot; k: number; air: boolean }[] = [], follow = (us: Unit[], from: Spot, k: number, air: boolean) => { todo.push({ us, from, k, air }); };
-    const visit = ({ us, from, k, air }: (typeof todo)[number]): void => {
+    // `still`: they have not moved yet, and each is where it stands. `from` is only the middle of them then, and those who part from here set off from their own places
+    const todo: { us: Unit[]; from: Spot; k: number; air: boolean; still: boolean }[] = [], follow = (us: Unit[], from: Spot, k: number, air: boolean, still: boolean) => { todo.push({ us, from, k, air, still }); };
+    const visit = ({ us, from, k, air, still }: (typeof todo)[number]): void => {
       const parts = new Map<string, Unit[]>();
       // a patrol starts over after its last stop; those who have come here together also began it together
       const ends = us.filter((u) => chains.get(u)!.length === k), back = k > 1 && ends.length && home.get(ends[0]!);
-      if (back) go(ends, from, k, back, 0, "patrol", k > ends[0]!.orders.length, air);
+      if (back) go(ends, still ? middle(ends, (u) => u) : from, k, back, 0, "patrol", k > ends[0]!.orders.length, air, still);
       for (const u of us) {
         const o = chains.get(u)![k];
         if (!o) continue;
@@ -147,39 +148,40 @@ export class Routes {
         const o = chains.get(part[0]!)![k]!, isNext = part[0]!.def.cls !== "building" && k >= part[0]!.orders.length, s = { n: part[0]!.def.cls === "building" ? 0 : k + 1, t: o.t, next: isNext, begun: false };
         if ("target" in o || o.t === "build") {
           const at = "target" in o ? this.find(viewer, o) : { x: o.x, z: o.z, r: DEFS[o.def].radius, detected: true };
-          if (!at) { follow(part, from, k + 1, air); continue; }
+          if (!at) { follow(part, from, k + 1, air, still); continue; }
           const aims = new Map<Spot, (Aim & { u: Unit })[]>(), idle: Unit[] = [];
-          for (const u of part) { const aim = this.aim(u, o, at, k ? from : u); if (!aim) { idle.push(u); continue; } const a = aims.get(aim.to); if (a) a.push({ u, ...aim }); else aims.set(aim.to, [{ u, ...aim }]); }
-          if (idle.length) follow(idle, from, k + 1, air);
+          for (const u of part) { const aim = this.aim(u, o, at, still ? u : from); if (!aim) { idle.push(u); continue; } const a = aims.get(aim.to); if (a) a.push({ u, ...aim }); else aims.set(aim.to, [{ u, ...aim }]); }
+          if (idle.length) follow(idle, from, k + 1, air, still);
           if (!aims.size) continue;
           let ok = true;
           const stands: Spot[] = [];
           for (const [to, all] of aims) {
             // those who can do it from where they are stay there, and the one that must go closest shows the way for the rest
-            const go1 = all.filter(({ u, reach }) => d2(k ? from : u, to) > reach), stay = all.filter((g) => !go1.includes(g)), start = go1.length && !k ? middle(go1, (g) => g.u) : from;
-            const leg = go((go1.length ? go1 : all).map((g) => g.u), start, k, to, go1.length ? Math.min(...go1.map((g) => g.reach)) : Infinity, o.t, isNext, air, all[0]!.clear), end = leg.ok ? leg.end : start;
-            if (stay.length) stands.push(k ? from : middle(stay, (g) => g.u));
+            const go1 = all.filter(({ u, reach }) => d2(still ? u : from, to) > reach), stay = all.filter((g) => !go1.includes(g)), start = go1.length && still ? middle(go1, (g) => g.u) : from;
+            const leg = go((go1.length ? go1 : all).map((g) => g.u), start, k, to, go1.length ? Math.min(...go1.map((g) => g.reach)) : Infinity, o.t, isNext, air, still, all[0]!.clear), end = leg.ok ? leg.end : start;
+            if (stay.length) stands.push(still ? middle(stay, (g) => g.u) : from);
             if (go1.length && leg.ok) stands.push(leg.end);
             ok &&= leg.ok;
-            if (stay.length && d2(from, end) > CLUMP) { follow(stay.map((g) => g.u), from, k + 1, air); follow(go1.map((g) => g.u), end, k + 1, air); }
-            else follow(all.map((g) => g.u), end, k + 1, air);
+            if (stay.length && d2(from, end) > CLUMP) { follow(stay.map((g) => g.u), from, k + 1, air, still); follow(go1.map((g) => g.u), end, k + 1, air, still && !leg.ok); }
+            else follow(all.map((g) => g.u), end, k + 1, air, still && (!go1.length || !leg.ok));
           }
           mark({ ...s, x: at.x, z: at.z, ok, stands, def: o.t === "build" ? o.def : undefined, begun: o.t === "build" && sim.units.some((v) => !v.dead && v.owner === viewer && wasOnce(v.def, o.def) && d2(v, o) < 2) });
         } else {
           const to = (u: Unit) => { const q = chains.get(u)![k] as Walk; return { x: q.fx ?? q.x, z: q.fz ?? q.z }; };
           for (const c of clumps(part, to, 48)) {
-            const leg = go(c, from, k, middle(c, to), 0, o.t, isNext, air);
+            // from the middle of those here who go there, also when some do so only with the next click. The others may go elsewhere
+            const goal = middle(c, to), party = !still ? [] : us.filter((u) => { const q = chains.get(u)![k]; return c.includes(u) || (!!q && !("target" in q) && q.t !== "build" && d2(to(u), goal) <= 48); }), start = still ? middle(party, (u) => u) : from, leg = go(c, start, k, goal, 0, o.t, isNext, air, still);
             mark({ ...s, ...leg.end, ok: leg.ok, stands: [] });
             if (o.t === "patrol") for (const u of c) if (!home.has(u)) home.set(u, leg.end);
-            follow(c, leg.ok ? leg.end : from, k + 1, air);
+            follow(c, leg.ok ? leg.end : start, k + 1, air, still && !leg.ok);
           }
         }
       }
     };
     for (const air of [false, true]) {
       const us = [...chains.keys()].filter((u) => flies(u) === air && chains.get(u)!.length), plant = (u: Unit) => u.def.cls === "building";
-      for (const u of us.filter(plant)) follow([u], u, 0, air);
-      for (const c of clumps(us.filter((u) => !plant(u)), (u) => u, CLUMP)) follow(c, middle(c, (u) => u), 0, air);
+      for (const u of us.filter(plant)) follow([u], u, 0, air, true);
+      for (const c of clumps(us.filter((u) => !plant(u)), (u) => u, CLUMP)) follow(c, middle(c, (u) => u), 0, air, true);
     }
     for (let i = 0; i < todo.length && legs.length < MAX_LEGS; i++) visit(todo[i]!);
     if (this.ways.size > 500) for (const [k, w] of this.ways) if (w.used < this.calls - 60) this.ways.delete(k);

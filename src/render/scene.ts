@@ -65,7 +65,7 @@ export interface Overlay {
   line: { x: number; z: number }[] | null;
   /** Shift is held: show every queued order, not only the current one */
   showOrders: boolean;
-  /** the player wants to see every queued order of the selected units all the time */
+  /** the player wants to see every queued order all the time: of the selected units, or of all when none that has orders is selected */
   routes?: boolean;
   /** somebody else plays the viewer's side: show all it has on order, or that of the selected units */
   plans: boolean;
@@ -538,16 +538,19 @@ export class Scene3D {
     }
   }
 
-  /** The way ahead of the selected units: all of it with Shift held or when the player always wants it, else a faint line to the current order. For a side that somebody else plays always all of it, and of every unit when none is selected. */
+  /** The way ahead of the selected units: all of it with Shift held or when the player always wants it, else a faint line to the current order. For a side that somebody else plays always all of it. There, and when the player always wants it, it is about every unit when none that has anything to do is selected. */
   private drawRoutes(ov: Overlay, near: boolean): void {
     const full = ov.showOrders || ov.plans || !!ov.routes, sides = new Map<number, Unit[]>();
     for (const id of ov.selected) { const u = this.sim.get(id); if (!u || (ov.viewer >= 0 && u.owner !== ov.viewer)) continue; const us = sides.get(u.owner); if (us) us.push(u); else sides.set(u.owner, [u]); }
-    if (ov.plans && !sides.size) sides.set(ov.viewer, this.sim.units.filter((u) => u.owner === ov.viewer && !u.dead));
-    const plans = [...sides].map(([side, us]) => {
+    const draw = (side: number, us: Unit[], next: Order[]) => {
       let r = ov.viewer < 0 ? this.both.get(side) : this.routes;
       if (!r) this.both.set(side, (r = new Routes(this.sim)));
-      return { side, ...r.plan(side, us, ov.viewer < 0 ? [] : ov.next, full) };
-    });
+      return { side, ...r.plan(side, us, next, full) };
+    };
+    let plans = [...sides].map(([side, us]) => draw(side, us, ov.viewer < 0 ? [] : ov.next));
+    // selected ones that have nothing to do, as the commander at the start, do not hide what the others are at. Those whose target is out of sight do have something to do
+    const idle = ![...sides.values()].some((us) => us.some((u) => u.orders.length)) && !plans.some((p) => p.stops.length);
+    if ((ov.plans || (ov.routes && !this.sim.over)) && idle) plans = this.sim.players.filter((p) => ov.viewer < 0 || p.id === ov.viewer).map((p) => draw(p.id, this.sim.units.filter((u) => u.owner === p.id && !u.dead), []));
     this.plan = { legs: plans.flatMap((p) => p.legs), stops: plans.flatMap((p) => p.stops) };
     const px = this.cam.unitsPerPixel;
     this.bands.begin(this.time, Math.max(full ? 4.2 : 1.3, px * (full ? 7 : 2)), px, full);

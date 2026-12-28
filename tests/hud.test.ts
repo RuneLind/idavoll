@@ -343,7 +343,7 @@ test("through the eyes of the other side one sees its money, its news, its facto
 
 test("one who only watches sees no money until a side is chosen", async () => {
   const { s } = setup(), h = await panel(s, [], { me: -1, side: -1, eyes: -1, views: [-1, 0, 1], open: true, overlay: { viewer: -1, place: null, showOrders: false, plans: false } }), top = $("top");
-  expect([top.hidden, $("hint").hidden, $("view").children.map((b) => b.hidden)]).toEqual([true, true, [false, false, false, false, false]]);
+  expect([top.hidden, $("hint").hidden, $("view").children.map((b) => b.hidden)]).toEqual([true, true, [false, false, false, false, false, false]]);
   Object.assign(h.ctl, { eyes: 0 }); Object.assign(h.ctl.overlay, { viewer: 0 }); h.draw();
   expect([top.hidden, $("hint").hidden]).toEqual([false, true]);
 });
@@ -393,6 +393,16 @@ test("one is asked about a model's plans only where the answer counts", async ()
 
 const WATCH = { me: -1, side: -1, eyes: -1, views: [-1, 0, 1], open: true, graphs: true };
 const opts = () => { const o = $("view").children.at(-1)!, [fog, graphs] = o.children.map((l) => l.children[0]!) as [El, El]; return { o, fog, graphs }; };
+
+test("the choice to see all plans is there for who plays and who watches, and goes with the key", async () => {
+  for (const more of [{}, WATCH]) {
+    const { s } = setup(), h = await panel(s, [], { ...more, routes: false, setRoutes: (on: boolean) => { h.asked.push(`routes ${on}`); } }), label = $("view").children.find((e) => e.className === "plans")!, b = label.children[0]!;
+    expect([label.hidden, label.textContent, b.checked]).toEqual([false, "Show all plans", false]);
+    b.checked = true; b.onchange!(); expect(h.asked.splice(0)).toEqual(["routes true"]);
+    b.checked = false; Object.assign(h.ctl, { routes: true }); h.draw(); expect(b.checked).toBe(true); Object.assign(h.ctl, { routes: false }); h.draw(); expect([b.checked, b.disabled]).toEqual([false, false]);
+    Object.assign(h.ctl.overlay, { plans: true }); h.draw(); expect([b.checked, b.disabled]).toEqual([true, true]); // of a side that somebody else plays they are always on show
+  }
+});
 
 test("one who watches chooses the fog and the graphs, and one who plays sees neither choice", async () => {
   const { s } = setup(), overlay = { viewer: ALL, place: null, showOrders: false, plans: false }, h = await panel(s, [], { ...WATCH, overlay }), { o, fog, graphs } = opts(), on = () => $("view").children.filter((e) => /\bon\b/.test(e.className)).map((e) => e.textContent);

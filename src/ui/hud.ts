@@ -106,6 +106,7 @@ export class Hud {
   /** the buttons that choose whose eyes one looks through, and the choice they show */
   private looks: { v: number; b: HTMLElement }[];
   private fog: HTMLInputElement;
+  private routes: HTMLInputElement;
   private chart: HTMLInputElement;
   private opts: HTMLElement;
   /** how one changes the angle of the view, and the way back from it */
@@ -131,10 +132,10 @@ export class Hud {
       return { v, b };
     });
     const box = (set: (on: boolean) => void) => { const b = el("input", { type: "checkbox" }) as HTMLInputElement; b.onchange = () => set(b.checked); return b; };
-    this.fog = box((on) => ctl.setFog(on)); this.chart = box((on) => { ctl.graphs = on; });
+    this.fog = box((on) => ctl.setFog(on)); this.routes = box((on) => ctl.setRoutes(on)); this.chart = box((on) => { ctl.graphs = on; });
     this.angle = { tip: el("span", { className: "angle for-keys", textContent: `Hold ${/Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl"} to change the angle`, title: "And move the pointer: to the side goes round, up goes down to the ground" }), back: el("button", { className: "angle for-keys", textContent: "Back to the usual angle", title: "North up again (N)", onclick: () => scene.cam.straighten() }) };
     this.opts = el("div", { className: "opts" }, el("label", { title: "Dark where neither side sees (O)" }, this.fog, "Fog of war"), el("label", { title: "How each side does (T)" }, this.chart, "Graphs"), this.angle.tip, this.angle.back);
-    $("view").replaceChildren(el("span", { textContent: "See the match as" }), ...this.looks.map((l) => l.b), this.opts);
+    $("view").replaceChildren(el("span", { textContent: "See the match as" }), ...this.looks.map((l) => l.b), el("label", { className: "plans", title: "What all your units have on order, or those you select (Y)" }, this.routes, "Show all plans"), this.opts);
     this.graphs = new Graphs(history, names);
     this.bar = { box: $("touch"), queue: el("button", { textContent: "Queue", onclick: () => ctl.setQueue(!ctl.queue) }), off: el("button") };
     this.bar.box.replaceChildren(el("button", { textContent: "Idle builder", onclick: () => ctl.nextIdle() }), el("button", { textContent: "Army", onclick: () => ctl.army() }), this.bar.queue, this.bar.off);
@@ -168,7 +169,7 @@ export class Hud {
     for (const { v, b } of this.looks) b.hidden = !ctl.views.includes(v);
     this.opts.hidden = !ctl.open;
     this.fog.checked = ctl.overlay.viewer !== ALL; this.fog.disabled = ctl.overlay.viewer >= 0; // a side always has its own fog
-    this.chart.checked = ctl.graphs;
+    this.chart.checked = ctl.graphs; this.routes.checked = ctl.routes || ctl.overlay.plans; this.routes.disabled = ctl.overlay.plans; // those of a side that somebody else plays are always on show
     this.angle.back.hidden = !(this.angle.tip.hidden = this.scene.cam.free > 0);
     $("graphs").hidden = !ctl.open || !ctl.graphs;
     if (ctl.open && ctl.graphs) this.graphs.draw();
