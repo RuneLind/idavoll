@@ -1,15 +1,15 @@
 import { DEF_IDS, DEFS, isCommander, isEngineer, type DefId } from "../sim/defs.ts";
 import { heightAt, type GameMap } from "../sim/map.ts";
 import { shortOf } from "../sim/short.ts";
-import type { Sim, Unit } from "../sim/sim.ts";
+import type { Order, Sim, Unit } from "../sim/sim.ts";
 import { builderMenu, factories, factoryMenu, foreman, makers, walkerMenu, type Choice, type Controls, type Mode } from "../input/controls.ts";
 import { HOLD, isFinger } from "../input/touch.ts";
-import { LETTERS, sectorSide } from "../llm/places.ts";
+import { LETTERS, sectorOf, sectorSide } from "../llm/places.ts";
 import type { ModelSide } from "../llm/top.ts";
 import { iconUrl } from "../render/icons.ts";
 import { ORDER_COLOR, TEAM, type Scene3D } from "../render/scene.ts";
 import { badges, type Stop } from "../render/routes.ts";
-import { ALL, lookers } from "../render/sight.ts";
+import { ALL, lookers, secret } from "../render/sight.ts";
 import { Card } from "./card.ts";
 import { Graphs, type History } from "./graphs.ts";
 import { verb } from "./names.ts";
@@ -56,6 +56,15 @@ const HINTS: Record<Mode, string> = {
 const byFinger = (hint: string) => hint.replace("Click", "Tap").replace("Drag", "Hold and drag").replace("Shift", "Queue").replace("Press V", "Tap your own side, above the minimap,");
 
 const ORDER_NAME: Record<Stop["t"], string> = { move: "Move", attackMove: "Attack towards", patrol: "Patrol", attack: "Attack", overcharge: "Overcharge", guard: "Guard", repair: "Repair", reclaim: "Reclaim", build: "Build", hold: "Hold area" };
+
+/** An order in words, with no more about its target than the side of the unit knows. */
+export function orderText(sim: Sim, u: Unit, o: Order): string {
+  if (!("target" in o)) { const to = "fx" in o ? { x: o.fx ?? o.x, z: o.fz ?? o.z } : o, at = sectorOf(to.x, to.z, sim.map.size); return o.t === "build" ? `Build ${DEFS[o.def].name} in ${at}` : `${{ move: "Move to", attackMove: "Attack towards", patrol: "Patrol to", hold: "Hold an area in" }[o.t]} ${at}`; }
+  if (o.t === "reclaim") { const w = sim.wrecks.get(o.target); return w && !secret(sim, u.owner, w) ? `Reclaim the wreck of ${w.def.name}` : "Reclaim"; }
+  const v = sim.get(o.target), name = v && sim.sees(u.owner, v) ? v.def.name : sim.players[u.owner]!.ghosts.get(o.target)?.def.name ?? "";
+  if (o.t === "attack" && !name && v && sim.detects(u.owner, v)) return `${ORDER_NAME.attackMove} ${sectorOf(v.x, v.z, sim.map.size)}`; // a dot on the radar. The match gives this order to those that cannot hit what it is, so with other words for the rest one would learn it
+  return `${o.t === "repair" ? "Repair or assist" : ORDER_NAME[o.t]} ${name}`.trim();
+}
 
 const orderIcons = new Map<string, HTMLCanvasElement | HTMLImageElement>();
 /** Small picture of an order: the building's own symbol, or a sign for the rest. */
@@ -228,7 +237,7 @@ export class Hud {
     if (b) { c.fillStyle = "rgba(125,255,176,.08)"; c.strokeStyle = "rgba(160,255,200,.9)"; c.lineWidth = 1; c.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); c.strokeRect(b.x0 + 0.5, b.y0 + 0.5, b.x1 - b.x0, b.y1 - b.y0); }
     const f = this.ctl.held;
     if (f) { c.strokeStyle = "rgba(160,255,200,.9)"; c.lineWidth = 2; c.beginPath(); c.arc(f.x, f.y, 44, 0, 7); c.stroke(); } // wide enough to be seen around a finger
-    if (this.ctl.overlay.showOrders || this.ctl.overlay.plans) this.stops();
+    if (this.ctl.overlay.showOrders || this.ctl.overlay.routes || this.ctl.overlay.plans) this.stops();
     if (k < 0.3) return;
     c.font = '600 15px "Barlow Condensed", sans-serif'; c.textAlign = "center"; c.textBaseline = "middle";
     c.fillStyle = `rgba(200,214,221,${(k - 0.3) * 1.1})`; c.strokeStyle = `rgba(10,15,18,${(k - 0.3) * 1.2})`; c.lineWidth = 3;
@@ -286,18 +295,21 @@ export class Hud {
     const next = u && !mine && (this.viewer < 0 || u.owner === this.viewer) ? DEF_IDS.map((id) => [u.queue.reduce((n, e) => n + (e.def === id ? e.n : 0), 0), DEFS[id].name] as const).filter(([n]) => n).map(([n, name]) => `${n} ${name}`).join(", ") : "";
     const live = !seen ? "unseen" : u ? `${Math.ceil(u.hp)}/${u.def.hp}/${Math.round(u.progress * 100)}/${u.orders[0]?.t ?? ""}${u.orders.length}/${u.making ? Math.round(u.making.progress * 100) : ""}` : "";
     const lead = u && !sim.over ? this.whose(u) : "";
-    const sig = [[...kinds].join(), lead, live, next, ctl.mode, p?.def, ctl.buildKeys, (builder ?? fac)?.id, fac?.repeat, options.map(({ def: d }) => `${queued(d) ? q(d) : ""}${pl && pl.metal < DEFS[d].metal * 0.25 ? "p" : ""}`).join()].join("|");
+    // what an enemy has on order is not for one who plays against it
+    const tells = !!u && !sim.over && (this.viewer < 0 || u.owner === this.viewer), list = tells ? u.orders.map((o) => orderText(sim, u, o)) : [];
+    const sig = [[...kinds].join(), tells, ctl.eyes, lead, live, next, list.join(), ctl.mode, p?.def, ctl.buildKeys, (builder ?? fac)?.id, fac?.repeat, options.map(({ def: d }) => `${queued(d) ? q(d) : ""}${pl && pl.metal < DEFS[d].metal * 0.25 ? "p" : ""}`).join()].join("|");
     if (sig === this.sig) return;
     this.sig = sig;
 
     const color = TEAM[sel[0]!.owner]!;
     if (u) {
       const d = type(u), making = !u.making ? "" : `${DEFS[u.making.def].from ? "Becoming a" : "Building"} ${DEFS[u.making.def].name}, ${Math.round(u.making.progress * 100)}%${next && `, then ${next}`}`;
-      const order = u.orders.length ? { move: "Moving", attackMove: "Attacking", patrol: "On patrol", attack: "Attacking", guard: "Guarding", repair: "Repairing or assisting", overcharge: "Overcharging", reclaim: "Reclaiming", build: "Building", hold: "Holding an area" }[u.orders[0]!.t] + (u.orders.length > 1 ? `, ${u.orders.length - 1} more queued` : "") : !making && u.owner === ctl.eyes && u.def.build ? "Idle" : "";
+      const order = u.orders.length ? { move: "Moving", attackMove: "Attacking", patrol: "On patrol", attack: "Attacking", guard: "Guarding", repair: "Repairing or assisting", overcharge: "Overcharging", reclaim: "Reclaiming", build: "Building", hold: "Holding an area" }[u.orders[0]!.t] + (u.orders.length > 1 && !tells ? `, ${u.orders.length - 1} more queued` : "") : !making && (tells || u.owner === ctl.eyes) && u.def.build ? "Idle" : "";
       const now = !seen ? "" : u.progress < 1 ? `Under construction, ${Math.round(u.progress * 100)}%${next && `, then ${next}`}` : [making, order].filter(Boolean).join(". "); // the Jarl goes on with its orders while it is upgraded
-      const [, , hp, does] = this.fill("info", `one ${d.id}`, () => [el("h3", { textContent: d.name }), el("p", { textContent: d.role }), el("p"), el("p")]);
+      const [, , hp, does, orders] = this.fill("info", `one ${d.id} ${u.id}`, () => [el("h3", { textContent: d.name }), el("p", { textContent: d.role }), el("p"), el("p"), el("ol")]);
       hp!.textContent = seen ? `${Math.ceil(u.hp)} of ${u.def.hp} hit points` : "Out of sight";
       does!.textContent = [now, lead && (lead === "you" ? "Follows you" : `${lead} leads it`)].filter(Boolean).join(". ");
+      if ([...orders!.children].map((e) => e.textContent).join("\n") !== list.join("\n")) orders!.replaceChildren(...list.map((t) => el("li", { textContent: t })));
     } else {
       const [title, chips] = this.fill("info", `${[...kinds.keys()].join()} ${color}`, () => [el("h3"), el("div", { className: "chips" }, ...[...kinds.keys()].map((id) => el("button", { title: `Only ${DEFS[id].name}`, onclick: () => ctl.select(ctl.selection.filter((s) => type(s).id === id).map((s) => s.id)) }, el("img", { src: iconUrl(id, color), alt: DEFS[id].name }), el("span"))))]);
       title!.textContent = `${sel.length} selected`;

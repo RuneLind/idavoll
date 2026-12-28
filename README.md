@@ -84,6 +84,7 @@ In a match it also has how many of each you have, and what you cannot make yet i
 | Two-finger click | order: move, attack, repair, reclaim |
 | Two-finger click and drag | draw the line the group forms up on |
 | Shift | add to the selection, queue orders, and see the way the selected units will take |
+| Y | always see that way without Shift, on and off. It is remembered, and is also a choice under Controls |
 | F | full screen, on and off |
 | Hold Command, and move | change the angle, when you watch or the match is over |
 
@@ -99,6 +100,8 @@ In a match it also has how many of each you have, and what you cannot make yet i
 Buttons at the right edge stand in for keys: the next idle builder, the whole army, Queue (as Shift) and Cancel or Deselect. To repair or guard a unit of your own, use the button first, as a tap alone selects it. The layout is made for a tablet. On a phone the panels cover most of the map.
 
 A mouse wheel zooms. All keys are listed under **Controls** in the match, with the zoom speed, the sound volume and mute.
+
+A unit selected alone has its orders listed in the panel, in their turn, such as "Build Solar array in F7". That goes for the units that your generals lead too, and for both sides when you watch. A long list scrolls. An enemy's orders are not listed while you play against it, unless you look through its eyes.
 
 ## Through the other side's eyes
 

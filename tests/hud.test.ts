@@ -5,6 +5,7 @@ import type { Scene3D } from "../src/render/scene.ts";
 import { DEFS, SIZES, isCommander, type DefId } from "../src/sim/defs.ts";
 import type { GameMap } from "../src/sim/map.ts";
 import { Sim, type Unit } from "../src/sim/sim.ts";
+import { sectorOf } from "../src/llm/places.ts";
 import { ALL, BOTH } from "../src/render/sight.ts";
 import { El } from "./page.ts";
 
@@ -90,7 +91,7 @@ test("the panel upgrades a factory, shows how far it has come and calls it off",
 });
 
 test("the panel upgrades the Jarl beside what he builds, says both how far that is and what he does, and tells when it is done", async () => {
-  const { s, b } = setup(), h = await panel(s, [b]), up = () => h.button("Upgrade"), two = DEFS.commander_2, says = () => { h.draw(); return $("info").children.at(-1)!.textContent; };
+  const { s, b } = setup(), h = await panel(s, [b]), up = () => h.button("Upgrade"), two = DEFS.commander_2, says = () => { h.draw(); return $("info").children[3]!.textContent; };
   expect([up().textContent, up().title.includes("goes on with all it does"), up().title.includes("makes nothing"), up().title.includes("Shift")]).toEqual([`IUpgrade${two.metal} · ${two.energy}`, true, false, false]);
   expect(h.click("Upgrade", () => { b.hp -= 50; })).toEqual(["queue commander_2 1"]);
   up().oncontextmenu!({ preventDefault() {}, shiftKey: false }); expect(h.asked.splice(0)).toEqual(["queue commander_2 -1"]);
@@ -609,4 +610,71 @@ test("the panel of an enemy building out of sight says the same before and after
   expect(before[1]).toContain(`${DEFS.land_factory.name}${DEFS.land_factory.role}Out of sight`);
   s["hurt"](v, 1e9, 0); s.step(); p.visible.fill(0);
   expect([s.get(v.id), says()]).toEqual([undefined, before]);
+});
+
+test("the panel of one unit lists what it has on order, with no more about a target than its side knows", async () => {
+  const { s, b, f } = setup(), foe = s.commander(1)!, u = s.spawn("engineer", 0, b.x + 40, b.z + 60, 1), h = await panel(s, [u]), at = sectorOf(b.x, b.z, s.map.size);
+  const list = () => { h.draw(); return $("info").children.at(-1)!.children.map((k) => k.textContent); }, text = () => { h.draw(); return $("info").textContent; };
+  expect(list()).toEqual([]); expect(text()).toContain("Idle");
+  u.orders = [{ t: "build", def: "solar", x: b.x, z: b.z }, { t: "move", x: 0, z: 0, fx: b.x, fz: b.z }, { t: "guard", target: f.id }, { t: "attack", target: foe.id }];
+  expect(list()).toEqual([`Build ${DEFS.solar.name} in ${at}`, `Move to ${at}`, `Guard ${f.def.name}`, "Attack"]); expect(text()).not.toContain("queued");
+  s.players[0]!.radar.fill(1); u.orders = [...u.orders, { t: "move", x: b.x, z: b.z }]; expect(list()[3]).toBe(`Attack towards ${sectorOf(foe.x, foe.z, s.map.size)}`);
+  s.players[0]!.visible.fill(1); u.orders = u.orders.slice(1); expect(list()[2]).toBe(`Attack ${foe.def.name}`);
+  s.players[0]!.visible.fill(0); s.players[0]!.radar.fill(0); s.players[0]!.ghosts.set(9999, { id: 9999, def: DEFS.silo, owner: 1, x: b.x, z: b.z });
+  u.orders = [{ t: "patrol", x: b.x, z: b.z }, { t: "attackMove", x: b.x, z: b.z }, { t: "hold", x: b.x, z: b.z }, { t: "repair", target: f.id }, { t: "attack", target: 9999 }];
+  expect(list()).toEqual([`Patrol to ${at}`, `Attack towards ${at}`, `Hold an area in ${at}`, `Repair or assist ${f.def.name}`, `Attack ${DEFS.silo.name}`]);
+  // all of them, and the list is not drawn anew when only something else has changed
+  u.orders = Array.from({ length: 40 }, () => ({ t: "move" as const, x: b.x, z: b.z })); expect(list().length).toBe(40);
+  const line = $("info").children.at(-1)!.children[0]; u.hp--; h.draw(); expect($("info").textContent).toContain(`${u.hp} of`); expect($("info").children.at(-1)!.children[0] === line).toBe(true);
+  // an enemy in sight keeps its orders to itself, but not from one who watches
+  foe.orders = [{ t: "move", x: b.x, z: b.z }, { t: "move", x: b.x, z: b.z }]; h.ctl.selection = [foe]; s.players[0]!.visible.fill(1); expect(list()).toEqual([]); expect(text()).toContain("Moving, 1 more queued");
+  h.ctl.overlay.viewer = ALL; expect(list().length).toBe(2); expect(text()).not.toContain("queued");
+  s.over = { winner: 0 } as typeof s.over; expect(list()).toEqual([]);
+});
+
+test("the list of orders does not tell that a remembered building has fallen", async () => {
+  const { s, b } = setup(), u = s.spawn("engineer", 0, b.x + 40, b.z + 60, 1), lost = s.spawn("solar", 1, 1000, 1000, 1), h = await panel(s, [u]), me = s.players[0]!;
+  const list = () => { h.draw(); return $("info").children.at(-1)!.children.map((k) => k.textContent); };
+  const wreck = { id: lost.id + 1000, def: DEFS.solar, x: lost.x, z: lost.z } as unknown as NonNullable<ReturnType<Sim["wrecks"]["get"]>>;
+  s.wrecks.set(wreck.id, wreck); u.orders = [{ t: "reclaim", target: wreck.id }];
+  expect(list()).toEqual([`Reclaim the wreck of ${DEFS.solar.name}`]);
+  me.ghosts.set(lost.id, { id: lost.id, def: DEFS.solar, x: lost.x, z: lost.z } as unknown as Parameters<typeof me.ghosts.set>[1]); u.hp--;
+  expect(list()).toEqual(["Reclaim"]);
+});
+
+test("the list of orders does not tell what a dot on the radar is: a tank cannot hit an aircraft, and goes there instead", async () => {
+  const { s, b } = setup(), tank = s.spawn("tank", 0, b.x - 40, b.z + 60, 1), h = await panel(s, [tank]), list = () => { h.draw(); return $("info").children.at(-1)!.children.map((k) => k.textContent); };
+  s.players[0]!.visible.fill(0); s.players[0]!.radar.fill(1);
+  const told = (["tank", "fighter"] as const).map((id) => { const dot = s.spawn(id, 1, 1000, 1000, 1); expect(s.issue(0, { c: "order", units: [tank.id], order: { t: "attack", target: dot.id } })).toBeNull(); return [tank.orders[0]!.t, ...list()]; });
+  expect(told).toEqual([["attack", `Attack towards ${sectorOf(1000, 1000, s.map.size)}`], ["attackMove", `Attack towards ${sectorOf(1000, 1000, s.map.size)}`]]);
+});
+
+test("an overcharge on a dot on the radar is listed as one, as the line above the list says", async () => {
+  const { s, b } = setup(), h = await panel(s, [b]), dot = s.spawn("tank", 1, 1000, 1000, 1); s.players[0]!.visible.fill(0); s.players[0]!.radar.fill(1);
+  expect(s.issue(0, { c: "order", units: [b.id], order: { t: "overcharge", target: dot.id } })).toBeNull(); h.draw();
+  expect($("info").textContent).toContain("Overcharging"); expect($("info").children.at(-1)!.children.map((k) => k.textContent)).toEqual(["Overcharge"]);
+});
+
+test("the list follows the orders when their number stays the same, and begins at the top for another unit of the same type", async () => {
+  const { s, b } = setup(), [one, two] = [0, 1].map((i) => s.spawn("engineer", 0, b.x + 40 + 40 * i, b.z + 60, 1)) as [Unit, Unit], h = await panel(s, [one]), ol = () => { h.draw(); return $("info").children.at(-1)!; };
+  one.orders = [{ t: "build", def: "solar", x: b.x, z: b.z }]; two.orders = [{ t: "build", def: "solar", x: b.x, z: b.z }]; const was = ol(), at = sectorOf(b.x, b.z, s.map.size);
+  one.orders = [{ t: "build", def: "radar", x: b.x, z: b.z }]; expect(ol().children[0]!.textContent).toBe(`Build ${DEFS.radar.name} in ${at}`); expect(ol() === was).toBe(true);
+  h.ctl.selection = [two]; expect(ol() === was).toBe(false); // a new one is not scrolled
+});
+
+test("Idle comes and goes at once when one looks through other eyes", async () => {
+  const { s } = setup(), c = s.commander(0)!, h = await panel(s, [c], { me: -1, side: -1, eyes: 1 }), says = () => { h.draw(); return $("info").textContent.includes("Idle"); };
+  s.players[1]!.visible.fill(1); h.ctl.overlay.viewer = 1; expect(says()).toBe(false);
+  h.ctl.overlay.viewer = ALL; h.ctl.eyes = -1; expect(says()).toBe(true);
+  h.ctl.overlay.viewer = 1; h.ctl.eyes = 1; expect(says()).toBe(false);
+  // also after the match
+  s.over = { winner: 0 } as typeof s.over; h.ctl.overlay.viewer = 0; h.ctl.eyes = 0; expect(says()).toBe(true);
+  h.ctl.overlay.viewer = ALL; h.ctl.eyes = -1; expect(says()).toBe(false);
+});
+
+test("the stops of the selected units have their numbers with Shift, with Y and for a side that somebody else plays, and else not", async () => {
+  const { s } = setup(), cam = { strategic: 0, free: 0, dist: 200, bounds: () => ({ x0: 0, z0: 0, x1: 100, z1: 100 }), project: (x: number, _y: number, z: number) => ({ x, y: z, behind: false }) }, h = await panel(s, [], {}, [], cam), said: string[] = [];
+  Object.assign(h.hud as object, { scene: { cam, plan: { legs: [], stops: [{ n: 1, t: "move", x: 100, z: 100, begun: false, next: false, ok: true, stands: [] }] } }, badge: (_x: number, _y: number, t: string) => { said.push(t); } });
+  const badges = (more: object) => { said.length = 0; Object.assign(h.ctl.overlay, { showOrders: false, routes: false, plans: false }, more); h.draw(); return said.length; };
+  expect([badges({}), badges({ routes: true }), badges({ showOrders: true }), badges({ plans: true })]).toEqual([0, 1, 1, 1]);
 });
