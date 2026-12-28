@@ -7,7 +7,7 @@ import { CRANE, PUMP, SWAY } from "../src/render/kit.ts";
 import { WRECKED } from "../src/render/material.ts";
 import { model } from "../src/render/models.ts";
 import { Routes } from "../src/render/routes.ts";
-import { Batch, Scene3D } from "../src/render/scene.ts";
+import { Batch, Scene3D, TEAM } from "../src/render/scene.ts";
 import { ALL, BOTH } from "../src/render/sight.ts";
 import { Terrain } from "../src/render/terrain.ts";
 import { Traces } from "../src/render/traces.ts";
@@ -455,9 +455,14 @@ test("how to draw is settled before the frame is drawn, from all of the time sin
 
 test("the whole way of a selected unit is on show with Shift or when the player always wants it, and for both sides when both are on show", () => {
   const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles(), us = [0, 1].map((p) => sim.commander(p)!) as [Unit, Unit];
-  const scene = staged({ sim, cam, fx, traces: new Traces(sim, fx), routes: new Routes(sim), both: new Map(), ...hands(), sketch() {} });
+  const scene = staged({ sim, cam, fx, traces: new Traces(sim, fx), routes: new Routes(sim), both: new Map<number, Routes>(), ...hands(), sketch: (id: string, _at: object, team: Color) => { sites.push(`${id} ${team.getHexString()}`); } }), sites: string[] = [];
   for (const u of us) for (const [i, d] of [60, 120].entries()) expect(sim.issue(u.owner, { c: "order", units: [u.id], order: { t: "move", x: u.x + (u.x < 1000 ? d : -d), z: u.z }, queue: i > 0 })).toBeNull();
   const stops = (viewer: number, more: object, sel: Unit[] = us) => { scene.render(1, 0.1, { viewer, selected: new Set(sel.map((u) => u.id)), hover: -1, place: null, line: null, showOrders: false, plans: false, next: [], ...more }); return scene.plan.stops.map((s) => s.n).sort(); };
   expect([stops(0, {}), stops(0, { routes: true }), stops(0, { showOrders: true })]).toEqual([[1], [1, 2], [1, 2]]); // never those of the enemy
   for (const v of [ALL, BOTH]) expect([stops(v, {}), stops(v, { routes: true }), stops(v, { showOrders: true }, [us[1]]), stops(v, { routes: true }, [])]).toEqual([[1, 1], [1, 1, 2, 2], [1, 2], []]);
+  // each side has its own, frame after frame, and what it plans has its colour
+  const own = () => [0, 1].map((p) => (scene as unknown as { both: Map<number, Routes> }).both.get(p)), was = own(); stops(ALL, { routes: true });
+  expect([own()[0] === was[0], own()[1] === was[1], was[0] !== was[1], !!was[0] && !!was[1]]).toEqual([true, true, true, true]);
+  for (const u of us) { const at = sim.findPlacement("solar", u.x, u.z + 130)!; expect(sim.issue(u.owner, { c: "order", units: [u.id], order: { t: "build", def: "solar", ...at } })).toBeNull(); }
+  sites.length = 0; stops(ALL, { routes: true }); expect(sites.sort()).toEqual(TEAM.slice(0, 2).map((c) => `solar ${new Color(c).getHexString()}`).sort());
 });

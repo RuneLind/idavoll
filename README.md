@@ -101,7 +101,7 @@ Buttons at the right edge stand in for keys: the next idle builder, the whole ar
 
 A mouse wheel zooms. All keys are listed under **Controls** in the match, with the zoom speed, the sound volume and mute.
 
-A unit selected alone has its orders listed in the panel, in their turn, such as "Build Solar array in F7". That goes for the units that your generals lead too, and for both sides when you watch. An enemy's orders are not listed while you play against it.
+A unit selected alone has its orders listed in the panel, in their turn, such as "Build Solar array in F7". That goes for the units that your generals lead too, and for both sides when you watch. A long list scrolls. An enemy's orders are not listed while you play against it, unless you look through its eyes.
 
 ## Through the other side's eyes
 

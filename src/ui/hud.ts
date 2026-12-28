@@ -57,8 +57,6 @@ const byFinger = (hint: string) => hint.replace("Click", "Tap").replace("Drag", 
 
 const ORDER_NAME: Record<Stop["t"], string> = { move: "Move", attackMove: "Attack towards", patrol: "Patrol", attack: "Attack", overcharge: "Overcharge", guard: "Guard", repair: "Repair", reclaim: "Reclaim", build: "Build", hold: "Hold area" };
 
-/** The panel lists this many orders. One more than that has the last line, and more are only counted. */
-const LISTED = 6;
 /** An order in words, with no more about its target than the side of the unit knows. */
 export function orderText(sim: Sim, u: Unit, o: Order): string {
   if (!("target" in o)) { const to = "fx" in o ? { x: o.fx ?? o.x, z: o.fz ?? o.z } : o, at = sectorOf(to.x, to.z, sim.map.size); return o.t === "build" ? `Build ${DEFS[o.def].name} in ${at}` : `${{ move: "Move to", attackMove: "Attack towards", patrol: "Patrol to", hold: "Hold an area in" }[o.t]} ${at}`; }
@@ -298,7 +296,7 @@ export class Hud {
     const live = !seen ? "unseen" : u ? `${Math.ceil(u.hp)}/${u.def.hp}/${Math.round(u.progress * 100)}/${u.orders[0]?.t ?? ""}${u.orders.length}/${u.making ? Math.round(u.making.progress * 100) : ""}` : "";
     const lead = u && !sim.over ? this.whose(u) : "";
     // what an enemy has on order is not for one who plays against it
-    const tells = !!u && !sim.over && (this.viewer < 0 || u.owner === this.viewer), all = tells ? u.orders : [], cut = all.length > LISTED + 1 ? LISTED : all.length, list = all.slice(0, cut).map((o) => orderText(sim, u!, o));
+    const tells = !!u && !sim.over && (this.viewer < 0 || u.owner === this.viewer), list = tells ? u.orders.map((o) => orderText(sim, u, o)) : [];
     const sig = [[...kinds].join(), tells, lead, live, next, list.join(), ctl.mode, p?.def, ctl.buildKeys, (builder ?? fac)?.id, fac?.repeat, options.map(({ def: d }) => `${queued(d) ? q(d) : ""}${pl && pl.metal < DEFS[d].metal * 0.25 ? "p" : ""}`).join()].join("|");
     if (sig === this.sig) return;
     this.sig = sig;
@@ -308,10 +306,10 @@ export class Hud {
       const d = type(u), making = !u.making ? "" : `${DEFS[u.making.def].from ? "Becoming a" : "Building"} ${DEFS[u.making.def].name}, ${Math.round(u.making.progress * 100)}%${next && `, then ${next}`}`;
       const order = u.orders.length ? { move: "Moving", attackMove: "Attacking", patrol: "On patrol", attack: "Attacking", guard: "Guarding", repair: "Repairing or assisting", overcharge: "Overcharging", reclaim: "Reclaiming", build: "Building", hold: "Holding an area" }[u.orders[0]!.t] + (u.orders.length > 1 && !tells ? `, ${u.orders.length - 1} more queued` : "") : !making && (tells || u.owner === ctl.eyes) && u.def.build ? "Idle" : "";
       const now = !seen ? "" : u.progress < 1 ? `Under construction, ${Math.round(u.progress * 100)}%${next && `, then ${next}`}` : [making, order].filter(Boolean).join(". "); // the Jarl goes on with its orders while it is upgraded
-      const [, , hp, does, orders] = this.fill("info", `one ${d.id}`, () => [el("h3", { textContent: d.name }), el("p", { textContent: d.role }), el("p"), el("p"), el("ol")]);
+      const [, , hp, does, orders] = this.fill("info", `one ${d.id} ${u.id}`, () => [el("h3", { textContent: d.name }), el("p", { textContent: d.role }), el("p"), el("p"), el("ol")]);
       hp!.textContent = seen ? `${Math.ceil(u.hp)} of ${u.def.hp} hit points` : "Out of sight";
       does!.textContent = [now, lead && (lead === "you" ? "Follows you" : `${lead} leads it`)].filter(Boolean).join(". ");
-      orders!.replaceChildren(...list.map((t) => el("li", { textContent: t })), ...(all.length > cut ? [el("li", { className: "more", textContent: `and ${all.length - cut} more` })] : []));
+      if ([...orders!.children].map((e) => e.textContent).join("\n") !== list.join("\n")) orders!.replaceChildren(...list.map((t) => el("li", { textContent: t }))); // or it would lose the place it was scrolled to
     } else {
       const [title, chips] = this.fill("info", `${[...kinds.keys()].join()} ${color}`, () => [el("h3"), el("div", { className: "chips" }, ...[...kinds.keys()].map((id) => el("button", { title: `Only ${DEFS[id].name}`, onclick: () => ctl.select(ctl.selection.filter((s) => type(s).id === id).map((s) => s.id)) }, el("img", { src: iconUrl(id, color), alt: DEFS[id].name }), el("span"))))]);
       title!.textContent = `${sel.length} selected`;
