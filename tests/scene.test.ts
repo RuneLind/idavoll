@@ -463,6 +463,6 @@ test("the whole way of a selected unit is on show with Shift or when the player 
   // each side has its own, frame after frame, and what it plans has its colour
   const own = () => [0, 1].map((p) => (scene as unknown as { both: Map<number, Routes> }).both.get(p)), was = own(); stops(ALL, { routes: true });
   expect([own()[0] === was[0], own()[1] === was[1], was[0] !== was[1], !!was[0] && !!was[1]]).toEqual([true, true, true, true]);
-  for (const u of us) { const at = sim.findPlacement("solar", u.x, u.z + 130)!; expect(sim.issue(u.owner, { c: "order", units: [u.id], order: { t: "build", def: "solar", ...at } })).toBeNull(); }
-  sites.length = 0; stops(ALL, { routes: true }); expect(sites.sort()).toEqual(TEAM.slice(0, 2).map((c) => `solar ${new Color(c).getHexString()}`).sort());
+  for (const u of us) { const def = u.owner ? "radar" : "solar", at = sim.findPlacement(def, u.x, u.z + 130)!; expect(sim.issue(u.owner, { c: "order", units: [u.id], order: { t: "build", def, ...at } })).toBeNull(); }
+  sites.length = 0; stops(ALL, { routes: true }); expect(sites.sort()).toEqual([`radar ${new Color(TEAM[1]!).getHexString()}`, `solar ${new Color(TEAM[0]!).getHexString()}`]);
 });

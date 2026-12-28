@@ -62,7 +62,7 @@ export function orderText(sim: Sim, u: Unit, o: Order): string {
   if (!("target" in o)) { const to = "fx" in o ? { x: o.fx ?? o.x, z: o.fz ?? o.z } : o, at = sectorOf(to.x, to.z, sim.map.size); return o.t === "build" ? `Build ${DEFS[o.def].name} in ${at}` : `${{ move: "Move to", attackMove: "Attack towards", patrol: "Patrol to", hold: "Hold an area in" }[o.t]} ${at}`; }
   if (o.t === "reclaim") { const w = sim.wrecks.get(o.target); return w && !secret(sim, u.owner, w) ? `Reclaim the wreck of ${w.def.name}` : "Reclaim"; }
   const v = sim.get(o.target), name = v && sim.sees(u.owner, v) ? v.def.name : sim.players[u.owner]!.ghosts.get(o.target)?.def.name ?? "";
-  if (!name && v && sim.detects(u.owner, v)) return `${ORDER_NAME.attackMove} ${sectorOf(v.x, v.z, sim.map.size)}`; // a dot on the radar. The match gives this order to those that cannot hit what it is, so with other words for the rest one would learn it
+  if (o.t === "attack" && !name && v && sim.detects(u.owner, v)) return `${ORDER_NAME.attackMove} ${sectorOf(v.x, v.z, sim.map.size)}`; // a dot on the radar. The match gives this order to those that cannot hit what it is, so with other words for the rest one would learn it
   return `${o.t === "repair" ? "Repair or assist" : ORDER_NAME[o.t]} ${name}`.trim();
 }
 
@@ -297,7 +297,7 @@ export class Hud {
     const lead = u && !sim.over ? this.whose(u) : "";
     // what an enemy has on order is not for one who plays against it
     const tells = !!u && !sim.over && (this.viewer < 0 || u.owner === this.viewer), list = tells ? u.orders.map((o) => orderText(sim, u, o)) : [];
-    const sig = [[...kinds].join(), tells, lead, live, next, list.join(), ctl.mode, p?.def, ctl.buildKeys, (builder ?? fac)?.id, fac?.repeat, options.map(({ def: d }) => `${queued(d) ? q(d) : ""}${pl && pl.metal < DEFS[d].metal * 0.25 ? "p" : ""}`).join()].join("|");
+    const sig = [[...kinds].join(), tells, ctl.eyes, lead, live, next, list.join(), ctl.mode, p?.def, ctl.buildKeys, (builder ?? fac)?.id, fac?.repeat, options.map(({ def: d }) => `${queued(d) ? q(d) : ""}${pl && pl.metal < DEFS[d].metal * 0.25 ? "p" : ""}`).join()].join("|");
     if (sig === this.sig) return;
     this.sig = sig;
 
@@ -309,7 +309,7 @@ export class Hud {
       const [, , hp, does, orders] = this.fill("info", `one ${d.id} ${u.id}`, () => [el("h3", { textContent: d.name }), el("p", { textContent: d.role }), el("p"), el("p"), el("ol")]);
       hp!.textContent = seen ? `${Math.ceil(u.hp)} of ${u.def.hp} hit points` : "Out of sight";
       does!.textContent = [now, lead && (lead === "you" ? "Follows you" : `${lead} leads it`)].filter(Boolean).join(". ");
-      if ([...orders!.children].map((e) => e.textContent).join("\n") !== list.join("\n")) orders!.replaceChildren(...list.map((t) => el("li", { textContent: t }))); // or it would lose the place it was scrolled to
+      if ([...orders!.children].map((e) => e.textContent).join("\n") !== list.join("\n")) orders!.replaceChildren(...list.map((t) => el("li", { textContent: t })));
     } else {
       const [title, chips] = this.fill("info", `${[...kinds.keys()].join()} ${color}`, () => [el("h3"), el("div", { className: "chips" }, ...[...kinds.keys()].map((id) => el("button", { title: `Only ${DEFS[id].name}`, onclick: () => ctl.select(ctl.selection.filter((s) => type(s).id === id).map((s) => s.id)) }, el("img", { src: iconUrl(id, color), alt: DEFS[id].name }), el("span"))))]);
       title!.textContent = `${sel.length} selected`;

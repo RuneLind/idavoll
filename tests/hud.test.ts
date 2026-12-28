@@ -623,7 +623,7 @@ test("the panel of one unit lists what it has on order, with no more about a tar
   s.players[0]!.visible.fill(0); s.players[0]!.radar.fill(0); s.players[0]!.ghosts.set(9999, { id: 9999, def: DEFS.silo, owner: 1, x: b.x, z: b.z });
   u.orders = [{ t: "patrol", x: b.x, z: b.z }, { t: "attackMove", x: b.x, z: b.z }, { t: "hold", x: b.x, z: b.z }, { t: "repair", target: f.id }, { t: "attack", target: 9999 }];
   expect(list()).toEqual([`Patrol to ${at}`, `Attack towards ${at}`, `Hold an area in ${at}`, `Repair or assist ${f.def.name}`, `Attack ${DEFS.silo.name}`]);
-  // all of them, and the list is not drawn anew when only something else has changed, or it would lose its place
+  // all of them, and the list is not drawn anew when only something else has changed
   u.orders = Array.from({ length: 40 }, () => ({ t: "move" as const, x: b.x, z: b.z })); expect(list().length).toBe(40);
   const line = $("info").children.at(-1)!.children[0]; u.hp--; h.draw(); expect($("info").textContent).toContain(`${u.hp} of`); expect($("info").children.at(-1)!.children[0] === line).toBe(true);
   // an enemy in sight keeps its orders to itself, but not from one who watches
@@ -649,11 +649,27 @@ test("the list of orders does not tell what a dot on the radar is: a tank cannot
   expect(told).toEqual([["attack", `Attack towards ${sectorOf(1000, 1000, s.map.size)}`], ["attackMove", `Attack towards ${sectorOf(1000, 1000, s.map.size)}`]]);
 });
 
+test("an overcharge on a dot on the radar is listed as one, as the line above the list says", async () => {
+  const { s, b } = setup(), h = await panel(s, [b]), dot = s.spawn("tank", 1, 1000, 1000, 1); s.players[0]!.visible.fill(0); s.players[0]!.radar.fill(1);
+  expect(s.issue(0, { c: "order", units: [b.id], order: { t: "overcharge", target: dot.id } })).toBeNull(); h.draw();
+  expect($("info").textContent).toContain("Overcharging"); expect($("info").children.at(-1)!.children.map((k) => k.textContent)).toEqual(["Overcharge"]);
+});
+
+test("the list follows the orders when their number stays the same, and begins at the top for another unit of the same type", async () => {
+  const { s, b } = setup(), [one, two] = [0, 1].map((i) => s.spawn("engineer", 0, b.x + 40 + 40 * i, b.z + 60, 1)) as [Unit, Unit], h = await panel(s, [one]), ol = () => { h.draw(); return $("info").children.at(-1)!; };
+  one.orders = [{ t: "build", def: "solar", x: b.x, z: b.z }]; two.orders = [{ t: "build", def: "solar", x: b.x, z: b.z }]; const was = ol(), at = sectorOf(b.x, b.z, s.map.size);
+  one.orders = [{ t: "build", def: "radar", x: b.x, z: b.z }]; expect(ol().children[0]!.textContent).toBe(`Build ${DEFS.radar.name} in ${at}`); expect(ol() === was).toBe(true);
+  h.ctl.selection = [two]; expect(ol() === was).toBe(false); // a new one is not scrolled
+});
+
 test("Idle comes and goes at once when one looks through other eyes", async () => {
   const { s } = setup(), c = s.commander(0)!, h = await panel(s, [c], { me: -1, side: -1, eyes: 1 }), says = () => { h.draw(); return $("info").textContent.includes("Idle"); };
   s.players[1]!.visible.fill(1); h.ctl.overlay.viewer = 1; expect(says()).toBe(false);
   h.ctl.overlay.viewer = ALL; h.ctl.eyes = -1; expect(says()).toBe(true);
   h.ctl.overlay.viewer = 1; h.ctl.eyes = 1; expect(says()).toBe(false);
+  // also after the match
+  s.over = { winner: 0 } as typeof s.over; h.ctl.overlay.viewer = 0; h.ctl.eyes = 0; expect(says()).toBe(true);
+  h.ctl.overlay.viewer = ALL; h.ctl.eyes = -1; expect(says()).toBe(false);
 });
 
 test("the stops of the selected units have their numbers with Shift, with Y and for a side that somebody else plays, and else not", async () => {
