@@ -80,7 +80,7 @@ In a match it also has how many of each you have, and what you cannot make yet i
 | Pinch | zoom at the cursor, from one tank to the whole map |
 | Two-finger scroll | pan (can be set to zoom under Controls) |
 | Space | overview, and back down to the cursor |
-| Click, drag | select, box select |
+| Click, drag | select, box select. Rings show how far the selected units shoot (orange) and how far their radars reach (blue), for up to 40 units |
 | Two-finger click | order: move, attack, repair, reclaim |
 | Two-finger click and drag | draw the line the group forms up on |
 | Shift | add to the selection, queue orders, and see the way the selected units will take |
