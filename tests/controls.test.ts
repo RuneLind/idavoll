@@ -19,7 +19,7 @@ async function hands(s: Sim, sel: Unit[], side = 0, seen?: StrategicCamera) {
   const { Controls } = await import("../src/input/controls.ts"), canvas = target(), heard: string[] = [], went: string[] = [];
   const cam = seen ?? { unitsPerPixel: 1, pick: (x: number, z: number) => ({ x, z }), project: (x: number, _: number, z: number) => ({ x, y: z, behind: false, scale: 1 }), bounds: () => ({ x0: 0, z0: 0, x1: s.map.size.world, z1: s.map.size.world }), pan: (x: number, y: number) => went.push(`pan ${x} ${y}`), zoom: (f: number, x?: number, y?: number) => went.push(`zoom ${f} at ${x ?? "the"} ${y ?? "middle"}`),
     orbit: (x: number, y: number) => went.push(`turn ${x} ${y}`), straighten: () => went.push("straight"), free: 0, dist: 200, w: 800, h: 600 };
-  const c = new Controls(s, { cam } as unknown as Scene3D, canvas as unknown as HTMLCanvasElement, side, { scroll: "pan", zoomSpeed: 1 }, { speed() {}, pause() {}, help: () => heard.push("help"), tree: () => heard.push("tree"), full: () => heard.push("full"), changed() {}, sound: (id) => heard.push(id) });
+  const c = new Controls(s, { cam } as unknown as Scene3D, canvas as unknown as HTMLCanvasElement, side, { scroll: "pan", zoomSpeed: 1 }, { speed() {}, pause() {}, help: () => heard.push("help"), tree: () => heard.push("tree"), full: () => heard.push("full"), changed() {}, keep() {}, sound: (id) => heard.push(id) });
   last?.dispose(); last = c; // or those of the test before would hear the same keys
   c.select(sel.map((u) => u.id));
   const press = (e: object) => { canvas.emit("pointerdown", e); win.emit("pointerdown", e); }; // as on a page, the window hears it too, after the map
@@ -904,6 +904,15 @@ describe("through the eyes of the other side", () => {
     const seen: number[] = [];
     for (let i = 0; i < 3; i++) { press("v"); seen.push(h.c.overlay.viewer); }
     expect(seen).toEqual([0, 1, -1]);
+  });
+
+  test("Y keeps the routes on show, for who plays and who watches, and a click then still replaces the orders", async () => {
+    for (const side of [0, -1]) {
+      const { s, e } = setup(), h = await hands(s, [e], side), on = () => { h.c.update(0.01); return h.c.overlay.routes; };
+      expect(on()).toBe(false); press("y", { ctrlKey: true }); expect(on()).toBe(false);
+      press("y"); expect([on(), h.c.overlay.showOrders, h.c.overlay.next]).toEqual([true, false, []]);
+      press("y"); expect(on()).toBe(false);
+    }
   });
 
   test("who only watches turns the fog on and off with O, and it is as it was when one comes back to both sides", async () => {

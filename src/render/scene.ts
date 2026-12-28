@@ -65,6 +65,8 @@ export interface Overlay {
   line: { x: number; z: number }[] | null;
   /** Shift is held: show every queued order, not only the current one */
   showOrders: boolean;
+  /** the player wants to see every queued order of the selected units all the time */
+  routes?: boolean;
   /** somebody else plays the viewer's side: show all it has on order, or that of the selected units */
   plans: boolean;
   /** what the next click would add to the queue */
@@ -165,6 +167,8 @@ export class Scene3D {
   private sun = new THREE.DirectionalLight(0xffefd8, 4.9);
   private terrain: Terrain;
   private routes: Routes;
+  /** one for each side while both are on show: each knows other buildings, and would throw away the ways of the other */
+  private both = new Map<number, Routes>();
   private bands: Bands;
   /** the routes on screen, for the stop badges */
   plan: Plan = { legs: [], stops: [] };
@@ -534,19 +538,23 @@ export class Scene3D {
     }
   }
 
-  /** The way ahead of the selected units: all of it with Shift held, else a faint line to the current order. For a side that somebody else plays always all of it, and of every unit when none is selected. */
+  /** The way ahead of the selected units: all of it with Shift held or when the player always wants it, else a faint line to the current order. For a side that somebody else plays always all of it, and of every unit when none is selected. */
   private drawRoutes(ov: Overlay, near: boolean): void {
-    let mine: Unit[] = [];
-    const full = ov.showOrders || ov.plans;
-    for (const id of ov.selected) { const u = this.sim.get(id); if (u && u.owner === ov.viewer) mine.push(u); }
-    if (ov.plans && !mine.length) mine = this.sim.units.filter((u) => u.owner === ov.viewer && !u.dead);
-    this.plan = this.routes.plan(ov.viewer, mine, full ? ov.next : [], full);
+    const full = ov.showOrders || ov.plans || !!ov.routes, sides = new Map<number, Unit[]>();
+    for (const id of ov.selected) { const u = this.sim.get(id); if (!u || (ov.viewer >= 0 && u.owner !== ov.viewer)) continue; const us = sides.get(u.owner); if (us) us.push(u); else sides.set(u.owner, [u]); }
+    if (ov.plans && !sides.size) sides.set(ov.viewer, this.sim.units.filter((u) => u.owner === ov.viewer && !u.dead));
+    const plans = [...sides].map(([side, us]) => {
+      let r = ov.viewer < 0 ? this.both.get(side) : this.routes;
+      if (!r) this.both.set(side, (r = new Routes(this.sim)));
+      return { side, ...r.plan(side, us, ov.viewer < 0 ? [] : ov.next, full) };
+    });
+    this.plan = { legs: plans.flatMap((p) => p.legs), stops: plans.flatMap((p) => p.stops) };
     const px = this.cam.unitsPerPixel;
     this.bands.begin(this.time, Math.max(full ? 4.2 : 1.3, px * (full ? 7 : 2)), px, full);
     for (const l of this.plan.legs) this.bands.put(l, ORDER_COLOR[l.t]);
     if (full) for (const s of this.plan.stops) for (const p of s.stands) this.bands.link(p, s, ORDER_COLOR[s.t]);
     this.bands.end();
-    if (full) for (const s of this.plan.stops) if (s.def && !s.next && !s.begun) this.sketch(s.def, s, teamColor[ov.viewer]!, ORDER_COLOR.build, near);
+    if (full) for (const { side, stops } of plans) for (const s of stops) if (s.def && !s.next && !s.begun) this.sketch(s.def, s, teamColor[side]!, ORDER_COLOR.build, near);
   }
 
   /** How far the selected units shoot, and how far their radars reach. Nothing for a crowd: its rings would cover the map. */

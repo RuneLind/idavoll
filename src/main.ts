@@ -33,7 +33,7 @@ interface Setup { sides: [Side, Side]; seed: number; size: SizeName; outset: Out
 /** The code this page was made from. Bun's development server changes a page piece by piece, and then nobody knows. */
 const VERSION = import.meta.hot ? "unknown" : version();
 
-const prefs = load<WheelPrefs & SoundPrefs>("prefs", { scroll: "pan", zoomSpeed: 1, volume: 0.7, muted: false });
+const prefs = load<WheelPrefs & SoundPrefs & { routes: boolean }>("prefs", { routes: false, scroll: "pan", zoomSpeed: 1, volume: 0.7, muted: false });
 const sound = new Sound(prefs);
 const shown = new Shown(document);
 const side = (who: Who): Side => ({ who, level: "normal", model: "claude-opus-5-6", effort: "low", style: "", gap: 5 });
@@ -140,7 +140,7 @@ class Match {
     });
     this.scene = new Scene3D(canvas, this.sim);
     this.ctl = new Controls(this.sim, this.scene, canvas, me, prefs, {
-      speed: (d) => this.setSpeed(d), pause: () => this.togglePause(), help: () => openHelp(), tree: () => toggleTree(), full: toggleFull, changed: () => {}, sound: (id) => sound.play(id),
+      speed: (d) => this.setSpeed(d), pause: () => this.togglePause(), help: () => openHelp(), tree: () => toggleTree(), full: toggleFull, changed: () => {}, keep: () => save("prefs", prefs), sound: (id) => sound.play(id),
     });
     this.ending = new Ending(this.ctl, () => this.finish());
     this.hud = new Hud(this.sim, this.scene, this.ctl, this.models, names, this.history);
@@ -225,7 +225,7 @@ async function saveRecording(): Promise<void> {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
-function openHelp(): void { $<HTMLSelectElement>("pref-scroll").value = prefs.scroll; $<HTMLInputElement>("pref-zoom").value = String(prefs.zoomSpeed); $<HTMLInputElement>("pref-volume").value = String(prefs.volume); $<HTMLInputElement>("pref-mute").checked = prefs.muted; $<HTMLDialogElement>("controls").showModal(); }
+function openHelp(): void { $<HTMLSelectElement>("pref-scroll").value = prefs.scroll; $<HTMLInputElement>("pref-zoom").value = String(prefs.zoomSpeed); $<HTMLInputElement>("pref-volume").value = String(prefs.volume); $<HTMLInputElement>("pref-mute").checked = prefs.muted; $<HTMLInputElement>("pref-routes").checked = prefs.routes; $<HTMLDialogElement>("controls").showModal(); }
 
 const tree = new Tree($<HTMLDialogElement>("tree"));
 /** Opens the tech tree, or closes it. In a match it is about the side whose eyes one sees through. With both sides on show it is about one's own, or about nobody when one only watches. It begins with the type that is selected, but not with one of another side than it is about: what is remembered of a building may have become something else. */
@@ -259,6 +259,7 @@ $("end-save").onclick = $("menu-save").onclick = () => void saveRecording();
 $("end-menu").onclick = () => { $<HTMLDialogElement>("end").close(); showMenu(); };
 $<HTMLSelectElement>("pref-scroll").onchange = (e) => { prefs.scroll = (e.target as HTMLSelectElement).value as WheelPrefs["scroll"]; save("prefs", prefs); };
 $<HTMLInputElement>("pref-zoom").oninput = (e) => { prefs.zoomSpeed = Number((e.target as HTMLInputElement).value); save("prefs", prefs); };
+$<HTMLInputElement>("pref-routes").onchange = (e) => { prefs.routes = (e.target as HTMLInputElement).checked; save("prefs", prefs); };
 const soundPref = () => { save("prefs", prefs); sound.unlock(); sound.apply(); sound.play("order"); };
 $<HTMLInputElement>("pref-volume").oninput = (e) => { prefs.volume = Number((e.target as HTMLInputElement).value); soundPref(); };
 $<HTMLInputElement>("pref-mute").onchange = (e) => { prefs.muted = (e.target as HTMLInputElement).checked; soundPref(); };

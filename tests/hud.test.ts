@@ -5,6 +5,7 @@ import type { Scene3D } from "../src/render/scene.ts";
 import { DEFS, SIZES, isCommander, type DefId } from "../src/sim/defs.ts";
 import type { GameMap } from "../src/sim/map.ts";
 import { Sim, type Unit } from "../src/sim/sim.ts";
+import { sectorOf } from "../src/llm/places.ts";
 import { ALL, BOTH } from "../src/render/sight.ts";
 import { El } from "./page.ts";
 
@@ -90,7 +91,7 @@ test("the panel upgrades a factory, shows how far it has come and calls it off",
 });
 
 test("the panel upgrades the Jarl beside what he builds, says both how far that is and what he does, and tells when it is done", async () => {
-  const { s, b } = setup(), h = await panel(s, [b]), up = () => h.button("Upgrade"), two = DEFS.commander_2, says = () => { h.draw(); return $("info").children.at(-1)!.textContent; };
+  const { s, b } = setup(), h = await panel(s, [b]), up = () => h.button("Upgrade"), two = DEFS.commander_2, says = () => { h.draw(); return $("info").children[3]!.textContent; };
   expect([up().textContent, up().title.includes("goes on with all it does"), up().title.includes("makes nothing"), up().title.includes("Shift")]).toEqual([`IUpgrade${two.metal} · ${two.energy}`, true, false, false]);
   expect(h.click("Upgrade", () => { b.hp -= 50; })).toEqual(["queue commander_2 1"]);
   up().oncontextmenu!({ preventDefault() {}, shiftKey: false }); expect(h.asked.splice(0)).toEqual(["queue commander_2 -1"]);
@@ -609,4 +610,19 @@ test("the panel of an enemy building out of sight says the same before and after
   expect(before[1]).toContain(`${DEFS.land_factory.name}${DEFS.land_factory.role}Out of sight`);
   s["hurt"](v, 1e9, 0); s.step(); p.visible.fill(0);
   expect([s.get(v.id), says()]).toEqual([undefined, before]);
+});
+
+test("the panel of one unit lists what it has on order, with no more about a target than its side knows", async () => {
+  const { s, b, f } = setup(), foe = s.commander(1)!, u = s.spawn("engineer", 0, b.x + 40, b.z + 60, 1), h = await panel(s, [u]), at = sectorOf(b.x, b.z, s.map.size);
+  const list = () => { h.draw(); return $("info").children.at(-1)!.children.map((k) => k.textContent); }, text = () => { h.draw(); return $("info").textContent; };
+  expect(list()).toEqual([]); expect(text()).toContain("Idle");
+  u.orders = [{ t: "build", def: "solar", x: b.x, z: b.z }, { t: "move", x: 0, z: 0, fx: b.x, fz: b.z }, { t: "guard", target: f.id }, { t: "attack", target: foe.id }];
+  expect(list()).toEqual([`Build ${DEFS.solar.name} in ${at}`, `Move to ${at}`, `Guard ${f.def.name}`, "Attack"]); expect(text()).not.toContain("queued");
+  s.players[0]!.radar.fill(1); u.orders = [...u.orders, { t: "move", x: b.x, z: b.z }]; expect(list()[3]).toBe("Attack a dot on the radar");
+  s.players[0]!.visible.fill(1); u.orders = u.orders.slice(1); expect(list()[2]).toBe(`Attack ${foe.def.name}`);
+  const some = (n: number) => { u.orders = Array.from({ length: n }, () => ({ t: "move" as const, x: b.x, z: b.z })); return list(); };
+  expect([some(7).length, some(7).at(-1), some(8).length, some(8).at(-1)]).toEqual([7, `Move to ${at}`, 7, "and 2 more"]);
+  // an enemy in sight keeps its orders to itself, but not from one who watches
+  foe.orders = [{ t: "move", x: b.x, z: b.z }, { t: "move", x: b.x, z: b.z }]; h.ctl.selection = [foe]; expect(list()).toEqual([]);
+  h.ctl.overlay.viewer = ALL; expect(list().length).toBe(2);
 });

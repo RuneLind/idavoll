@@ -53,7 +53,7 @@ export function factoryMenu(sel: Unit[], me: number): { maker: Unit; choices: Ch
 /** Does somebody write to a model, whoever leads it? The keys are theirs then, also while another window has them. */
 export const writing = (): boolean => !!document.activeElement?.closest("#hud input[type=text]");
 
-export interface Hooks { speed(step: number): void; pause(): void; help(): void; tree(): void; full(): void; changed(): void; sound(id: SoundId): void }
+export interface Hooks { speed(step: number): void; pause(): void; help(): void; tree(): void; full(): void; changed(): void; /** the player has set something here that is to be kept */ keep(): void; sound(id: SoundId): void }
 
 /** Mouse, touchpad, fingers and keyboard for the human side (or for a spectator, who can only look). */
 export class Controls {
@@ -99,7 +99,7 @@ export class Controls {
   });
 
   /** @param side the side the human plays, or -1 for one who only watches */
-  constructor(private sim: Sim, private scene: Scene3D, private canvas: HTMLCanvasElement, readonly side: number, private prefs: WheelPrefs, private hooks: Hooks) {
+  constructor(private sim: Sim, private scene: Scene3D, private canvas: HTMLCanvasElement, readonly side: number, private prefs: WheelPrefs & { /** are the routes of the selected units on show without Shift? */ routes?: boolean }, private hooks: Hooks) {
     this.graphs = side < 0;
     this.overlay = { viewer: side, selected: new Set(), hover: 0, place: null, line: null, showOrders: false, plans: false, next: [] };
     const o = { signal: this.off.signal }, np = { signal: this.off.signal, passive: false };
@@ -207,6 +207,7 @@ export class Controls {
     this.overlay.hover = over?.id ?? 0;
     if (this.overlay.place) { if (this.finger && !this.down && !this.missed) this.overlay.place.at = this.overlay.place.ok = []; else this.preview(); }
     this.overlay.line = this.stroke && !this.mode && !this.overlay.place && this.liners().length > 1 ? this.stroke : null; // if letting go now would use it
+    this.overlay.routes = !!this.prefs.routes;
     this.overlay.next = this.overlay.showOrders ? this.upcoming() : [];
     this.overlay.area = this.mode === "hold" && this.onMap && !this.finger ? this.modeOrder(this.mx, this.my) : null;
   }
@@ -513,6 +514,7 @@ export class Controls {
     if (k === "?") return this.help();
     if (k === "u" && plain) return this.tree();
     if (k === "f" && !this.buildKeys && plain) return this.hooks.full();
+    if (k === "y" && plain) { this.prefs.routes = !this.prefs.routes; return this.hooks.keep(); }
     if (k === "j") return this.hooks.speed(-1);
     if (k === "k") return this.hooks.pause();
     if (k === "l") return this.hooks.speed(1);

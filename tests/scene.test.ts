@@ -383,7 +383,7 @@ test("the metal under an extractor nobody has found looks as free from above as 
 
 test("a bar is as long as its unit is large in the picture, also from a low angle, where those far away have none", () => {
   const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles(), bars: { x: number; z: number; long: number; up: number }[] = [];
-  const scene = staged({ sim, cam, fx, traces: new Traces(sim, fx), routes: new Routes(sim), ...hands(), quality: { budget: 1e6, sharp: 1 }, bars: { begin: () => { bars.length = 0; }, end: () => {}, put: (x: number, _y: number, z: number, _c: unknown, _k: number, long: number, up: number) => bars.push({ x, z, long, up }) } });
+  const scene = staged({ sim, cam, fx, traces: new Traces(sim, fx), routes: new Routes(sim), both: new Map(), ...hands(), quality: { budget: 1e6, sharp: 1 }, bars: { begin: () => { bars.length = 0; }, end: () => {}, put: (x: number, _y: number, z: number, _c: unknown, _k: number, long: number, up: number) => bars.push({ x, z, long, up }) } });
   cam.w = 1440; cam.h = 860; cam.jump(1024, 1000, 200);
   const at = (dz: number) => { const u = sim.spawn("tank", 0, 1024, 1000 + dz, 1); u.hp *= 0.5; return u; }, near = at(100), middle = at(0), away = at(-300), far = at(-850), all = [near, middle, away, far];
   const look = (selected: Unit[] = []) => { draw(scene, -1, false, selected.map((u) => u.id)); return all.map((u) => bars.find((b) => b.z === u.z)?.long); }, wide = (u: Unit) => { const y = sim.height(u.x, u.z), k = u.def.radius; return cam.project(u.x + k, y, u.z).x - cam.project(u.x, y, u.z).x; };
@@ -451,4 +451,13 @@ test("how to draw is settled before the frame is drawn, from all of the time sin
   const ov = { viewer: ALL, selected: new Set<number>(), hover: -1, place: null, line: null, showOrders: false, plans: false, next: [] };
   scene.render(1, 0.1, ov, { all: 0.3, page: 0.02, seen: true }); scene.render(1, 0.1, ov, { all: 0.1, page: 0.01, seen: false });
   expect(did).toEqual([[0.3, 0.02, true], look, "drawn", [0.1, 0.01, false], "drawn"]);
+});
+
+test("the whole way of a selected unit is on show with Shift or when the player always wants it, and for both sides when both are on show", () => {
+  const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles(), us = [0, 1].map((p) => sim.commander(p)!) as [Unit, Unit];
+  const scene = staged({ sim, cam, fx, traces: new Traces(sim, fx), routes: new Routes(sim), both: new Map(), ...hands(), sketch() {} });
+  for (const u of us) for (const [i, d] of [60, 120].entries()) expect(sim.issue(u.owner, { c: "order", units: [u.id], order: { t: "move", x: u.x + (u.x < 1000 ? d : -d), z: u.z }, queue: i > 0 })).toBeNull();
+  const stops = (viewer: number, more: object, sel: Unit[] = us) => { scene.render(1, 0.1, { viewer, selected: new Set(sel.map((u) => u.id)), hover: -1, place: null, line: null, showOrders: false, plans: false, next: [], ...more }); return scene.plan.stops.map((s) => s.n).sort(); };
+  expect([stops(0, {}), stops(0, { routes: true }), stops(0, { showOrders: true })]).toEqual([[1], [1, 2], [1, 2]]); // never those of the enemy
+  for (const v of [ALL, BOTH]) expect([stops(v, {}), stops(v, { routes: true }), stops(v, { showOrders: true }, [us[1]]), stops(v, { routes: true }, [])]).toEqual([[1, 1], [1, 1, 2, 2], [1, 2], []]);
 });
