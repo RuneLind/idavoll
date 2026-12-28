@@ -399,7 +399,8 @@ test("the choice to see all plans is there for who plays and who watches, and go
     const { s } = setup(), h = await panel(s, [], { ...more, routes: false, setRoutes: (on: boolean) => { h.asked.push(`routes ${on}`); } }), label = $("view").children.find((e) => e.className === "plans")!, b = label.children[0]!;
     expect([label.hidden, label.textContent, b.checked]).toEqual([false, "Show all plans", false]);
     b.checked = true; b.onchange!(); expect(h.asked.splice(0)).toEqual(["routes true"]);
-    b.checked = false; Object.assign(h.ctl, { routes: true }); h.draw(); expect(b.checked).toBe(true); Object.assign(h.ctl, { routes: false }); h.draw(); expect(b.checked).toBe(false);
+    b.checked = false; Object.assign(h.ctl, { routes: true }); h.draw(); expect(b.checked).toBe(true); Object.assign(h.ctl, { routes: false }); h.draw(); expect([b.checked, b.disabled]).toEqual([false, false]);
+    Object.assign(h.ctl.overlay, { plans: true }); h.draw(); expect([b.checked, b.disabled]).toEqual([true, true]); // of a side that somebody else plays they are always on show
   }
 });
 

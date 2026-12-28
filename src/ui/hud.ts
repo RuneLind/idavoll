@@ -169,7 +169,7 @@ export class Hud {
     for (const { v, b } of this.looks) b.hidden = !ctl.views.includes(v);
     this.opts.hidden = !ctl.open;
     this.fog.checked = ctl.overlay.viewer !== ALL; this.fog.disabled = ctl.overlay.viewer >= 0; // a side always has its own fog
-    this.chart.checked = ctl.graphs; this.routes.checked = ctl.routes;
+    this.chart.checked = ctl.graphs; this.routes.checked = ctl.routes || ctl.overlay.plans; this.routes.disabled = ctl.overlay.plans; // those of a side that somebody else plays are always on show
     this.angle.back.hidden = !(this.angle.tip.hidden = this.scene.cam.free > 0);
     $("graphs").hidden = !ctl.open || !ctl.graphs;
     if (ctl.open && ctl.graphs) this.graphs.draw();

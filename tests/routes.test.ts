@@ -757,3 +757,21 @@ test("the way of each unit starts at that unit, also when others with other orde
   us.forEach((u, i) => { u.orders = [{ t: "move", x: 600 + 300 * i, z: 1000 }]; }); expect(starts()).toEqual([0, 1, 2]);
   for (const u of us) u.orders = [{ t: "move", x: 900, z: 1000 }]; expect(starts()).toEqual([1]);
 });
+
+test("the way to the second order starts at its own unit too, when the first is done on the spot, is gone, or has no way there", () => {
+  const s = new Sim(7, [{ name: "a" }, { name: "b" }]), c = s.commander(0)!, us = [0, 1, 2].map((i) => s.spawn("engineer", 0, c.x - 40 + 40 * i, c.z + 70, 1)), routes = new Routes(s), far = (i: number): Order => ({ t: "move", x: 600 + 300 * i, z: 1000 });
+  routes.budget = 1e6;
+  const main = s.nav.field(s.nav.cell(us[0]!.x, us[0]!.z)), isle = s.nav.center([...s.map.blocked.keys()].find((i) => !s.map.blocked[i] && !s.nav.reachable(main, s.nav.center(i).x, s.nav.center(i).z))!);
+  const starts = (first: (u: Unit) => Order, then = far) => { us.forEach((u, i) => { u.orders = [first(u), then(i)]; }); return routes.plan(0, us, [], true).legs.filter((l) => l.ok && length(l) > 100).map((l) => us.findIndex((u) => Math.hypot(u.x - l.pts[0]!, u.z - l.pts[1]!) < 1)).sort(); };
+  expect(starts((u) => ({ t: "build", def: "solar", x: u.x, z: u.z + 30 }))).toEqual([0, 1, 2]);
+  expect(starts((u) => ({ t: "build", def: "solar", x: u.x, z: u.z + 30 }), (i) => ({ t: "build", def: "radar", x: 600 + 300 * i, z: 1000 }))).toEqual([0, 1, 2]);
+  expect(starts(() => ({ t: "attack", target: 99999 }))).toEqual([0, 1, 2]);
+  const near = s.spawn("tank", 0, us[1]!.x, us[1]!.z + 12, 1); expect(starts(() => ({ t: "guard", target: near.id }))).toEqual([0, 1, 2]);
+  expect(starts(() => ({ t: "repair", target: near.id }))).toEqual([0, 1, 2]); // nothing is broken there
+  expect(starts(() => ({ t: "build", def: "solar", ...isle }))).toEqual([0, 1, 2]);
+  // those who go to one place set off from the middle of them all, though one is to attack on its way
+  expect(new Set(starts(() => ({ t: "attack", target: 99999 }), (i) => ({ t: i === 2 ? "attackMove" : "move", x: 900, z: 1000 })))).toEqual(new Set([1]));
+  expect(starts(() => ({ t: "guard", target: c.id }))).toEqual([-1, -1, -1]); // these first go to the commander together, and set off from there
+  expect(starts(() => ({ t: "move", ...isle }))).toEqual([0, 1, 2]);
+  expect(starts((u) => ({ t: "build", def: "solar", x: u.x, z: u.z + 30 }), () => far(1))).toEqual([0, 1, 2]); // each has built its own, so each has a way of its own, also to a place they share
+});

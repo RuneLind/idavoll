@@ -542,14 +542,14 @@ export class Scene3D {
   private drawRoutes(ov: Overlay, near: boolean): void {
     const full = ov.showOrders || ov.plans || !!ov.routes, sides = new Map<number, Unit[]>();
     for (const id of ov.selected) { const u = this.sim.get(id); if (!u || (ov.viewer >= 0 && u.owner !== ov.viewer)) continue; const us = sides.get(u.owner); if (us) us.push(u); else sides.set(u.owner, [u]); }
-    // selected ones that have nothing to do, as the commander at the start, do not hide what the others are at
-    const chosen = sides.size > 0 && (ov.next.length > 0 || [...sides.values()].some((us) => us.some((u) => u.orders.length > 0 || u.rally)));
-    if ((ov.plans || (ov.routes && !this.sim.over)) && !chosen) for (const p of this.sim.players) if (ov.viewer < 0 || p.id === ov.viewer) sides.set(p.id, this.sim.units.filter((u) => u.owner === p.id && !u.dead));
-    const plans = [...sides].map(([side, us]) => {
+    const draw = (side: number, us: Unit[], next: Order[]) => {
       let r = ov.viewer < 0 ? this.both.get(side) : this.routes;
       if (!r) this.both.set(side, (r = new Routes(this.sim)));
-      return { side, ...r.plan(side, us, ov.viewer < 0 || !chosen ? [] : ov.next, full) };
-    });
+      return { side, ...r.plan(side, us, next, full) };
+    };
+    let plans = [...sides].map(([side, us]) => draw(side, us, ov.viewer < 0 ? [] : ov.next));
+    // selected ones that have nothing to show, as the commander at the start, do not hide what the others are at
+    if ((ov.plans || (ov.routes && !this.sim.over)) && !plans.some((p) => p.stops.length)) plans = this.sim.players.filter((p) => ov.viewer < 0 || p.id === ov.viewer).map((p) => draw(p.id, this.sim.units.filter((u) => u.owner === p.id && !u.dead), []));
     this.plan = { legs: plans.flatMap((p) => p.legs), stops: plans.flatMap((p) => p.stops) };
     const px = this.cam.unitsPerPixel;
     this.bands.begin(this.time, Math.max(full ? 4.2 : 1.3, px * (full ? 7 : 2)), px, full);
