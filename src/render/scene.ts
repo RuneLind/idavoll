@@ -548,8 +548,9 @@ export class Scene3D {
       return { side, ...r.plan(side, us, next, full) };
     };
     let plans = [...sides].map(([side, us]) => draw(side, us, ov.viewer < 0 ? [] : ov.next));
-    // selected ones that have nothing to show, as the commander at the start, do not hide what the others are at
-    if ((ov.plans || (ov.routes && !this.sim.over)) && !plans.some((p) => p.stops.length)) plans = this.sim.players.filter((p) => ov.viewer < 0 || p.id === ov.viewer).map((p) => draw(p.id, this.sim.units.filter((u) => u.owner === p.id && !u.dead), []));
+    // selected ones that have nothing to do, as the commander at the start, do not hide what the others are at. Those whose target is out of sight do have something to do
+    const idle = ![...sides.values()].some((us) => us.some((u) => u.orders.length)) && !plans.some((p) => p.stops.length);
+    if ((ov.plans || (ov.routes && !this.sim.over)) && idle) plans = this.sim.players.filter((p) => ov.viewer < 0 || p.id === ov.viewer).map((p) => draw(p.id, this.sim.units.filter((u) => u.owner === p.id && !u.dead), []));
     this.plan = { legs: plans.flatMap((p) => p.legs), stops: plans.flatMap((p) => p.stops) };
     const px = this.cam.unitsPerPixel;
     this.bands.begin(this.time, Math.max(full ? 4.2 : 1.3, px * (full ? 7 : 2)), px, full);

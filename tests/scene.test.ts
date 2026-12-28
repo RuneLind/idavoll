@@ -466,6 +466,8 @@ test("the whole way of a selected unit is on show with Shift or when the player 
   // one that has nothing to do is no reason to hide what the others do, unless a click would give it something
   const idle = sim.spawn("tank", 0, us[0].x, us[0].z + 60, 1), next = [{ t: "move", x: 1000, z: 1000 }];
   expect([stops(0, { routes: true }, [idle]), stops(0, {}, [idle]), stops(0, { routes: true, showOrders: true, next }, [idle])]).toEqual([[1, 2], [], [1]]);
+  // but one that has something to do is what it is about, also while what it is to attack is out of sight
+  idle.orders = [{ t: "attack", target: 99999 }]; expect([stops(0, { routes: true }, [idle]), stops(0, { routes: true, showOrders: true }, [idle])]).toEqual([[], []]); idle.orders = [];
   const plant = sim.spawn("land_factory", 0, us[0].x + (us[0].x < 1000 ? 200 : -200), us[0].z, 1); expect(stops(0, { routes: true }, [plant])).toEqual([1, 2]); expect(stops(0, { routes: true, showOrders: true, next }, [plant])).toEqual([1, 2]); plant.rally = { x: plant.x, z: plant.z + 80 }; expect(stops(0, { routes: true }, [plant])).toEqual([0]); plant.dead = true;
   // nor does it show a unit that fell, or anything of its own accord once the match is over
   const fell = sim.spawn("tank", 0, us[0].x, us[0].z + 90, 1); fell.orders = [{ t: "move", x: 700, z: 700 }]; expect(stops(0, { routes: true }, []).length).toBe(3); fell.dead = true; expect(stops(0, { routes: true }, [])).toEqual([1, 2]);

@@ -775,3 +775,39 @@ test("the way to the second order starts at its own unit too, when the first is 
   expect(starts(() => ({ t: "move", ...isle }))).toEqual([0, 1, 2]);
   expect(starts((u) => ({ t: "build", def: "solar", x: u.x, z: u.z + 30 }), () => far(1))).toEqual([0, 1, 2]); // each has built its own, so each has a way of its own, also to a place they share
 });
+
+test("after a first order that leaves them where they stand, the rest is drawn as if that order was not there", () => {
+  const s = duel(), c = s.commander(0)!, r = routes(s), row = (id: DefId, n: number, gap: number, dz = 70) => Array.from({ length: n }, (_, i) => s.spawn(id, 0, c.x + gap * (i - (n - 1) / 2), c.z + dz, 1));
+  const foe = s.spawn("tank", 1, c.x - 105, c.z + 70, 1); for (const p of s.players) p.metal = 0; s.step(); expect(s.players[0]!.ghosts.size).toBe(0);
+  const far = (i: number): Order => ({ t: "move", x: 600 + 150 * i, z: 1000 }), gone: Order = { t: "attack", target: 99999 };
+  const cases: [string, Unit[], (u: Unit, i: number) => Order[]][] = [
+    ["own ways", row("tank", 3, 40), (_, i) => [far(i), far(5)]],
+    ["one way", row("tank", 3, 40), () => [far(1), far(5)]],
+    ["planes", row("bomber", 3, 40), (_, i) => [far(i), far(5)]],
+    ["planes that attack", row("bomber", 3, 40), () => [{ t: "attack", target: foe.id }, far(5)]],
+    ["some near enough to build, some not", row("engineer", 9, 40), (_, i) => [{ t: "build", def: "solar", x: c.x - 160, z: c.z + 110 }, far(i)]],
+    ["guns, one of them too close", row("artillery", 3, 60), (_, i) => [{ t: "attack", target: foe.id }, far(i)]],
+    ["patrol", row("tank", 3, 40), (_, i) => [{ ...far(i), t: "patrol" }, { ...far(i + 4), t: "patrol" }] as Order[]],
+  ];
+  for (const [name, us, orders] of cases) {
+    const drawn = (first: Order[]) => { us.forEach((u, i) => { u.orders = [...first, ...orders(u, i)]; }); const p = r.plan(0, us, [], true); return { name, legs: p.legs, stops: p.stops.map((q) => ({ ...q, n: q.n - first.length })) }; };
+    const want = drawn([]); expect(want.legs.length).toBeGreaterThan(1); expect(drawn([gone])).toEqual(want); expect(drawn([gone, gone])).toEqual({ ...want });
+  }
+});
+
+test("of a group that is to build where no way leads, each goes on from its own place, near enough or not", () => {
+  const [s, isle, shore] = shoal(60), r = routes(s), main = s.nav.field(s.nav.cell(shore.x, shore.z)), n = Math.hypot(shore.x - isle.x, shore.z - isle.z) || 1;
+  const away = [...Array.from({ length: 12 }, (_, i) => 3 * i), 90, 140, 190], us = away.map((d) => { const u = s.spawn("engineer", 0, shore.x, shore.z, 1); u.x = shore.x + ((shore.x - isle.x) / n) * d; u.z = shore.z + ((shore.z - isle.z) / n) * d; return u; }); // twelve stand close by, and three so far behind that they part
+  const dry = [...s.map.blocked.keys()].filter((i) => !s.map.blocked[i]).map((i) => s.nav.center(i)).filter((p) => s.nav.reachable(main, p.x, p.z) && us.every((u) => Math.hypot(p.x - u.x, p.z - u.z) > 200)), to: { x: number; z: number }[] = [];
+  for (const p of dry) if (to.length < us.length && to.every((q) => Math.hypot(p.x - q.x, p.z - q.z) > 100)) to.push(p);
+  us.forEach((u, i) => { u.orders = [{ t: "build", def: "solar", ...isle }, { t: "move", ...to[i]! }]; });
+  const { legs, stops } = r.plan(0, us, [], true), at = (l: Leg) => us.findIndex((u) => Math.hypot(u.x - l.pts[0]!, u.z - l.pts[1]!) < 1);
+  expect(stops.find((q) => q.n === 1)).toMatchObject({ ok: false }); expect(stops.find((q) => q.n === 1)!.stands.length).toBe(1); // some are near enough, and for the rest there is no way
+  expect(legs.filter((l) => l.t === "move").map(at).sort((a, b) => a - b)).toEqual(us.map((_, i) => i));
+});
+
+test("the way back of a patrol that never set off starts at those who patrol", () => {
+  const [s, isle, shore] = shoal(200), r = routes(s), us = [0, 1, 2].map((i) => { const u = s.spawn("tank", 0, shore.x, shore.z, 1); u.x += 30 * i; return u; }), p: Order = { t: "patrol", ...isle };
+  us.forEach((u, i) => { u.orders = i ? [p, p, { t: "move", x: shore.x + 120, z: shore.z }] : [p, p]; });
+  expect(r.plan(0, us, [], true).legs.filter((l) => l.t === "patrol").map((l) => us.findIndex((u) => Math.hypot(u.x - l.pts[0]!, u.z - l.pts[1]!) < 1))).toContain(0);
+});
