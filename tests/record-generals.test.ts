@@ -509,6 +509,15 @@ describe("the orders in words of a top general, as the match took them", () => {
       expect(await run(undefined, "no report")).toEqual(["1 reached nobody", nobody("the match ended before its next report"), order(", after its last report, so it never got it")]);
       expect(await run(undefined, "no report", false)).toEqual(["1 not read yet", nobody("it had not read it yet, as far as the recording goes"), order(". It had not got it yet, as far as the recording goes")]);
     });
+    test("by one of two while the match goes on, though the other has not read them yet", async () => {
+      const s = stage([LED, MODEL]), top = s.model({ side: 0 }), njord = s.model({ side: 0, role: "economy" }); s.until(10); top.report(); s.until(20); top.answers({ plan: "", orders: [], tell: { to: "all", text: "come home" } }); top.obeys();
+      for (const role of ["economy", "war"]) s.rec.said({ side: 0, role }, "come home", { by: "lead", n: 1 }); s.rec.words({ side: 0 }, 1, [{ got: ["economy", "war"], lost: [] }], []); s.until(40); njord.report();
+      const p = await page(s.log()); p.pick("turns", "Fjord: Opus 5.6"); expect(p.rows("turns")[1]).toEndWith("1 in words"); p.open(0, undefined, 1); expect(p.answer()).toEqual([["Tells all", "come home", "Not everybody got it. Tyr: it had not read it yet, as far as the recording goes"]]);
+    });
+    test("on the side of the top general that gave them, and an order of a person on the other side reads as it did", async () => {
+      const s = stage([LED, PERSON]), top = s.model({ side: 0 }), theirs = { side: 1, role: "war" }, tyr = s.model(theirs); s.until(10); top.report(); tyr.report(); s.until(20); top.answers({ plan: "", orders: [], tell: { to: "Tyr", text: "hold F7" } }); top.obeys(); s.rec.said(war, "hold F7", { by: "lead", n: 1 }); s.rec.words({ side: 0 }, 1, [{ got: ["war"], lost: [] }], []);
+      s.rec.said(theirs, "take m4", { by: "lead", n: 1 }); s.until(30); s.rec.settled(theirs, 1, "pushedOut"); s.until(40); tyr.report(); s.rec.close(); const p = await page(s.log()); p.open(1, "war", 2); expect(p.said()).toEqual(["Order 1 from you at 0:02: “take m4”. Pushed out by newer orders at 0:03"]);
+    });
     test("in a recording that does not say what became of them it reads as it did", async () => {
       for (const how of ["calledOff", "pushedOut"] as const) expect(await run(how, "before", true, false)).toEqual(["1 in words", undefined, order("", `. ${HOW[how]} at 0:03`)]);
       expect(await run("calledOff", "no report", true, false)).toEqual(["1 in words", undefined, order(", after its last report, so it never got it", ". Called off at 0:03")]);

@@ -81,12 +81,12 @@ describe("the lower row of the start screen", () => {
   });
   /** The page, 700 high with 1000 in it, and its row from 600 down. A field in it lies `top` below the edge of the window. */
   const page = async (high = 1000) => {
-    const { keepFoot } = await import("../src/ui/foot.ts"), heard: Record<string, () => void> = {}; let sized = () => {}; const seen: object[] = [];
+    const { keepFoot } = await import("../src/ui/foot.ts"), heard: Record<string, (e?: object) => void> = {}; let sized = () => {}; const seen: object[] = [];
     set("ResizeObserver", class { constructor(f: () => void) { sized = f; } observe(e: object) { seen.push(e); } });
     const part = new El("section"), menu = Object.assign(new El("main"), { clientHeight: 700, addEventListener: (kind: string, f: () => void) => { heard[kind] = f; } }), row = Object.assign(new El("div"), { getBoundingClientRect: () => ({ top: 600, bottom: 700 }) }); let all = high; Object.defineProperty(menu, "scrollHeight", { get: () => all });
     menu.append(part); keepFoot(menu as never, row as never); sized();
-    const focus = (top: number, inSide = true) => { doc.on = Object.assign(new El("textarea"), { getBoundingClientRect: () => ({ top: top - menu.scrollTop, bottom: top + 62 - menu.scrollTop }), matches: (what: string) => what === ".side *" && inSide }); heard.focusin?.(); return menu.scrollTop; };
-    return { menu, part, seen, heard, focus, size: (to: number) => { all = to; sized(); } };
+    const field = (top: number, inSide = true) => Object.assign(new El("textarea"), { getBoundingClientRect: () => ({ top: top - menu.scrollTop, bottom: top + 62 - menu.scrollTop }), matches: (what: string) => what === ".side *" && inSide }), focus = (top: number, inSide = true, e = field(top, inSide)) => { doc.on = e; heard.focusin?.(); return menu.scrollTop; };
+    return { menu, part, seen, heard, field, focus, size: (to: number) => { all = to; sized(); } };
   };
   test("stays at the edge only while the rest is higher than the window", async () => {
     const p = await page(), stays = () => p.menu.className === "high"; expect(p.seen).toEqual([p.menu, p.part]); expect(stays()).toBe(true); p.size(700); expect(stays()).toBe(false); p.size(701); expect(stays()).toBe(true);
@@ -96,6 +96,16 @@ describe("the lower row of the start screen", () => {
     expect(p.focus(560)).toBeGreaterThanOrEqual(22); p.menu.scrollTop = 0; expect(p.focus(800)).toBeGreaterThanOrEqual(262); p.menu.scrollTop = 0; expect(p.focus(640, false)).toBe(0); // in the row itself
     p.focus(560); p.menu.scrollTop = 0; p.heard.input?.(); expect(p.menu.scrollTop).toBeGreaterThanOrEqual(22); p.menu.scrollTop = 0; p.size(1000); expect(p.menu.scrollTop).toBeGreaterThanOrEqual(22); // it was moved away and one goes on writing, or the window got lower
     p.focus(560); p.menu.scrollTop = 580; p.heard.input?.(); expect(p.menu.scrollTop).toBeLessThanOrEqual(560); expect(p.menu.scrollTop).toBeGreaterThan(500); // or it is cut by the upper edge
+  });
+  test("moves nothing as long as a button of the mouse or a finger is down, and shows the field that was pressed when that is over", async () => {
+    const p = await page(), at = () => p.menu.scrollTop, other = new El("select"), down = (target: object, pointerType = "mouse") => p.heard.pointerdown?.({ target, pointerType }), up = (pointerType = "mouse") => doc.fire("pointerup", { pointerType });
+    const press = (kind: string) => { p.menu.scrollTop = 0; doc.on = null; const field = p.field(560); down(field, kind); return field; };
+    let f = press("mouse"); expect(p.focus(560, true, f)).toBe(0); up(); expect(at()).toBeGreaterThanOrEqual(22);
+    f = press("touch"); up("touch"); expect(p.focus(560, true, f)).toBe(0); doc.fire("click", {}); expect(at()).toBeGreaterThanOrEqual(22); // a tap gives the focus after the finger is up, and the letter it is on after that
+    p.focus(560); p.menu.scrollTop = 0; down(doc.on!); expect(at()).toBe(0); up(); expect(at()).toBeGreaterThanOrEqual(22); // it had the focus before
+    p.focus(560); p.menu.scrollTop = 0; down(other); up(); doc.fire("click", {}); expect(at()).toBe(0); // somebody who moved the page away and presses something else, such as the scroll bar
+    press("touch"); doc.fire("pointercancel", {}); expect(p.focus(560)).toBeGreaterThanOrEqual(22); // the finger moved the page
+    press("mouse"); doc.fire("keydown", {}); expect(p.focus(560)).toBeGreaterThanOrEqual(22); // the menu of the system can keep the release for itself
   });
 });
 

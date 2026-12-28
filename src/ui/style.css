@@ -120,13 +120,13 @@ b, #speed, .n { font-variant-numeric: tabular-nums; }
 #panel { grid-row: 2; justify-self: start; align-self: end; max-width: 100%; pointer-events: auto; display: flex; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; min-height: 118px; }
 #panel > div { padding: 10px 12px; } #panel > div + div { border-left: 1px solid var(--line); } #panel > div:empty { display: none; }
 #info { width: 236px; } #info h3 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.1; } #info p { margin: 3px 0 0; color: var(--mute); line-height: 1.15; }
-.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; } .chips button { display: flex; align-items: center; gap: 3px; padding: 1px 7px 1px 2px; } .chips img { width: 24px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; } .chips button { display: flex; align-items: center; gap: 3px; padding: 1px 7px 1px 2px; } .chips img { width: 24px; } #info .chips { max-height: calc(100dvh - 76px); overflow-y: auto; } /* a crowd of all types would push the buttons beside it out of the window */
 #cmds { display: grid; min-width: 186px; grid-template-columns: repeat(2, auto); gap: 4px; align-content: end; } #cmds button { text-align: left; padding: 2px 9px; } #cmds button.on, #build button.on { border-color: var(--volt); color: var(--volt); }
 kbd { font: inherit; color: var(--volt); margin-right: 5px; }
 #build { display: grid; grid-template-columns: repeat(auto-fill, 84px); gap: 4px; align-content: safe end; width: 553px; }
 #build button { position: relative; display: grid; justify-items: center; padding: 3px 2px 2px; line-height: 1.05; font-size: 14px; height: 74px; align-content: start; } #build img { width: 34px; height: 34px; }
 #build small { color: var(--mute); font-size: 13px; } #build kbd { position: absolute; left: 5px; top: 2px; margin: 0; font-size: 14px; } #build .q { position: absolute; right: 5px; top: 1px; font-size: 17px; font-weight: 600; color: var(--ok); }
-#build button.poor small { color: var(--bad); } #build .rep { display: grid; place-content: center; } #build:has(.rep) { width: 641px; } /* a factory has no other buttons, so its last one has room beside the units */
+#build button.poor small { color: var(--bad); } #build .rep { display: grid; place-content: center; height: auto; } #build:has(.rep) { width: 641px; } /* a factory has no other buttons, so its last one has room beside the units */
 /* It only says how wide the column is, where it stands and where it ends: above the panel of what is selected as long as somebody plays. How high each thing in it is, and when they no longer stand in one column (.tight), is up to column.ts. */
 #hud { --wide: 296px; --all: var(--wide); }
 #right { top: 8px; right: 10px; bottom: 8px; width: var(--all); display: flex; flex-direction: column; gap: 8px; pointer-events: none; } #right > section, #llms > * { flex: none; pointer-events: auto; }
@@ -164,6 +164,7 @@ dialog { background: #10171b; color: var(--text); border: 1px solid var(--line2)
 @media (max-width: 1180px) { #build { width: 377px; max-height: 360px; overflow: auto; } #build:has(.rep) { width: 465px; } #info { width: 170px; } #hud { --wide: 230px; } }
 /* The panel of a builder gets one more row of buttons where fewer have room beside each other, and the column ends above it */
 @media (max-width: 1250px) { .played #right { bottom: 272px; } } @media (max-width: 1000px) { #build { width: 289px; } .played #right { bottom: 342px; } } @media (max-width: 920px) { .played #right { bottom: 402px; } }
+@media (max-width: 920px) and (pointer: fine) { #build:has(.rep) { width: 289px; flex-shrink: 0; } #build .rep { grid-column: 1 / -1; display: block; padding: 3px; } } /* there it has no room beside the units */
 @media (max-width: 880px) { #hint { margin-right: 0; } }
 /* metal and energy go to the right of the clock where they would lie under it, and above it where there is no room for that either */
 @media (max-width: 1240px) { #top { left: calc(var(--clock) + 20px); transform: none; gap: 16px; padding-inline: 14px; } .res { grid-template-columns: auto auto 80px auto; } }
@@ -179,6 +180,7 @@ dialog { background: #10171b; color: var(--text); border: 1px solid var(--line2)
   #hud.atop #right { z-index: 1; bottom: 8px; } /* your open panel, and a card that shows its plans: over the buttons, until it is folded again */
   #build { flex: 0 1 553px; width: auto; min-width: 200px; max-height: 330px; overflow: auto; }
 }
+@media (pointer: coarse) and (max-width: 940px) { #build:has(.rep) { width: auto; } } /* or a factory would reach over the buttons at the right */
 @media (pointer: coarse) and (max-width: 900px) { #panel { flex-wrap: wrap; } #info { flex: 1; } #build { flex-basis: 100%; max-height: 251px; border-top: 1px solid var(--line); } #panel > #build { border-left: 0; } }
 @media (prefers-reduced-motion: no-preference) { #stall { animation: warn 1.6s ease-in-out infinite; } @keyframes warn { 50% { background: #8a2d1e; } } }
 
@@ -202,16 +204,22 @@ dialog { background: #10171b; color: var(--text); border: 1px solid var(--line2)
 @media (max-width: 799px) { #hud.tight.played { --wide: min(230px, calc((100vw - var(--clock) - 34px) / 2)); } }
 @media (max-width: 1100px) { .tight.played #llms { margin-top: 0; } .tight.played #stall { left: calc(50% - 50vw + 10px); top: calc(var(--below) + 6px); margin: 0; } }
 @media (max-width: 1100px) and (pointer: fine) { .tight.played #toasts { top: calc(var(--below) + 40px); } }
-/* in the narrowest window it is always below the clock, and what is new below it */
-@media (max-width: 880px) { #hud #stall { left: calc(50% - 50vw + 10px); top: calc(var(--below) + 6px); margin: 0; transform: none; } #hud #toasts { left: 10px; top: calc(var(--below) + 40px); max-width: 320px; } }
+/* in the narrowest window it is always below the clock when there is a panel or a card at the right, and what is new below it */
+@media (max-width: 880px) { #hud:has(.llm:not([hidden])) #stall { left: calc(50% - 50vw + 10px); top: calc(var(--below) + 6px); margin: 0; transform: none; } #hud:has(.llm:not([hidden])) #toasts { left: 10px; top: calc(var(--below) + 40px); max-width: 320px; } }
 /* The graphs go below the clock then, and in a low window into a row along the lower edge. */
 .tight #graphs { position: fixed; left: 10px; top: calc(var(--below) + 8px); width: 270px; } .tight #graphs canvas { height: clamp(32px, calc((100dvh - var(--below) - 602px) / 4), 56px); }
 @media (pointer: coarse) { .tight #graphs canvas { height: clamp(32px, calc((100dvh - var(--below) - 650px) / 4), 56px); } }
 .tight:has(#graphs:not([hidden])) #toasts { left: calc(var(--clock) + 20px); top: 88px; max-width: calc(100% - var(--clock) - var(--all) - 40px); }
-@media (max-width: 1100px) { .tight #graphs { top: calc(var(--below) + 40px); } .tight #graphs canvas { height: clamp(32px, calc((100dvh - var(--below) - 634px) / 4), 56px); } }
-@media (max-width: 1100px) and (pointer: coarse) { .tight #graphs canvas { height: clamp(32px, calc((100dvh - var(--below) - 682px) / 4), 56px); } }
+@media (max-width: 1100px) { .tight #graphs { top: calc(var(--below) + 40px); } .tight #graphs canvas { height: clamp(var(--least, 32px), calc((100dvh - var(--below) - 634px) / 4), 56px); } }
+@media (max-width: 1100px) { #hud.tight.played { --least: 24px; } } /* they stay there in lower windows after one's own match, so they get lower too */
+@media (max-width: 1100px) and (pointer: coarse) { .tight #graphs canvas { height: clamp(var(--least, 32px), calc((100dvh - var(--below) - 682px) / 4), 56px); } }
 @media (max-width: 880px) { #hud.tight:not(.played) #toasts { left: calc(var(--clock) + 20px); top: 88px; max-width: calc(100% - var(--clock) - var(--all) - 40px); } }
-@media (max-height: 789px), (max-height: 869px) and (max-width: 1100px), (max-height: 890px) and (pointer: coarse), (max-height: 959px) and (max-width: 1100px) and (pointer: coarse) {
-  .tight #graphs { left: 230px; right: calc(var(--wide) + 20px); top: auto; bottom: 10px; width: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 12px; } .tight:has(#panel:not([hidden])) #graphs { bottom: 150px; }
+@media (max-height: 789px), (max-height: 890px) and (pointer: coarse) {
+  .tight #graphs { left: 230px; right: calc(var(--wide) + 20px); top: auto; bottom: 10px; width: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 12px; } .tight:has(#panel:not([hidden])) #graphs { bottom: 150px; } .tight:not(.played):has(#panel:not([hidden])) #graphs { bottom: max(150px, calc(var(--picked) + 8px)); }
   .tight #graphs header { grid-column: 1 / -1; } .tight #graphs h4 { flex-wrap: wrap; gap: 0 6px; } .tight #graphs h4 span { flex-basis: 100%; } .tight #graphs .key { min-width: 0; } .tight #graphs canvas { height: 32px; } .tight #graphs footer { display: none; }
+}
+/* one who watches has nothing down there, so for them the row begins before the graphs would reach the box above the minimap */
+@media (max-height: 869px) and (max-width: 1100px), (max-height: 959px) and (max-width: 1100px) and (pointer: coarse) {
+  .tight:not(.played) #graphs { left: 230px; right: calc(var(--wide) + 20px); top: auto; bottom: 10px; width: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 12px; } .tight:not(.played):has(#panel:not([hidden])) #graphs { bottom: max(150px, calc(var(--picked) + 8px)); }
+  .tight:not(.played) #graphs header { grid-column: 1 / -1; } .tight:not(.played) #graphs h4 { flex-wrap: wrap; gap: 0 6px; } .tight:not(.played) #graphs h4 span { flex-basis: 100%; } .tight:not(.played) #graphs .key { min-width: 0; } .tight:not(.played) #graphs canvas { height: 32px; } .tight:not(.played) #graphs footer { display: none; }
 }
