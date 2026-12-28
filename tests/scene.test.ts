@@ -324,6 +324,8 @@ test("whoever is selected shows how far it shoots and how far its radar reaches,
   sim.players[0]!.visible.fill(1); expect(look([foe])).toEqual([shot]);
   sim.players[0]!.visible.fill(0); expect([look([foe]), look([tower])]).toEqual([[], []]);
   sim.players[0]!.ghosts.set(tower.id, { id: tower.id, def: tower.def, owner: 1, x: tower.x, z: tower.z }); expect(look([tower])).toEqual([DEFS.laser_tower.weapon!.range]);
+  // it was upgraded since, which nobody has seen
+  const mast = sim.spawn("radar_2", 1, c.x + 120, c.z + 60, 1); sim.players[0]!.ghosts.set(mast.id, { id: mast.id, def: DEFS.radar, owner: 1, x: mast.x, z: mast.z }); expect(look([mast])).toEqual([DEFS.radar.radar]);
 });
 
 test("rings of the same reach that overlap are drawn as one outline", () => {
@@ -337,6 +339,15 @@ test("rings of the same reach that overlap are drawn as one outline", () => {
   expect(look(a, far)).toBe(2 * one);
   const both = look(a, near); expect([both > one, both < 1.5 * one]).toEqual([true, true]);
   for (const [x, , z] of lines as [number, number, number][]) expect(Math.min(...[a, near].map((u) => Math.hypot(x - u.x, z - u.z)))).toBeGreaterThan(r - (2 * Math.PI * r) / one); // the piece that crosses over ends inside
+  // the outline has no hole: neither where two rings cross, nor where a piece begins in one ring and ends in another
+  const five = [[-83, -16], [-146, -58], [-11, 73], [-102, -124], [85, 42]].map(([dx, dz]) => { const u = at(dx!); u.z = u.pz = c.z + dz!; return u; });
+  for (const us of [[a, near], five]) {
+    look(...us);
+    const off = (x: number, z: number) => Math.min(...lines.map(([x0, , z0, x1, , z1]) => { const dx = x1! - x0!, dz = z1! - z0!, k = Math.max(0, Math.min(1, ((x - x0!) * dx + (z - z0!) * dz) / (dx * dx + dz * dz))); return Math.hypot(x - x0! - k * dx, z - z0! - k * dz); }));
+    let worst = 0;
+    for (const u of us) for (let i = 0; i < 720; i++) { const x = u.x + Math.sin((i * Math.PI) / 360) * r, z = u.z + Math.cos((i * Math.PI) / 360) * r; if (us.every((o) => o === u || Math.hypot(x - o.x, z - o.z) > r)) worst = Math.max(worst, off(x, z)); }
+    expect(worst).toBeLessThan(2);
+  }
   near.x = near.px = a.x; expect(look(a, near)).toBeGreaterThanOrEqual(one); // in the same place neither hides the other
 });
 

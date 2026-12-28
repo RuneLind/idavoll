@@ -276,9 +276,9 @@ export class Scene3D {
   /** `others`: the middles of circles of the same size. What lies inside one of them is left out, so that together they make one outline. */
   private circle(x: number, z: number, r: number, color: number, others: readonly { x: number; z: number }[] = []): void {
     const n = Math.max(24, Math.min(96, Math.round(r / 3))), h = (a: number) => { const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r; return [px, this.sim.height(px, pz) + 1.5, pz] as const; };
-    const inside = (q: readonly [number, number, number]) => others.some((o) => Math.hypot(q[0] - o.x, q[2] - o.z) < r - 1);
-    let p = h(0), hid = inside(p);
-    for (let i = 1; i <= n; i++) { const q = h((i / n) * Math.PI * 2), hides = inside(q); if (!hid || !hides) this.lines.put(...p, ...q, color); p = q; hid = hides; }
+    const within = (q: readonly [number, number, number], o: { x: number; z: number }) => Math.hypot(q[0] - o.x, q[2] - o.z) < r - 1;
+    let p = h(0);
+    for (let i = 1; i <= n; i++) { const q = h((i / n) * Math.PI * 2); if (!others.some((o) => within(p, o) && within(q, o))) this.lines.put(...p, ...q, color); p = q; } // both ends in the same one, or the middle may lie outside
   }
 
   /** alpha: how far we are between the last two sim ticks. dt: real seconds, which go on while the match is paused. spent: seconds from the last frame to this one, however many, how many of them the page worked, and whether it was shown. */
