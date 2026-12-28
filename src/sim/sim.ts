@@ -253,10 +253,13 @@ export class Sim {
           this.watch?.({ e: "saw", player: p.id, g, was: p.ghosts.get(u.id)?.def });
           p.ghosts.set(u.id, g);
         }
-      for (const g of p.ghosts.values()) if (p.visible[this.nav.cell(g.x, g.z)] && !this.get(g.id)) { p.ghosts.delete(g.id); this.watch?.({ e: "foundGone", player: p.id, g }); }
+      for (const g of p.ghosts.values()) if (!this.get(g.id)) this.forget(p, g);
     }
     this.fogVersion++;
   }
+
+  /** One that has fallen is no longer remembered, if the side sees the place. */
+  private forget(p: Player, g: Ghost | undefined): void { if (g && this.sees(p.id, g)) { p.ghosts.delete(g.id); this.watch?.({ e: "foundGone", player: p.id, g }); } }
 
   // ----------------------------------------------------------------- creation
 
@@ -854,10 +857,9 @@ export class Sim {
    */
   private wants(u: Unit, s: MetalSpot): { own: Unit } | { foe: Ghost } | "build" | null {
     if (this.covered(u.owner, s, DEFS.mex.radius * 0.7)) return null;
-    const { ghosts, visible } = this.players[u.owner]!;
+    const { ghosts } = this.players[u.owner]!;
     let foe: Ghost | undefined;
-    // one that is gone before its side's eyes counts no more, though its ghost may stay for some ticks
-    for (const g of ghosts.values()) if (wasOnce(g.def, "mex") && dist(g.x - s.x, g.z - s.z) < CELL && (this.get(g.id) || !visible[this.nav.cell(g.x, g.z)])) foe = g;
+    for (const g of ghosts.values()) if (wasOnce(g.def, "mex") && dist(g.x - s.x, g.z - s.z) < CELL) foe = g;
     if (foe) return { foe };
     const own = this.get(this.spotTaken.get(s.id) ?? 0);
     if (own?.owner !== u.owner) return "build";
@@ -1171,6 +1173,7 @@ export class Sim {
     p.stats.lost++;
     this.tell(v.owner, "lost", v, `lost ${v.def.id}`);
     this.watch?.({ e: "lost", u: v, by: from, blast: by < 0 });
+    for (const q of this.players) this.forget(q, q.ghosts.get(v.id)); // now, as whoever sees it may fall before the next look
     const k = this.players[by];
     if (k && by !== v.owner) {
       k.stats.killed++;
@@ -1191,6 +1194,7 @@ export class Sim {
       for (const u of this.units) if (u.owner === v.owner && !u.dead) {
         u.dead = true;
         this.watch?.({ e: "fell", u });
+        for (const q of this.players) this.forget(q, q.ghosts.get(u.id));
         if (u.cells) this.nav.setOccupied(u.cells, 0);
         if (u.spot) this.spotTaken.delete(u.spot);
         this.fx.push({ k: "boom", x: u.x, y: u.y + 4, z: u.z, big: 0.6 + u.def.radius / 14, owner: u.owner });

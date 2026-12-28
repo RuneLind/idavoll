@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { Color, Euler, Matrix4, MeshBasicMaterial, Object3D, Quaternion, Scene, Triangle, Vector3, type BufferGeometry, type InstancedBufferAttribute, type InstancedBufferGeometry, type InstancedMesh, type WebGLRenderer } from "three";
 import { StrategicCamera } from "../src/render/camera.ts";
 import { Beams, Particles } from "../src/render/fx.ts";
-import { ICON_SPOT } from "../src/render/icons.ts";
+import { ICON_SPOT, ICON_WRECK } from "../src/render/icons.ts";
 import { CRANE, PUMP, SWAY } from "../src/render/kit.ts";
 import { WRECKED } from "../src/render/material.ts";
 import { model } from "../src/render/models.ts";
@@ -11,7 +11,7 @@ import { Batch, Scene3D } from "../src/render/scene.ts";
 import { ALL, BOTH } from "../src/render/sight.ts";
 import { Terrain } from "../src/render/terrain.ts";
 import { Traces } from "../src/render/traces.ts";
-import { DEFS, type DefId } from "../src/sim/defs.ts";
+import { DEFS, WRECK_SHARE, worth, type DefId } from "../src/sim/defs.ts";
 import { Nav } from "../src/sim/nav.ts";
 import { Sim, angleDiff, type Unit } from "../src/sim/sim.ts";
 import { sameLuck } from "./luck.ts";
@@ -365,8 +365,8 @@ test("the picture of a building that was found stays the same when it falls out 
     const before = look(0); expect(before.length).toBeGreaterThan(1);
     (sim as unknown as { hurt(v: Unit, dmg: number, by: number): void }).hurt(v, 1e9, 0); sim.step(); sim.wrecks.set(0, old);
     expect(look(0)).toEqual(before);
-    const seen = look(1); me.ghosts.clear(); expect(look(0).length).toBeGreaterThan(1); // the wreck and the old one
-    if (dist === 200) expect(seen.length).toBeGreaterThan(before.length); // also while the ghost is still there for some ticks
+    me.ghosts.clear(); const wreck = dist === 200 ? `${id} body` : `icon ${ICON_WRECK}`, n = (all: string[]) => all.filter((t) => t === wreck).length, shown = n(look(0));
+    sim.wrecks.clear(); sim.wrecks.set(0, old); expect(shown - n(look(0))).toBe(dist === 200 || worth(v.def) * WRECK_SHARE > 80 ? 1 : 0); // from far off only a large one shows
   }
 });
 

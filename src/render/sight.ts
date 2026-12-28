@@ -15,7 +15,7 @@ export const explored = (sim: Sim, viewer: number, x: number, z: number): boolea
 
 /** Is this the wreck of a building that a side believes still stands? It must not learn of it from the wreck. An older wreck was there before the building. */
 export const secret = (sim: Sim, viewer: number, w: { id: number; x: number; z: number }): boolean => {
-  if (viewer < 0 || sim.sees(viewer, { owner: -1, x: w.x, z: w.z })) return false;
+  if (viewer < 0) return false;
   for (const g of sim.players[viewer]!.ghosts.values()) if (g.x === w.x && g.z === w.z && g.id < w.id) return true;
   return false;
 };

@@ -495,6 +495,24 @@ describe("war", () => {
     expect(s.players[0]!.ghosts.has(m.id)).toBe(true);
   });
 
+  test("a building that falls in sight is forgotten at once, also when the only one who saw it falls with it, and one that falls out of sight is not", () => {
+    for (const how of ["seen", "blast", "unseen"] as const) {
+      const s = duel(), b = boss(s), far = free(s, b.x + (b.x < 1024 ? 450 : -450), b.z), m = s.spawn("fusion", 1, far.x, far.z, 1), eye = s.spawn("scout", 0, far.x + 60, far.z, 1), ghosts = s.players[0]!.ghosts, told: string[] = [];
+      run(s, 4); expect(ghosts.has(m.id)).toBe(true);
+      if (how === "seen") m.progress = 0.9; // it does not blow up
+      if (how === "unseen") { eye.dead = true; s["updateFog"](); }
+      s.watch = (e) => { if (e.e === "lost" || e.e === "foundGone") told.push(`${e.e} ${e.e === "lost" ? e.u.id : e.g.id}`); };
+      s["hurt"](m, 1e9, 0);
+      expect([how, eye.dead, ghosts.has(m.id)]).toEqual([how, how !== "seen", how === "unseen"]);
+      run(s, 8); expect(ghosts.has(m.id)).toBe(how === "unseen");
+      expect(told.filter((t) => t.endsWith(` ${m.id}`))).toEqual([`lost ${m.id}`, ...(how === "unseen" ? [] : [`foundGone ${m.id}`])]);
+    }
+    // so are those that fall with their commander
+    const s = duel(), b = boss(s), at = (dx: number) => free(s, b.x + (b.x < 1024 ? dx : -dx), b.z), [p, q] = [at(120), at(700)], near = s.spawn("solar", 1, p.x, p.z, 1), far = s.spawn("solar", 1, q.x, q.z, 1), { ghosts } = s.players[0]!;
+    run(s, 4); ghosts.set(far.id, { id: far.id, def: far.def, owner: 1, x: far.x, z: far.z }); expect([s.sees(0, near), s.sees(0, far)]).toEqual([true, false]);
+    s["hurt"](boss(s, 1), 1e9, 0); expect([near.dead, far.dead, ghosts.has(near.id), ghosts.has(far.id)]).toEqual([true, true, false, true]);
+  });
+
   test("tanks beat the same metal in raiders, towers stop raiders, artillery outranges towers", () => {
     const fight = (mine: Unit["def"]["id"][], theirs: Unit["def"]["id"][], gapX: number) => {
       const s = duel(11), c = free(s, 1024, 1024);
