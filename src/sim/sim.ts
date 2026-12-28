@@ -103,8 +103,8 @@ export const REACH = {
   attack: (u: Unit, r: number) => u.def.weapon!.range * 0.92 + r * 0.7,
   /** closer than this to the middle and it backs off, towards `backOff`, until it is not */
   tooNear: (u: Unit) => u.def.weapon!.minRange ?? 0,
-  /** a building that is only remembered: closer, unless it comes into sight on the way */
-  look: (u: Unit) => u.def.weapon!.range * 0.8,
+  /** a building that is only remembered: closer, unless it comes into sight on the way, and near enough to see it for one that shoots further than it sees */
+  look: (u: Unit) => Math.min(u.def.weapon!.range * 0.8, u.def.vision - CELL),
   overcharge: (r: number) => OVERCHARGE.range + r * 0.7,
   build: (u: Unit, r: number) => u.def.build!.range + r,
   reclaim: (u: Unit) => u.def.build!.range,
