@@ -732,15 +732,12 @@ export class Sim {
         return;
       }
       case "attack": {
-        const v = this.get(o.target);
-        if (!v || v.owner === u.owner) { o.over = true; return this.done(u); }
-        u.target = v.id;
-        if (this.detects(u.owner, v)) this.engage(u, v);
-        else {
-          const g = this.players[u.owner]!.ghosts.get(v.id);
-          if (g) this.go(u, g.x, g.z, REACH.look(u));
-          else if (!u.hasGoal || u.arrived) { o.over = true; return this.done(u); } // lost it: finish the walk to where it was
-        }
+        const v = this.get(o.target), g = this.players[u.owner]!.ghosts.get(o.target);
+        if (v ? v.owner === u.owner : !g || this.detects(u.owner, g)) { o.over = true; return this.done(u); }
+        u.target = o.target;
+        if (v && this.detects(u.owner, v)) this.engage(u, v);
+        else if (g) this.go(u, g.x, g.z, REACH.look(u)); // also when it has fallen, or the unit would tell its side what nobody has seen
+        else if (!u.hasGoal || u.arrived) { o.over = true; return this.done(u); } // lost it: finish the walk to where it was
         return;
       }
       case "overcharge": {
@@ -823,7 +820,7 @@ export class Sim {
     }
     for (const v of us) if (far(v) < NEAR && v.def.weapon!.range > lead.def.weapon!.range) lead = v;
     o.lead = lead;
-    const foe = this.get(lead.target), a = foe ? Math.atan2(lead.x - foe.x, lead.z - foe.z) : lead.heading + Math.PI;
+    const foe = this.get(lead.target) ?? this.players[u.owner]!.ghosts.get(lead.target), a = foe ? Math.atan2(lead.x - foe.x, lead.z - foe.z) : lead.heading + Math.PI;
     const x = clampW(lead.x + Math.sin(a) * BEHIND, this.world), z = clampW(lead.z + Math.cos(a) * BEHIND, this.world);
     if (this.nav.clear(lead.x, lead.z, x, z)) this.go(u, x, z, 10); else this.go(u, lead.x, lead.z, BEHIND);
     return false;
@@ -1030,7 +1027,11 @@ export class Sim {
     const keep = roams ? Math.max(w.range, u.def.vision) * 1.15 : w.range;
     if (v && !forced) {
       if (gap(u, v) > keep || !this.detects(u.owner, v) || !canHit(u, v)) { v = undefined; u.target = 0; }
-    } else if (!v) u.target = 0;
+    } else if (!v) {
+      const g = forced && this.players[u.owner]!.ghosts.get(u.target);
+      if (g) { u.turret = u.def.cls === "air" ? u.heading : turnTo(u.turret, Math.atan2(g.x - u.x, g.z - u.z), 5 * TICK); return; } // it aims at what it believes is there, and at nobody else
+      u.target = 0;
+    }
     // what does less to units goes for a building in reach first, also with a unit in range
     const wrecker = w.toUnits !== undefined && w.toUnits < w.damage;
     if (wrecker && w.kind === "bomb" && !forced && (!roams || o?.t === "guard")) {
