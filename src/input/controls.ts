@@ -99,7 +99,7 @@ export class Controls {
   });
 
   /** @param side the side the human plays, or -1 for one who only watches */
-  constructor(private sim: Sim, private scene: Scene3D, private canvas: HTMLCanvasElement, readonly side: number, private prefs: WheelPrefs & { /** are the routes of the selected units on show without Shift? */ routes?: boolean }, private hooks: Hooks) {
+  constructor(private sim: Sim, private scene: Scene3D, private canvas: HTMLCanvasElement, readonly side: number, private prefs: WheelPrefs & { /** are the routes on show without Shift, of all units when none is selected? */ routes?: boolean }, private hooks: Hooks) {
     this.graphs = side < 0;
     this.overlay = { viewer: side, selected: new Set(), hover: 0, place: null, line: null, showOrders: false, plans: false, next: [] };
     const o = { signal: this.off.signal }, np = { signal: this.off.signal, passive: false };

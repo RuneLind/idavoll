@@ -65,7 +65,7 @@ export interface Overlay {
   line: { x: number; z: number }[] | null;
   /** Shift is held: show every queued order, not only the current one */
   showOrders: boolean;
-  /** the player wants to see every queued order of the selected units all the time */
+  /** the player wants to see every queued order all the time: of the selected units, or of all when none is selected */
   routes?: boolean;
   /** somebody else plays the viewer's side: show all it has on order, or that of the selected units */
   plans: boolean;
@@ -538,15 +538,16 @@ export class Scene3D {
     }
   }
 
-  /** The way ahead of the selected units: all of it with Shift held or when the player always wants it, else a faint line to the current order. For a side that somebody else plays always all of it, and of every unit when none is selected. */
+  /** The way ahead of the selected units: all of it with Shift held or when the player always wants it, else a faint line to the current order. For a side that somebody else plays always all of it. There, and when the player always wants it, it is about every unit when none is selected. */
   private drawRoutes(ov: Overlay, near: boolean): void {
     const full = ov.showOrders || ov.plans || !!ov.routes, sides = new Map<number, Unit[]>();
     for (const id of ov.selected) { const u = this.sim.get(id); if (!u || (ov.viewer >= 0 && u.owner !== ov.viewer)) continue; const us = sides.get(u.owner); if (us) us.push(u); else sides.set(u.owner, [u]); }
-    if (ov.plans && !sides.size) sides.set(ov.viewer, this.sim.units.filter((u) => u.owner === ov.viewer && !u.dead));
+    const chosen = sides.size > 0;
+    if ((ov.plans || ov.routes) && !chosen) for (const p of this.sim.players) if (ov.viewer < 0 || p.id === ov.viewer) sides.set(p.id, this.sim.units.filter((u) => u.owner === p.id && !u.dead));
     const plans = [...sides].map(([side, us]) => {
       let r = ov.viewer < 0 ? this.both.get(side) : this.routes;
       if (!r) this.both.set(side, (r = new Routes(this.sim)));
-      return { side, ...r.plan(side, us, ov.viewer < 0 ? [] : ov.next, full) };
+      return { side, ...r.plan(side, us, ov.viewer < 0 || !chosen ? [] : ov.next, full) };
     });
     this.plan = { legs: plans.flatMap((p) => p.legs), stops: plans.flatMap((p) => p.stops) };
     const px = this.cam.unitsPerPixel;

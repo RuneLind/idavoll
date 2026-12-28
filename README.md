@@ -84,7 +84,7 @@ In a match it also has how many of each you have, and what you cannot make yet i
 | Two-finger click | order: move, attack, repair, reclaim |
 | Two-finger click and drag | draw the line the group forms up on |
 | Shift | add to the selection, queue orders, and see the way the selected units will take |
-| Y | always see that way without Shift, on and off. It is remembered, and is also a choice under Controls |
+| Y | always see that way without Shift, on and off: of all your units, or of those you select. It is remembered, and is also a choice under Controls |
 | F | full screen, on and off |
 | Hold Command, and move | change the angle, when you watch or the match is over |
 

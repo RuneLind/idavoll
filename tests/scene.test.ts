@@ -459,7 +459,10 @@ test("the whole way of a selected unit is on show with Shift or when the player 
   for (const u of us) for (const [i, d] of [60, 120].entries()) expect(sim.issue(u.owner, { c: "order", units: [u.id], order: { t: "move", x: u.x + (u.x < 1000 ? d : -d), z: u.z }, queue: i > 0 })).toBeNull();
   const stops = (viewer: number, more: object, sel: Unit[] = us) => { scene.render(1, 0.1, { viewer, selected: new Set(sel.map((u) => u.id)), hover: -1, place: null, line: null, showOrders: false, plans: false, next: [], ...more }); return scene.plan.stops.map((s) => s.n).sort(); };
   expect([stops(0, {}), stops(0, { routes: true }), stops(0, { showOrders: true })]).toEqual([[1], [1, 2], [1, 2]]); // never those of the enemy
-  for (const v of [ALL, BOTH]) expect([stops(v, {}), stops(v, { routes: true }), stops(v, { showOrders: true }, [us[1]]), stops(v, { routes: true }, [])]).toEqual([[1, 1], [1, 1, 2, 2], [1, 2], []]);
+  for (const v of [ALL, BOTH]) expect([stops(v, {}), stops(v, { routes: true }), stops(v, { showOrders: true }, [us[1]]), stops(v, { routes: true }, []), stops(v, { showOrders: true }, [])]).toEqual([[1, 1], [1, 1, 2, 2], [1, 2], [1, 1, 2, 2], []]);
+  // with nobody selected it is about all of them, but never those of the enemy, and what a click would do is nobody's
+  expect([stops(0, {}, []), stops(0, { showOrders: true }, []), stops(0, { routes: true }, []), stops(0, { routes: true }, [us[1]])]).toEqual([[], [], [1, 2], [1, 2]]);
+  expect(stops(0, { routes: true, showOrders: true, next: [{ t: "move", x: 1000, z: 1000 }] }, []).length).toBe(2); expect(stops(0, { routes: true, showOrders: true, next: [{ t: "move", x: 1000, z: 1000 }] }, [us[0]]).length).toBe(3);
   // each side has its own, frame after frame, and what it plans has its colour
   const own = () => [0, 1].map((p) => (scene as unknown as { both: Map<number, Routes> }).both.get(p)), was = own(); stops(ALL, { routes: true });
   expect([own()[0] === was[0], own()[1] === was[1], was[0] !== was[1], !!was[0] && !!was[1]]).toEqual([true, true, true, true]);
