@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { Color, Euler, Matrix4, MeshBasicMaterial, Object3D, Quaternion, Scene, Triangle, Vector3, type BufferGeometry, type InstancedBufferAttribute, type InstancedBufferGeometry, type InstancedMesh, type WebGLRenderer } from "three";
 import { StrategicCamera } from "../src/render/camera.ts";
 import { Beams, Particles } from "../src/render/fx.ts";
-import { ICON_SPOT } from "../src/render/icons.ts";
+import { ICON_SPOT, ICON_WRECK } from "../src/render/icons.ts";
 import { CRANE, PUMP, SWAY } from "../src/render/kit.ts";
 import { WRECKED } from "../src/render/material.ts";
 import { model } from "../src/render/models.ts";
@@ -11,7 +11,7 @@ import { Batch, Scene3D } from "../src/render/scene.ts";
 import { ALL, BOTH } from "../src/render/sight.ts";
 import { Terrain } from "../src/render/terrain.ts";
 import { Traces } from "../src/render/traces.ts";
-import { DEFS, type DefId } from "../src/sim/defs.ts";
+import { DEFS, WRECK_SHARE, worth, type DefId } from "../src/sim/defs.ts";
 import { Nav } from "../src/sim/nav.ts";
 import { Sim, angleDiff, type Unit } from "../src/sim/sim.ts";
 import { sameLuck } from "./luck.ts";
@@ -326,6 +326,8 @@ test("whoever is selected shows how far it shoots and how far its radar reaches,
   sim.players[0]!.ghosts.set(tower.id, { id: tower.id, def: tower.def, owner: 1, x: tower.x, z: tower.z }); expect(look([tower])).toEqual([DEFS.laser_tower.weapon!.range]);
   // it was upgraded since, which nobody has seen
   const mast = sim.spawn("radar_2", 1, c.x + 120, c.z + 60, 1); sim.players[0]!.ghosts.set(mast.id, { id: mast.id, def: DEFS.radar, owner: 1, x: mast.x, z: mast.z }); expect(look([mast])).toEqual([DEFS.radar.radar]);
+  // and nobody has seen either that it has fallen
+  (sim as unknown as { hurt(v: Unit, dmg: number, by: number): void }).hurt(mast, 1e9, 0); sim.step(); sim.players[0]!.visible.fill(0); expect([sim.get(mast.id), look([mast])]).toEqual([undefined, [DEFS.radar.radar]]);
 });
 
 test("rings of the same reach that overlap are drawn as one outline", () => {
@@ -350,6 +352,22 @@ test("rings of the same reach that overlap are drawn as one outline", () => {
     expect(Math.max(...deep)).toBeLessThan(1);
   }
   near.x = near.px = a.x; expect(look(a, near)).toBe(2 * one); // in the same place neither hides the other
+});
+
+test("the picture of a building that was found stays the same when it falls out of sight, near and far, and its wreck shows once somebody looks", () => {
+  for (const id of ["laser_tower", "radar", "land_factory", "mex"] as const) for (const dist of [200, 2400]) {
+    const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), v = sim.spawn(id, 1, 1024, 1024, 1), me = sim.players[0]!, cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles(), saw: string[] = [];
+    me.ghosts.set(v.id, { id: v.id, def: v.def, owner: 1, x: v.x, z: v.z }); me.explored.fill(1);
+    cam.w = 1440; cam.h = 860; cam.jump(v.x, v.z, dist);
+    const scene = staged({ sim, cam, fx, traces: new Traces(sim, fx), routes: new Routes(sim), ...hands(), part: (of: DefId, name: string) => (name === "turret" && !model(of).turret ? null : { put: () => { saw.push(`${of} ${name}`); } }), icons: { begin: () => {}, end: () => {}, put: (...a: number[]) => { if (a[4] !== ICON_SPOT) saw.push(`icon ${a[4]}`); } } });
+    const look = (sight: number) => { me.visible.fill(sight); saw.length = 0; draw(scene, 0); return [...saw].sort(); };
+    const old = { id: 0, def: DEFS.tank, x: v.x, z: v.z, heading: 0, metal: 90, full: 90 }; sim.wrecks.set(0, old); // it was there before the building, and is no secret
+    const before = look(0); expect(before.length).toBeGreaterThan(1);
+    (sim as unknown as { hurt(v: Unit, dmg: number, by: number): void }).hurt(v, 1e9, 0); sim.step(); sim.wrecks.set(0, old);
+    expect(look(0)).toEqual(before);
+    me.ghosts.clear(); const wreck = dist === 200 ? `${id} body` : `icon ${ICON_WRECK}`, n = (all: string[]) => all.filter((t) => t === wreck).length, shown = n(look(0));
+    sim.wrecks.clear(); sim.wrecks.set(0, old); expect(shown - n(look(0))).toBe(dist === 200 || worth(v.def) * WRECK_SHARE > 80 ? 1 : 0); // from far off only a large one shows
+  }
 });
 
 test("the metal under an extractor nobody has found looks as free from above as any other", () => {
