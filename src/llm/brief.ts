@@ -44,7 +44,7 @@ export function briefParts(sim: Sim, me: number, jarl = "commander", your = "you
     }
     rows.push(s);
   }
-  const { mex, solar, factory } = OUTSETS[sim.outset], one = your === "the" ? `the ${jarl}` : jarl, opening = factory ? `Both sides begin with ${mex} mex, ${solar} solar and a land_factory_2, finished; some of the mex are far from home. Opening that follows from that: ${one} builds radar, then assists the land_factory_2; the first engineers build mex on more metal spots, because metal runs short here before energy` : mex ? `Both sides begin with ${mex} mex and ${solar} solar, finished, near their ${jarl}. Opening that follows from that: ${one} builds land_factory, then more solar` : `Opening that works: ${one} builds 3 mex near home, 2 solar, land_factory, more solar`;
+  const { mex, solar, factory } = OUTSETS[sim.outset], one = your === "the" ? `the ${jarl}` : jarl, opening = factory ? `Both sides begin with ${mex} mex, ${solar} solar and a land_factory_2, finished; some of the mex are far from home. Opening that follows from that: ${one} builds radar and 4 solar, then assists the land_factory_2, which takes more energy than you have without them; the first engineers build mex on more metal spots` : mex ? `Both sides begin with ${mex} mex and ${solar} solar, finished, near their ${jarl}. Opening that follows from that: ${one} builds land_factory, then more solar` : `Opening that works: ${one} builds 3 mex near home, 2 solar, land_factory, more solar`;
   const army = factory ? "heavy_tank and tank, with a few raiders" : "raiders and tanks";
   const home = sim.map.starts[me]!, foe = sim.map.starts[1 - me]!;
   const spots = sim.map.spots

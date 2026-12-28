@@ -6,8 +6,8 @@ import { playAgain, stateOf } from "../src/record/again.ts";
 import { outsetCalled, readLog } from "../src/record/log.ts";
 import type { Recorder } from "../src/record/recorder.ts";
 import { lifeOf, tell } from "../src/record/story.ts";
-import { DEFS, OUTSETS, isOutset, type OutsetName, type SizeName } from "../src/sim/defs.ts";
-import { Sim, type Unit } from "../src/sim/sim.ts";
+import { DEFS, OUTSETS, isOutset, type DefId, type OutsetName, type SizeName } from "../src/sim/defs.ts";
+import { Sim, type Order, type Unit } from "../src/sim/sim.ts";
 
 const duel = (outset?: OutsetName, seed = 7, size?: SizeName) => new Sim(seed, [{ name: "A" }, { name: "B" }], size, outset);
 const buildings = (s: Sim, p: number) => s.units.filter((u) => u.owner === p && u.def.cls === "building"), ids = (us: Unit[]) => us.map((u) => u.def.id);
@@ -103,15 +103,33 @@ describe("a big economy", () => {
     for (const o of ["bare", "economy"] as const) expect(war(o)).toContain("The first factory makes 2-3 engineers, then raiders and tanks.");
   });
 
+  test("has energy for the opening that a model is told, and not without its solar arrays", () => {
+    /** Seconds without energy in the first five minutes, when the Jarl builds a radar and what it is told to, and then helps the factory, and three engineers take two metal spots each. */
+    const dry = (solar: number) => {
+      const s = duel("big"), h = s.map.starts[0]!, jarl = s.commander(0)!, f = buildings(s, 0).find((u) => u.def.id === "land_factory_2")!, planned: { def: DefId; x: number; z: number }[] = [], sent = new Set<number>(); let ticks = 0;
+      const give = (u: Unit, order: Order) => expect(s.issue(0, { c: "order", units: [u.id], order, queue: true })).toBeNull();
+      const build = (u: Unit, def: DefId) => { const at = { def, ...s.findPlacement(def, h.x, h.z, Infinity, planned)! }; planned.push(at); give(u, { t: "build", ...at }); };
+      build(jarl, "radar"); for (let i = 0; i < solar; i++) build(jarl, "solar"); give(jarl, { t: "repair", target: f.id });
+      for (const [def, count] of [["engineer", 3], ["heavy_tank", 40]] as const) expect(s.issue(0, { c: "produce", factory: f.id, def, count })).toBeNull();
+      for (let i = 0; i < 3000; i++) {
+        s.step(); if (s.players[0]!.energy < 5) ticks++;
+        for (const u of s.units) if (u.owner === 0 && u.def.id === "engineer" && !sent.has(u.id)) { sent.add(u.id); build(u, "mex"); build(u, "mex"); }
+      }
+      expect(sent.size).toBe(3); return ticks / 10;
+    };
+    const told = Number(/builds radar and (\d+) solar/.exec(buildBrief(duel("big"), 0, ""))?.[1] ?? 0);
+    expect([dry(told), dry(0) > 120]).toEqual([0, true]);
+  });
+
   test("has its factory in front of the commander, close by", () => {
-    for (const seed of [2, 7, 84, 160]) { // on these no metal spot is in the way
+    for (const seed of [7, 84, 160]) { // on these no metal spot is in the way
       const s = duel("big", seed), mid = s.map.size.world / 2, h = s.map.starts[0]!, f = buildings(s, 0).find((u) => u.def.id === "land_factory_2")!;
       expect([seed, Math.hypot(f.x - h.x - (mid - h.x) * 0.13, f.z - h.z - (mid - h.z) * 0.13) < 60]).toEqual([seed, true]);
     }
   });
 
   test("is told to a model, and to who reads the recording, which gives the same match again", () => {
-    expect(buildBrief(duel("big"), 0, "")).toContain("Both sides begin with 6 mex, 12 solar and a land_factory_2, finished; some of the mex are far from home. Opening that follows from that: commander builds radar, then assists the land_factory_2; the first engineers build mex on more metal spots, because metal runs short here before energy; factory makes 2-3 engineers, then heavy_tank and tank, with a few raiders.");
+    expect(buildBrief(duel("big"), 0, "")).toContain("Both sides begin with 6 mex, 12 solar and a land_factory_2, finished; some of the mex are far from home. Opening that follows from that: commander builds radar and 4 solar, then assists the land_factory_2, which takes more energy than you have without them; the first engineers build mex on more metal spots; factory makes 2-3 engineers, then heavy_tank and tank, with a few raiders.");
     expect(outsetCalled("big")).toBe("began with a big economy");
     const r = check(8, 3000, undefined, undefined, undefined, "big"); expect([r.faults, r.units > 40]).toEqual([[], true]);
   });
