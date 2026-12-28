@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { check, play } from "../scripts/check-recording.ts";
 import { SkirmishAI } from "../src/ai/skirmish.ts";
-import { buildBrief } from "../src/llm/brief.ts";
+import { adviceFor, briefParts, buildBrief } from "../src/llm/brief.ts";
 import { playAgain, stateOf } from "../src/record/again.ts";
 import { outsetCalled, readLog } from "../src/record/log.ts";
 import type { Recorder } from "../src/record/recorder.ts";
@@ -97,8 +97,21 @@ describe("a big economy", () => {
     for (const p of [0, 1]) expect(s.units.filter((u) => u.owner === p && u.def.id === "engineer").length).toBeGreaterThan(1);
   });
 
+  test("has advice for the general of the army too, who hears that both sides have the factory, and what it is for", () => {
+    const war = (o: OutsetName) => adviceFor(briefParts(duel(o), 0).tips, "war");
+    expect(war("big")).toContain("Both sides begin with a finished land_factory_2. It makes 2-3 engineers, then heavy_tank and tank, with a few raiders.");
+    for (const o of ["bare", "economy"] as const) expect(war(o)).toContain("The first factory makes 2-3 engineers, then raiders and tanks.");
+  });
+
+  test("has its factory in front of the commander, close by", () => {
+    for (const seed of [2, 7, 84, 160]) { // on these no metal spot is in the way
+      const s = duel("big", seed), mid = s.map.size.world / 2, h = s.map.starts[0]!, f = buildings(s, 0).find((u) => u.def.id === "land_factory_2")!;
+      expect([seed, Math.hypot(f.x - h.x - (mid - h.x) * 0.13, f.z - h.z - (mid - h.z) * 0.13) < 60]).toEqual([seed, true]);
+    }
+  });
+
   test("is told to a model, and to who reads the recording, which gives the same match again", () => {
-    expect(buildBrief(duel("big"), 0, "")).toContain("Both sides begin with 6 mex, 12 solar and a land_factory_2, finished; some of the mex are far from home. Opening that follows from that: commander builds radar, then more solar; factory makes 2-3 engineers");
+    expect(buildBrief(duel("big"), 0, "")).toContain("Both sides begin with 6 mex, 12 solar and a land_factory_2, finished; some of the mex are far from home. Opening that follows from that: commander builds radar, then assists the land_factory_2; the first engineers build mex on more metal spots, because metal runs short here before energy; factory makes 2-3 engineers, then heavy_tank and tank, with a few raiders.");
     expect(outsetCalled("big")).toBe("began with a big economy");
     const r = check(8, 3000, undefined, undefined, undefined, "big"); expect([r.faults, r.units > 40]).toEqual([[], true]);
   });
