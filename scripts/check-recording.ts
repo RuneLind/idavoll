@@ -6,7 +6,7 @@
  *   bun scripts/check-recording.ts               maps 1-20
  *   bun scripts/check-recording.ts --maps 21-40  other maps
  *   bun scripts/check-recording.ts --size large  on large maps
- *   bun scripts/check-recording.ts --outset economy  with a small economy from the start
+ *   bun scripts/check-recording.ts --outset economy  with a small economy from the start, or `big`
  */
 import { gzipSync } from "node:zlib";
 import { SkirmishAI, levelIncome, type Level } from "../src/ai/skirmish.ts";

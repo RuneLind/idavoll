@@ -65,8 +65,8 @@ function sidesForm(): void {
     ];
     if (s.who === "script") kids.push(pick("Strength", s.level, [["easy", "Easy: slow, 75% income"], ["normal", "Normal: fair"], ["hard", "Hard: 135% income"]], (v) => (s.level = v as Level)));
     if (s.who === "llm") kids.push(...modelsForm(s, llm.models, pick, () => save("setup", setup), !!llm.provider));
-    const { mex, solar } = OUTSETS[setup.outset];
-    if (s.who === "you") kids.push(el("p", { textContent: mex ? `You start with a commander, ${mex} extractors and ${solar} solar arrays. Build a land factory, then take more metal spots.` : "You start with a commander. Build extractors on the metal spots, solar arrays, then a land factory." }), ...generalsForm(s.generals, models(), pick, (role, model) => { s.generals = { ...s.generals, [role]: model }; }));
+    const { mex, solar, factory } = OUTSETS[setup.outset];
+    if (s.who === "you") kids.push(el("p", { textContent: factory ? `You start with a commander, ${mex} extractors, ${solar} solar arrays and a level 2 land factory. Make builders in it, then take more metal spots.` : mex ? `You start with a commander, ${mex} extractors and ${solar} solar arrays. Build a land factory, then take more metal spots.` : "You start with a commander. Build extractors on the metal spots, solar arrays, then a land factory." }), ...generalsForm(s.generals, models(), pick, (role, model) => { s.generals = { ...s.generals, [role]: model }; }));
     box.replaceChildren(...kids);
   });
   const uses = setup.sides.some((s) => s.who === "llm");

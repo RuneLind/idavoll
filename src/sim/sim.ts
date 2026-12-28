@@ -199,17 +199,19 @@ export class Sim {
   }
 
   /**
-   * Puts up what the sides begin with: extractors on the nearest metal spots, and solar arrays behind the commander, in a block where the land and the
+   * Puts up what the sides begin with: extractors on the nearest metal spots, however far, a factory towards the middle of the map, and solar arrays behind the commander, in a block where the land and the
    * metal leave room for one. The commander keeps room to walk and to build. A place is found for the first side, and the other gets it turned half around the middle, as the land is, so that both have it as good.
    */
   private settle(): void {
-    const { mex, solar } = OUTSETS[this.outset], { world } = this, s = this.map.starts[0]!, room = [{ def: "land_factory" as const, ...s }];
+    const { mex, solar, factory } = OUTSETS[this.outset], { world } = this, s = this.map.starts[0]!, room = [{ def: "land_factory" as const, ...s }];
     const behind = (v: number, k: number) => v + Math.sign(v - world / 2) * (k ? 112 : 48);
-    const put = (def: DefId, x: number, z: number) => {
-      const at = this.findPlacement(def, x, z, undefined, room)!;
+    const front = (v: number) => v + (world / 2 - v) * 0.13; // where the script puts its first one
+    const put = (def: DefId, x: number, z: number, maxR?: number) => {
+      const at = this.findPlacement(def, x, z, maxR, room)!;
       for (const { id } of this.players) this.raise(def, id, id ? world - at.x : at.x, id ? world - at.z : at.z, 1);
     };
-    for (let i = 0; i < mex; i++) put("mex", s.x, s.z);
+    for (let i = 0; i < mex; i++) put("mex", s.x, s.z, Infinity);
+    for (let i = 0; i < factory; i++) put("land_factory_2", front(s.x), front(s.z));
     for (let i = 0; i < solar; i++) put("solar", behind(s.x, i & 1), behind(s.z, i & 2));
   }
 

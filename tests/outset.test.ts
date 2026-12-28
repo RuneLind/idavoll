@@ -18,7 +18,7 @@ const begun = (log: string, outset?: unknown): string => { const at = log.indexO
 test("a match begins with only the commanders, unless one asks for more", () => {
   expect(duel().units.map((u) => u.def.id)).toEqual(["commander", "commander"]);
   expect(stateOf(duel("bare")) === stateOf(duel())).toBe(true);
-  expect(["bare", "economy", "Economy", "", "constructor", "__proto__", undefined, null, ["bare"]].map(isOutset)).toEqual([true, true, ...Array(7).fill(false)]);
+  expect(["bare", "economy", "big", "Economy", "", "constructor", "__proto__", undefined, null, ["bare"]].map(isOutset)).toEqual([true, true, true, ...Array(7).fill(false)]);
 });
 
 describe("a small economy", () => {
@@ -62,6 +62,45 @@ describe("a small economy", () => {
       "Opening that works: commander builds 3 mex near home, 2 solar, land_factory, more solar",
       "Both sides begin with 3 mex and 4 solar, finished, near their commander. Opening that follows from that: commander builds land_factory, then more solar",
     ]);
+  });
+});
+
+describe("a big economy", () => {
+  // 61 on a normal map and 17 on a large one have their sixth metal spot far away
+  test.each([["normal", [1, 2, 7, 61, 84, 160]], ["large", [6, 17, 39, 42]]] as const)("stands finished on legal places, the same for both sides, and walls nobody in, on a %s map", (size, seeds) => {
+    for (const seed of seeds) {
+      const s = duel("big", seed, size), bare = duel("bare", seed, size), { world, cols } = s.map.size, cells = new Set<number>(), [mine, theirs] = [buildings(s, 0), buildings(s, 1)];
+      expect([seed, ids(mine)]).toEqual([seed, [...Array(6).fill("mex"), "land_factory_2", ...Array(12).fill("solar")]]);
+      expect([seed, ids(theirs), theirs.map((u) => [u.x, u.z])]).toEqual([seed, ids(mine), mine.map((u) => [world - u.x, world - u.z])]);
+      for (const u of [...mine, ...theirs]) {
+        expect([seed, u.id, bare.canPlace(u.def.id, u.x, u.z), u.progress, u.hp]).toEqual([seed, u.id, true, 1, u.def.hp]);
+        for (const c of u.cells!) { expect([seed, u.id, cells.has(c)]).toEqual([seed, u.id, false]); cells.add(c); }
+        const b = s.commander(u.owner)!; expect(Math.max(Math.abs(u.x - b.x), Math.abs(u.z - b.z)) - (u.def.size * 16) / 2).toBeGreaterThanOrEqual(40);
+      }
+      // from where the commander stands one walks to the other base, and to the edge of the factory
+      const [a, b] = s.map.starts.map((p) => s.nav.cell(p.x, p.z)) as [number, number], seen = new Set([a]), next = [a];
+      for (let c = next.pop(); c !== undefined; c = next.pop()) for (const d of [1, -1, cols, -cols]) if (!seen.has(c + d) && !s.nav.blocked(c + d)) { seen.add(c + d); next.push(c + d); }
+      expect([seed, seen.has(b), mine[6]!.cells!.some((c) => [1, -1, cols, -cols].some((d) => seen.has(c + d)))]).toEqual([seed, true, true]);
+    }
+  });
+
+  test("gives the energy that one level 2 land factory takes, whatever it makes", () => {
+    const f = DEFS.land_factory_2.build!, most = Math.max(...f.options.map((id) => DEFS[id]).map((d) => (d.energy / d.work) * f.power));
+    expect(DEFS.commander.makes!.energy + OUTSETS.big.solar * DEFS.solar.makes!.energy).toBeGreaterThanOrEqual(most);
+  });
+
+  test("is put to use by the script at once", () => {
+    const s = duel("big"), ai = [0, 1].map((i) => new SkirmishAI(s, i, "normal")), works = (p: number) => buildings(s, p).find((u) => u.def.id === "land_factory_2")!;
+    for (let i = 0; i < 20; i++) { for (const a of ai) a.tick(); s.step(); }
+    for (const p of [0, 1]) expect(works(p).making?.def).toBe("engineer");
+    for (let i = 0; i < 600; i++) { for (const a of ai) a.tick(); s.step(); }
+    for (const p of [0, 1]) expect(s.units.filter((u) => u.owner === p && u.def.id === "engineer").length).toBeGreaterThan(1);
+  });
+
+  test("is told to a model, and to who reads the recording, which gives the same match again", () => {
+    expect(buildBrief(duel("big"), 0, "")).toContain("Both sides begin with 6 mex, 12 solar and a land_factory_2, finished; some of the mex are far from home. Opening that follows from that: commander builds radar, then more solar; factory makes 2-3 engineers");
+    expect(outsetCalled("big")).toBe("began with a big economy");
+    const r = check(8, 3000, undefined, undefined, undefined, "big"); expect([r.faults, r.units > 40]).toEqual([[], true]);
   });
 });
 

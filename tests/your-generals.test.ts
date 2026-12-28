@@ -176,7 +176,7 @@ describe("what each leads", () => {
   });
   test("a brief never calls the Jarl a commander where that could be whoever leads the general", () => {
     const part = (text: string) => text.slice(text.indexOf("HOW TO ORDER")), type = /\bcommanders?\b/g;
-    for (const outset of ["bare", "economy"] as const) for (const role of ROLES) {
+    for (const outset of ["bare", "economy", "big"] as const) for (const role of ROLES) {
       const sim = new Sim(7, [{ name: "A" }, { name: "B" }], "normal", outset);
       expect(part(buildBrief(sim, 0, ""))).toContain("your commander fires its"); // which is the unit, for a player with a whole side
       const text = part(roleBrief(sim, 0, role, ROLES, { ...THEM, called: "your leader" })); expect(text).toContain('overcharge: what="#id": the Jarl fires its'); expect([role.id, text.match(type)]).toEqual([role.id, null]);
