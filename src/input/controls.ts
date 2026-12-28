@@ -153,11 +153,20 @@ export class Controls {
 
   /** The place under the pointer. None when it is not over the map, or it is a finger. */
   get pointed(): { x: number; z: number } | null { return this.onMap && !this.finger ? this.scene.cam.pick(this.mx, this.my) : null; }
-  get selection(): Unit[] { return [...this.overlay.selected].map((id) => this.sim.get(id)).filter((u): u is Unit => !!u); }
+  /** The selected units. With them are enemy buildings that have fallen out of sight, or the player would learn of it: these stay as long as he remembers them. */
+  get selection(): Unit[] { return [...this.overlay.selected].map((id) => this.picked(id)).filter((u): u is Unit => !!u); }
+  /** Selected units by number, as the match forgets those that die. */
+  private met = new Map<number, Unit>();
+  private picked(id: number): Unit | undefined {
+    const u = this.sim.get(id), g = this.sim.players[this.overlay.viewer]?.ghosts.get(id);
+    if (u) this.met.set(id, u);
+    return u ?? (g && !this.sim.sees(this.overlay.viewer, g) ? this.met.get(id) : undefined);
+  }
   select(ids: Iterable<number>, add = false): void {
     if (!add) this.overlay.selected.clear();
     const n = this.overlay.selected.size;
     for (const id of ids) this.overlay.selected.add(id);
+    for (const id of this.overlay.selected) this.picked(id); // it may fall before the next frame
     if (this.overlay.selected.size > n) this.hooks.sound("select");
     this.cancel();
     this.hooks.changed();
@@ -189,7 +198,8 @@ export class Controls {
     if (dx || dy) this.scene.cam.pan(dx, dy);
     if (k.has("+") || k.has("=")) this.zoom(Math.exp(-dt * 2.4));
     if (k.has("-")) this.zoom(Math.exp(dt * 2.4));
-    for (const id of this.overlay.selected) if (!this.sim.get(id)) this.overlay.selected.delete(id);
+    for (const id of this.overlay.selected) if (!this.picked(id)) this.overlay.selected.delete(id);
+    for (const id of this.met.keys()) if (!this.overlay.selected.has(id)) this.met.delete(id);
     const place = this.overlay.place?.def;
     if ((this.buildKeys && !foreman(this.selection, this.me)) || (place && !this.selection.some((u) => u.owner === this.me && starts(u.def, place)))) this.cancel(); // the last builder died, or the last that can build this
     if (this.sim.over && (this.mode || this.overlay.place || this.buildKeys)) this.cancel(); // nobody takes orders any more

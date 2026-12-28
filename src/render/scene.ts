@@ -555,9 +555,8 @@ export class Scene3D {
     const rings = new Map<string, { r: number; color: number; at: { x: number; z: number }[] }>();
     const put = (at: { x: number; z: number }, r: number | undefined, color: number) => { if (!r) return; const key = `${color} ${r}`, g = rings.get(key); if (g) g.at.push(at); else rings.set(key, { r, color, at: [at] }); };
     for (const id of ov.selected) {
-      const u = this.sim.get(id); if (!u) continue;
-      // an enemy out of sight must not show where it is now, only where a building of it was found
-      const seen = inSight(this.sim, ov.viewer, u.x, u.z, u.owner), known = seen ? u : this.sim.players[ov.viewer]?.ghosts.get(id); if (!known) continue;
+      // an enemy out of sight must not show where it is now, or that it has fallen, only where a building of it was found
+      const u = this.sim.get(id), seen = !!u && inSight(this.sim, ov.viewer, u.x, u.z, u.owner), known = seen ? u : this.sim.players[ov.viewer]?.ghosts.get(id); if (!known) continue;
       const at = seen ? { x: lerp(u.px, u.x, alpha), z: lerp(u.pz, u.z, alpha) } : known, { weapon, radar } = known.def;
       put(at, weapon?.range, SHOOTS); put(at, radar, SCANS);
       if (ov.selected.size === 1) put(at, weapon?.minRange, TOO_NEAR);

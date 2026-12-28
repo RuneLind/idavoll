@@ -326,6 +326,8 @@ test("whoever is selected shows how far it shoots and how far its radar reaches,
   sim.players[0]!.ghosts.set(tower.id, { id: tower.id, def: tower.def, owner: 1, x: tower.x, z: tower.z }); expect(look([tower])).toEqual([DEFS.laser_tower.weapon!.range]);
   // it was upgraded since, which nobody has seen
   const mast = sim.spawn("radar_2", 1, c.x + 120, c.z + 60, 1); sim.players[0]!.ghosts.set(mast.id, { id: mast.id, def: DEFS.radar, owner: 1, x: mast.x, z: mast.z }); expect(look([mast])).toEqual([DEFS.radar.radar]);
+  // and nobody has seen either that it has fallen
+  (sim as unknown as { hurt(v: Unit, dmg: number, by: number): void }).hurt(mast, 1e9, 0); sim.step(); sim.players[0]!.visible.fill(0); expect([sim.get(mast.id), look([mast])]).toEqual([undefined, [DEFS.radar.radar]]);
 });
 
 test("rings of the same reach that overlap are drawn as one outline", () => {

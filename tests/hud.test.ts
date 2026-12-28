@@ -601,3 +601,12 @@ test("the panel of one unit says who leads it, and for one that no general would
   const { s, f } = setup(), h = await panel(s, [f]), says = (who: string) => { h.hud.whose = () => who; h.draw(); return $("info").textContent; }, plain = says("");
   expect(plain).not.toMatch(/leads it|Follows you/); expect(says("Tyr")).toEndWith("Tyr leads it"); expect(says("you")).toEndWith("Follows you"); expect(says("")).toBe(plain);
 });
+
+test("the panel of an enemy building out of sight says the same before and after it has fallen", async () => {
+  const { s, f } = setup(), v = s.spawn("land_factory", 1, f.x + 200, f.z, 1), p = s.players[0]!; v.def = DEFS.land_factory_2; // upgraded since it was found
+  p.visible.fill(0); p.ghosts.set(v.id, { id: v.id, def: DEFS.land_factory, owner: 1, x: v.x, z: v.z });
+  const h = await panel(s, [v]), says = () => { h.draw(); return [$("panel").hidden, $("info").textContent, $("cmds").textContent, $("build").textContent]; }, before = says();
+  expect(before[1]).toContain(`${DEFS.land_factory.name}${DEFS.land_factory.role}Out of sight`);
+  s["hurt"](v, 1e9, 0); s.step(); p.visible.fill(0);
+  expect([s.get(v.id), says()]).toEqual([undefined, before]);
+});

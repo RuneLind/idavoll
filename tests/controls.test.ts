@@ -1259,3 +1259,40 @@ test("the help says for the upgrade key what can be upgraded", async () => {
   expect(grow.map((id) => [id, line("D").includes(DEFS[id].name.toLowerCase())])).toEqual([["mex", true], ["radar", true]]);
   expect([walk, line("I").includes(DEFS.commander_2.name)]).toEqual([["commander"], true]);
 });
+
+describe("an enemy building that is selected and falls", () => {
+  /** A tower of the enemy that side 0 has found, and what it takes to bring it down. */
+  const found = async () => {
+    const { s, e } = setup(), p = s.nav.center(s.nav.nearestFree(1024, 1024)), t = s.spawn("laser_tower", 1, p.x, p.z, 1), me = s.players[0]!, h = await hands(s, [t]);
+    me.ghosts.set(t.id, { id: t.id, def: t.def, owner: 1, x: t.x, z: t.z });
+    const now = () => { h.c.update(0); return [[...h.c.overlay.selected], h.c.selection.map((u) => u.id)]; }, sight = (on: number) => { me.visible.fill(on); };
+    return { s, e, t, h, me, now, sight, fall: () => { s["hurt"](t, 1e9, 0); s.step(); } };
+  };
+
+  test("out of sight stays selected until somebody sees that it is gone", async () => {
+    const { s, e, t, h, now, sight, fall } = await found(), kept = [[t.id], [t.id]];
+    sight(0); expect(now()).toEqual(kept);
+    fall(); sight(0); expect([s.get(t.id), now()]).toEqual([undefined, kept]);
+    h.c.select([t.id]); expect(now()).toEqual(kept); // as a button of the panel does
+    s.spawn("scout", 0, t.x + 30, t.z, 1); for (let i = 0; i < 20; i++) s.step();
+    expect([s.players[0]!.ghosts.has(t.id), now()]).toEqual([false, [[], []]]);
+    h.c.select([e.id]); expect(now()).toEqual([[e.id], [e.id]]);
+  });
+
+  test("stays also when it falls before the first frame after the click", async () => {
+    const { t, now, sight, fall } = await found(); sight(0); fall(); sight(0);
+    expect(now()).toEqual([[t.id], [t.id]]);
+  });
+
+  test("in sight is let go of at once, also while its ghost is still there, and so is one that was never found", async () => {
+    const a = await found(); a.sight(1); a.fall(); a.me.ghosts.set(a.t.id, { id: a.t.id, def: a.t.def, owner: 1, x: a.t.x, z: a.t.z }); a.sight(1);
+    expect(a.now()).toEqual([[], []]);
+    const b = await found(); b.me.ghosts.clear(); b.sight(0); b.fall(); b.me.ghosts.clear();
+    expect(b.now()).toEqual([[], []]);
+  });
+
+  test("is let go of at once by one who sees all", async () => {
+    const { t, h, now, sight, fall } = await found(); h.c.overlay.viewer = ALL; sight(0);
+    expect(now()).toEqual([[t.id], [t.id]]); fall(); expect(now()).toEqual([[], []]);
+  });
+});
