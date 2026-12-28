@@ -273,12 +273,17 @@ export class Scene3D {
     return b;
   }
 
-  /** `others`: the middles of circles of the same size. What lies inside one of them is left out, so that together they make one outline. */
-  private circle(x: number, z: number, r: number, color: number, others: readonly { x: number; z: number }[] = []): void {
-    const n = Math.max(24, Math.min(96, Math.round(r / 3))), h = (a: number) => { const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r; return [px, this.sim.height(px, pz) + 1.5, pz] as const; };
-    const within = (q: readonly [number, number, number], o: { x: number; z: number }) => Math.hypot(q[0] - o.x, q[2] - o.z) < r - 1;
-    let p = h(0);
-    for (let i = 1; i <= n; i++) { const q = h((i / n) * Math.PI * 2); if (!others.some((o) => within(p, o) && within(q, o))) this.lines.put(...p, ...q, color); p = q; } // both ends in the same one, or the middle may lie outside
+  /** `all`: the middles of all circles of this size, this one too or not. What lies inside another one is left out, cut off where the two cross, so that together they make one outline. */
+  private circle(x: number, z: number, r: number, color: number, all: readonly { x: number; z: number }[] = []): void {
+    const n = Math.max(24, Math.min(96, Math.round(r / 3))), full = Math.PI * 2, h = (a: number) => { const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r; return [px, this.sim.height(px, pz) + 1.5, pz] as const; };
+    const cuts = Array.from({ length: n + 1 }, (_, i) => (i / n) * full), over: { way: number; cos: number }[] = [];
+    for (const o of all) {
+      const cos = Math.hypot(o.x - x, o.z - z) / (2 * r); if (!cos || cos >= 1) continue; // in the same place, or too far off to meet
+      const way = Math.atan2(o.x - x, o.z - z), wide = Math.acos(cos);
+      over.push({ way, cos }); cuts.push((way - wide + 2 * full) % full, (way + wide + 2 * full) % full);
+    }
+    if (over.length) cuts.sort((a, b) => a - b);
+    for (let i = 1; i < cuts.length; i++) { const a = cuts[i - 1]!, b = cuts[i]!; if (b > a && !over.some((o) => Math.cos((a + b) / 2 - o.way) > o.cos)) this.lines.put(...h(a), ...h(b), color); }
   }
 
   /** alpha: how far we are between the last two sim ticks. dt: real seconds, which go on while the match is paused. spent: seconds from the last frame to this one, however many, how many of them the page worked, and whether it was shown. */
@@ -557,7 +562,7 @@ export class Scene3D {
       put(at, weapon?.range, SHOOTS); put(at, radar, SCANS);
       if (ov.selected.size === 1) put(at, weapon?.minRange, TOO_NEAR);
     }
-    for (const { r, color, at } of rings.values()) for (const p of at) this.circle(p.x, p.z, r, color, at.filter((o) => o !== p));
+    for (const { r, color, at } of rings.values()) for (const p of at) this.circle(p.x, p.z, r, color, at);
   }
 
   /** The areas the selected units hold, and the one a click here would add. */
