@@ -1,7 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import type { RoleId } from "../src/llm/role.ts";
 import { sectorOf } from "../src/llm/places.ts";
-import { waitsFor } from "../src/ui/clock.ts";
 import type { Unit } from "../src/sim/sim.ts";
 import { Doc, El } from "./page.ts";
 import { camp } from "./staff.ts";
@@ -83,10 +82,7 @@ describe("the panel", () => {
       const p = await press(); later = 900; expect(p.all()).toBe(p.was); later = 1001; expect(p.all()).not.toBe(p.was); p.panel.close();
       const q = await press(); win.fire("pointercancel", { target: doc.body }); expect(q.all()).toBe(q.was); win.fire("pointercancel", { target: q.x }); expect(q.all()).not.toBe(q.was);
     });
-    test("it keeps its height meanwhile, also when the card of an opponent below it grows", async () => {
-      const p = await press(), { style } = p.box as unknown as { style: { flex?: string; height?: string } }, size = () => { p.draw(); return [style.flex, style.height]; };
-      expect(size()).toEqual(["none", "56px"]); win.fire("click", { target: p.x }); expect(size()).toEqual(["", ""]);
-    });
+    test("the page knows that it is held meanwhile, so that the column leaves its height alone too", async () => { const p = await press(); expect(p.panel.held).toBe(true); win.fire("click", { target: p.x }); expect(p.panel.held).toBe(false); });
     test("a press beside it holds nothing", async () => { const p = await open(["war"]); win.fire("pointerdown", { target: doc.body }); p.write("one"); expect(p.text("li span")).toEqual(["one"]); });
     test("the match can end meanwhile, and then a click on a name leads to no field", async () => {
       const p = await press((q) => { q.sim.over = { winner: 0 }; }); expect(p.all()).toBe(p.was); p.rows()[0]!.mouse(); expect([doc.activeElement === p.field, p.enter()]).toEqual([false, false]);
@@ -120,7 +116,7 @@ describe("the panel", () => {
     test("goes along when the button sends it", async () => { const p = await start(); p.ctl.pointed = null; p.box.querySelector("form button")!.mouse(); p.send(); expect(p.g("economy").orders.map((o) => o.text)).toEqual([p.first]); });
   });
   test("only a name and Enter chooses that general, and is no order", async () => {
-    const p = await open(["economy", "war"]); for (const [text, to] of [["Tyr", "Tyr"], ["njord!", "Njord"], ["Tyr, ", "Tyr"]] as const) { p.write(text); expect([p.field.placeholder, p.field.value]).toEqual([`To ${to}: press Enter`, ""]); }
+    const p = await open(["economy", "war"]); for (const [text, to] of [["Tyr", "Tyr"], ["All:", "all"], ["njord!", "Njord"], ["Tyr, ", "Tyr"]] as const) { p.write(text); expect([p.field.placeholder, p.field.value]).toEqual([`To ${to}: press Enter`, ""]); }
     expect([p.staff.generals.flatMap((v) => v.orders.map((o) => o.words)), p.staff.log]).toEqual([[], []]);
     p.write("hold"); p.write("Njord, more power"); expect(p.field.placeholder).toBe("To Tyr: press Enter"); expect(p.g("war").orders.map((o) => o.words)).toEqual(["hold"]);
   });
@@ -182,18 +178,14 @@ test("2: a general is told when what is in brackets after an order counts", asyn
   const { PERSON } = await import("../src/ui/staff.ts"), { roleBrief, ROLES } = await import("../src/llm/role.ts"), brief = roleBrief(camp(["war"]).sim, 0, ROLES[2]!, ROLES, PERSON);
   expect(brief).toMatch(/brackets.*which units are selected.*counts only when the order points at something \("here", "there", "these"\)/);
 });
-test("11: a match that stops while an LLM thinks does not stop for a general", async () => {
-  const c = camp(["war"]); c.models.war.hold = true; await c.on(2); const [tyr] = c.staff.generals;
-  expect([tyr!.busy, waitsFor(c.staff.generals), waitsFor([{ busy: true }, tyr!]), waitsFor([{ busy: false }, tyr!])]).toEqual([true, false, true, false]);
-});
-test("where the card of a model stands beside the panel, both begin below metal and energy, as they do in a narrow window", async () => {
-  const css = await Bun.file(new URL("../src/ui/style.css", import.meta.url)).text(), top = (rule: RegExp) => /[{ ]top: (\w+)/.exec(rule.exec(css)?.[1] ?? "")?.[1];
-  expect([top(/max-width: 1100px\) \{ #top .*?#right (\{[^}]*\})/), top(/#right[^{}]*#llms > \*\) (\{[^}]*width: 468px[^}]*\})/)]).toEqual(["58px", "58px"]);
+test("where the card of a model stands beside the panel, it begins below metal and energy, as all does in a narrow window", async () => {
+  const css = await Bun.file(new URL("../src/ui/style.css", import.meta.url)).text(), px = (rule: RegExp) => Number(rule.exec(css)![1]);
+  expect([px(/\n#right \{ top: (\d+)px/) + px(/\n[^@\n]*\.tight\.played #llms \{ margin: (\d+)px/), px(/max-width: 1100px\) \{ #top .*?#right \{ top: (\d+)px/) + px(/max-width: 1100px\) \{ \.tight\.played #llms \{ margin-top: (\d+)/)]).toEqual([58, 58]);
 });
 describe("the style sheet", () => {
   const sheet = () => Bun.file(new URL("../src/ui/style.css", import.meta.url)).text();
   test("folded, the panel shows the last line that is said to you, that you wrote or that the game tells you", async () => {
-    const hidden = /#staff\.folded :is\([^{]*\.talk p:not\(([^)]+)\)/.exec(await sheet())![1]!, p = await open(["economy", "war"]);
+    const hidden = /\.staffed\.folded :is\([^{]*\.talk p:not\(([^)]+)\)/.exec(await sheet())![1]!, p = await open(["economy", "war"]);
     const shown = () => { p.draw(); const all = p.box.querySelector(".talk")!.querySelectorAll("p"); return all.filter((e) => (hidden === ":last-child" ? e === all.at(-1) : e.className.split(" ").includes(hidden.slice(1)))).map((e) => e.textContent); };
     p.staff.write("ask", "Njord to Tyr", "one scout"); expect(shown()).toEqual([]);
     p.staff.write("say", "Njord", "At once."); p.staff.write("ask", "Njord to Tyr", "two scouts"); expect(shown()).toEqual(["Njord: At once."]);
@@ -201,7 +193,7 @@ describe("the style sheet", () => {
     p.staff.write("note", "Tyr", "does not answer: full"); for (let i = 0; i < 50; i++) p.staff.write("ask", "Tyr to Njord", `metal ${i}`); expect(shown()).toEqual(["Tyr does not answer: full"]);
   });
   test("folded, a line that is too long is cut at its end, with …", async () => {
-    const css = await sheet(), rules = [...css.matchAll(/(#staff\.folded \.talk[^{]*)\{([^}]*)\}/g)].map((m) => m[2]!).join(";");
+    const css = await sheet(), rules = [...css.matchAll(/(\.staffed\.folded \.talk[^{]*)\{([^}]*)\}/g)].map((m) => m[2]!).join(";");
     expect([/-webkit-line-clamp: 2/.test(rules), /max-height: \d/.test(rules)]).toEqual([true, false]);
   });
   test("the start screen begins at its top when it is higher than the window", async () => { expect(/#menu \{[^}]*align-content: ([^;]+);/.exec(await sheet())![1]).toBe("safe center"); });

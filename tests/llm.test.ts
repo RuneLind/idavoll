@@ -968,12 +968,22 @@ describe("orders", () => {
     expect(ask("Tyr: one scout, please\nand two tanks\nto F7")).toEqual([{ to: "Tyr", text: "one scout, please\nand two tanks\nto F7" }]);
     expect(ask("tyr: two tanks to F7")).toEqual([{ to: "tyr", text: "two tanks to F7" }]);
     expect(ask([{ to: 3, text: "one scout" }, { to: "Tyr", text: 2 }])).toEqual([{ to: "3", text: "one scout" }, { to: "Tyr", text: "2" }]);
-    for (const v of [5, { to: "Tyr" }, { to: "Tyr", text: "" }, { to: "Tyr", text: { do: "produce" } }, { Tyr: "one scout" }, '{"to":"Tyr","text":"one sc', "Tyr:", "Tyr: none", { to: "Tyr", text: "none" }]) expect(read({ ask: [v, one] })).toEqual({ plan: "", orders: [], ask: [one], lost: [v] });
+    for (const v of [5, { to: "Tyr" }, { to: "Tyr", text: "" }, { to: "Tyr", text: { do: "produce" } }, { Tyr: "one scout" }, '{"to":"Tyr","text":"one sc', "Tyr:"]) expect(read({ ask: [v, one] })).toEqual({ plan: "", orders: [], ask: [one], lost: { ask: [v] } });
     const done = (v: unknown) => read({ done: v }).done;
     for (const v of [[1, 2], "1, 2", "1 and 2", "#1, #2", ["order 1", "Order 2"], "orders 1, 2", ["1, 2"]]) expect(done(v)).toEqual([1, 2]);
     expect([done(3), done("order 3"), read({ re: "order 3" }).re]).toEqual([[3], [3], 3]);
     for (const v of ["none yet", "", null, [], "order 3 in 20 seconds", 1.5]) expect(done(v)).toBeUndefined();
   });
+});
+
+test("what a top general tells and calls off is read in the forms that models write it in", () => {
+  const read = (o: object) => parseReply(JSON.stringify({ plan: "", ...o })), told = { to: "Tyr", text: "hold F7" }, off = { to: "Tyr", n: 3 };
+  for (const v of [[told], told, "Tyr: hold F7", JSON.stringify(told), JSON.stringify([told]), ["Tyr: hold F7"]]) expect(read({ tell: v }).tell).toEqual([told]);
+  expect(read({ tell: ["all: come home", { to: "Njord", text: "Tyr: needs two engineers" }] }).tell).toEqual([{ to: "all", text: "come home" }, { to: "Njord", text: "Tyr: needs two engineers" }]);
+  for (const v of [[off], off, { to: "Tyr", n: "3" }, "Tyr: 3", "Tyr 3", "Tyr: order 3", JSON.stringify(off), JSON.stringify([off]), JSON.stringify("Tyr: 3"), ["Tyr: 3"]]) expect([v, read({ callOff: v }).callOff]).toEqual([v, [off]]);
+  expect(read({ callOff: { to: "all", n: [3, 4] } }).callOff).toEqual([{ to: "all", n: 3 }, { to: "all", n: 4 }]);
+  for (const v of [undefined, null, [], {}, "", "none", [{ to: "", n: null }]]) expect(read({ tell: v, callOff: v })).toEqual({ plan: "", orders: [] });
+  for (const v of ["Heimdall: 3", 3, { to: "Tyr" }, { n: 3 }, "Tyr: soon"]) expect(read({ callOff: [v, off] })).toEqual({ plan: "", orders: [], callOff: [off], lost: { callOff: [v] } });
 });
 
 describe("Anthropic API provider", () => {
@@ -991,6 +1001,7 @@ describe("Anthropic API provider", () => {
     expect(seen[0].system).toBe("BRIEF"); expect(seen[0].output_config.effort).toBe("low"); expect(seen[0].output_config.format.type).toBe("json_schema");
     expect(seen[1].messages.length).toBe(3);
     expect(seen[1].messages[0]).toEqual(seen[0].messages[0]);
+    expect(seen[1].messages[1]).toEqual({ role: "assistant", content: [{ type: "text", text: '{"plan":"hold","orders":[{"do":"stop","who":"army"}]}' }] });
     expect(seen[1].messages[2].content).toBe("two");
   });
 });

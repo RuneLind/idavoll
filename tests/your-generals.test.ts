@@ -49,7 +49,7 @@ describe("1: the game keeps the orders", () => {
       expect(brief).toContain('when the report shows that it has been carried out, or when a newer order takes its place. To have begun is not enough: "build a factory" is done when the factory stands.');
       expect(brief).toContain('answer it in "say": a question is over with that.');
       expect(brief).toContain('"done":[numbers of orders that have been carried out to the end]');
-      expect(brief).toContain(`\nLeave out "say", "done", "re"${all.length > 1 ? ' and "ask"' : ""} when there is nothing for them, as in most answers.\n`);
+      expect(brief).toContain(`\nLeave out "say", "done"${all.length > 1 ? ', "re" and "ask"' : ' and "re"'} when there is nothing for them, as in most answers.\n`);
     }
   });
   test("a ninth pushes out the oldest, and the talk says so", async () => {
@@ -97,7 +97,7 @@ describe("3: calling off", () => {
 
 describe("4: a unit that you order is yours", () => {
   test("only those that took the order, and a factory for what it is told to make, repeat or send on", async () => {
-    const c = camp(), { jarl, factory, brokk, scout, tank } = c.mine, who = () => [jarl, factory, brokk, scout, tank].map((u) => c.staff.leads(u));
+    const c = camp(), { jarl, factory, brokk, scout, tank } = c.mine, who = () => [jarl, factory, brokk, scout, tank].map((u) => c.staff.whose(u));
     expect(who()).toEqual(["Njord", "Tyr", "Njord", "Bragi", "Tyr"]); expect(c.staff.taken).toBe(0);
     expect(c.hand({ c: "order", units: [tank.id], order: { t: "attack", target: 99999 } })).not.toBeNull(); expect(c.staff.taken).toBe(0); // refused
     c.hand({ c: "order", units: [tank.id, scout.id], order: { t: "guard", target: tank.id } }); expect(who()[4]).toBe("Tyr"); c.staff.giveBack(); // not itself
@@ -106,7 +106,7 @@ describe("4: a unit that you order is yours", () => {
   });
   test("what a general orders stays with it", async () => { const c = camp(); c.models.war.next.push({ orders: [{ do: "move", who: `#${c.mine.tank.id}`, where: "H8" }] }); await c.on(3); expect(c.mine.tank.orders.length).toBe(1); expect(c.staff.taken).toBe(0); });
   test("builders and buildings go back when they have had nothing to do for 100 ticks, the army and the scouts when you say so", async () => {
-    const c = camp(), { brokk, tank, scout, factory } = c.mine, who = () => [brokk, factory, tank, scout].map((u) => c.staff.leads(u));
+    const c = camp(), { brokk, tank, scout, factory } = c.mine, who = () => [brokk, factory, tank, scout].map((u) => c.staff.whose(u));
     c.move(brokk, brokk.x + 40); c.move(tank); c.move(scout); c.hand({ c: "rally", factory: factory.id, x: 500, z: 500 });
     await c.on(5); expect(who()).toEqual(["you", "you", "you", "you"]);
     while (brokk.orders.length) await c.on(1);
@@ -120,8 +120,8 @@ describe("4: a unit that you order is yours", () => {
     c.move(tank); c.move(two); c.hand({ c: "rally", factory: factory.id, x: 500, z: 500 });
     c.models.war.next.push({ orders: [{ do: "move", who: `#${tank.id}`, where: "H8" }, { do: "attack", who: "alpha", where: "H8" }, { do: "attack", who: "army", where: "H8" }, { do: "produce", who: `#${factory.id}`, what: "tank" }, { do: "produce", what: "tank" }, { do: "move", who: `#${brokk.id}`, where: "H8" }, { do: "move", who: `#${scout.id}`, where: "H8" }] });
     await c.on(130);
-    const failed = c.models.war.reports.map((r) => /ORDERS THAT FAILED (.*)/.exec(r.text)?.[1]).find((t) => t?.includes("alpha"))!.split("; "), mine = "follows your commander now", other = "not under your command", id = (...us: { id: number }[]) => us.map((u) => `#${u.id}`).join(", ");
-    expect(failed.map((f) => f.slice(f.indexOf(": refused by ") + 13))).toEqual([`${id(tank)}: ${mine}`, `${id(tank, two)}: ${mine}`, `${id(scout)}: ${other}, refused by ${id(tank, two)}: ${mine}`, `${id(factory)}: ${mine}`, `${id(factory)}: ${mine}`, `${id(brokk)}: ${other}`, `${id(scout)}: ${other}`]);
+    const failed = c.models.war.reports.map((r) => /ORDERS THAT FAILED (.*)/.exec(r.text)?.[1]).find((t) => t?.includes("alpha"))!.split("; "), mine = "follows your commander now", other = "not yours to order", id = (...us: { id: number }[]) => us.map((u) => `#${u.id}`).join(", ");
+    expect(failed.map((f) => f.slice(f.indexOf(": refused by ") + 13))).toEqual([`${id(tank)}: ${mine}`, `${id(tank, two)}: ${mine}`, `${id(tank, two)}: ${mine}`, `${id(factory)}: ${mine}`, `${id(factory)}: ${mine}`, `${id(brokk)}: ${other}`, `${id(scout)}: ${other}`]);
     expect(tank.orders.length + two.orders.length + factory.queue.length).toBe(0);
   });
   test("an order for all, or that names nobody, goes only to those that the general leads", async () => {
@@ -130,7 +130,7 @@ describe("4: a unit that you order is yours", () => {
     war.next.push({ orders: [{ do: "rally", who: "all", where: "H8" }, { do: "produce", what: "tank" }, { do: "overcharge", what: `#${foe.id}` }, { do: "overcharge" }] }); economy.next.push({ orders: [{ do: "rally", who: "all", where: "C3" }, { do: "produce", what: "tank" }] });
     c.staff.tell("", "go"); await c.on(130);
     expect([factory, other].map((f) => [f.rally?.x === 500, !!f.making || f.queue.length > 0])).toEqual([[true, false], [false, true]]); expect(other.rally).toEqual(sectorCenter("H8", c.sim.map.size)); expect(jarl.orders).toEqual([]);
-    const jarls = `refused by #${jarl.id}: not under your command`; expect(refused("war")).toBe(`overcharge #${foe.id}: ${jarls}; overcharge: ${jarls}`); expect(refused("economy")!.split("not under your command").length - 1).toBe(2);
+    const jarls = `refused by #${jarl.id}: not yours to order`; expect(refused("war")).toBe(`overcharge #${foe.id}: ${jarls}; overcharge: ${jarls}`); expect(refused("economy")!.split("not yours to order").length - 1).toBe(2);
   });
   test("one named with others does not get it, the others do, and the general is told", async () => {
     const c = camp(["war"]), { tank } = c.mine, two = c.sim.spawn("tank", 0, tank.x + 20, tank.z, 1); c.move(tank, tank.x, tank.z);
@@ -142,15 +142,15 @@ describe("4: a unit that you order is yours", () => {
   test("a Vor is Tyr's. Without the others it does not go to attack, and he is told, and one that you have taken stays yours", async () => {
     const c = camp(["war"]), { tank } = c.mine, vor = c.sim.spawn("mobile_radar", 0, tank.x + 20, tank.z, 1); for (const u of c.sim.units) if (u.owner === 0 && u.def.id === "scout") u.dead = true;
     await c.quiet(); c.models.war.next.push({ orders: [{ do: "attack", who: "army", where: "H8" }] }); c.staff.tell("war", "go"); await c.on(130);
-    expect([vor, tank].map((u) => [c.staff.leads(u), u.orders[0]?.t])).toEqual([["Tyr", "attackMove"], ["Tyr", "attackMove"]]); expect((vor.orders[0] as { with?: [Unit, Order][] }).with?.map(([u]) => u.id)).toEqual([tank.id]);
+    expect([vor, tank].map((u) => [c.staff.whose(u), u.orders[0]?.t])).toEqual([["Tyr", "attackMove"], ["Tyr", "attackMove"]]); expect((vor.orders[0] as { with?: [Unit, Order][] }).with?.map(([u]) => u.id)).toEqual([tank.id]);
     c.move(tank); await c.on(3); expect(vor.orders).toEqual([]); c.models.war.next.push({ orders: [{ do: "attack", who: "army", where: "H8" }] }); c.staff.tell("war", "again"); await c.on(130);
     expect(vor.orders).toEqual([]); expect(c.models.war.reports.map((r) => r.text).join()).toContain("ORDERS THAT FAILED attack by army at H8: those units cannot attack");
-    c.move(vor); await c.on(300); expect([vor.orders.length, c.staff.leads(vor)]).toEqual([0, "you"]);
+    c.move(vor); await c.on(300); expect([vor.orders.length, c.staff.whose(vor)]).toEqual([0, "you"]);
   });
   test("the report says what is not the general's to order", async () => {
     const c = camp(["economy", "war"]); await c.on(2);
     const line = (role: "economy" | "war", start: string) => c.last(role).split("\n").find((l) => l.startsWith(start))!;
-    expect(line("war", "COMMANDER")).toContain("COMMANDER (not yours to order)"); expect(line("economy", "COMMANDER")).toContain("COMMANDER #");
+    expect(line("war", "JARL")).toContain("JARL (not yours to order)"); expect(line("economy", "JARL")).toContain("JARL #");
     expect(line("war", "ENGINEERS")).toBe("ENGINEERS none; 1 (not yours to order)"); expect(line("economy", "FACTORIES")).toContain("land_factory (not yours to order)");
     expect(line("economy", "FIGHTING")).toContain("FIGHTING UNITS (not yours to order) "); expect(line("economy", "SQUADS")).toBeUndefined(); expect(line("war", "FIGHTING")).toContain("1 scout"); expect(line("war", "- reserve")).toContain("1 tank");
   });
@@ -171,7 +171,7 @@ describe("what each leads", () => {
   test("Njord has a radar upgraded, and nobody else can", async () => {
     const c = camp(), { jarl } = c.mine, radar = c.sim.spawn("radar", 0, jarl.x + 120, jarl.z - 80, 1), upgrade = { orders: [{ do: "produce", who: `#${radar.id}`, what: "radar_2" }] };
     c.models.war.next.push(upgrade); await c.on(2); expect([radar.making, radar.queue]).toEqual([null, []]);
-    c.models.economy.next.push(upgrade); c.staff.tell("economy", "a better radar"); await c.on(3); expect(radar.making?.def ?? radar.queue[0]?.def).toBe("radar_2"); expect([radar, c.sim.spawn("radar_2", 0, jarl.x - 120, jarl.z - 80, 1)].map((u) => c.staff.leads(u))).toEqual(["Njord", "Njord"]);
+    c.models.economy.next.push(upgrade); c.staff.tell("economy", "a better radar"); await c.on(3); expect(radar.making?.def ?? radar.queue[0]?.def).toBe("radar_2"); expect([radar, c.sim.spawn("radar_2", 0, jarl.x - 120, jarl.z - 80, 1)].map((u) => c.staff.whose(u))).toEqual(["Njord", "Njord"]);
     const brief = c.models.economy.system; expect(brief).toContain("a radar (240 M and 2800 E, to see 1000 instead of 620) when there is energy to spare"); expect(c.models.war.system).toContain("who leads the builders, the extractors, the radars and the Jarl near home");
   });
   test("a brief never calls the Jarl a commander where that could be whoever leads the general", () => {
@@ -192,7 +192,7 @@ describe("5: when a report goes out", () => {
     expect(c.models.war.reports.length).toBe(1); expect(c.last("war")).toContain('REQUEST FROM ANOTHER GENERAL Njord: "a scout"');
   });
   test("not again for what was written or asked while the conversation opened: the first report has it", async () => {
-    const c = camp(["economy", "war"]), { war } = c.models, open = c.slowly(); await c.on(2); c.staff.tell("war", "hold"); c.g("economy").asks(c.g("war"), "a scout"); await c.on(3); await open(); await c.on(10);
+    const c = camp(["economy", "war"]), { war } = c.models, open = c.slowly(); await c.on(2); c.staff.tell("war", "hold"); c.g("economy").request(c.g("war"), "a scout"); await c.on(3); await open(); await c.on(10);
     expect(war.reports.length).toBe(1); expect(listed(c.last("war"))).toEqual(["1 NEW"]); expect(c.last("war")).toContain('Njord: "a scout"');
   });
   test("not again for what changed while the conversation opened, and again for what changes while it thinks", async () => {
@@ -313,13 +313,11 @@ describe("7: they ask each other", () => {
   });
   test("what is asked of nobody there is said to you, once", async () => {
     const c = camp(["economy"]); for (let i = 0; i < 2; i++) { c.models.economy.next.push({ ask: [{ to: "Tyr", text: "make a heavy_tank" }] }); c.staff.tell("economy", "go"); await c.on(2); }
-    expect(c.talk("say")).toEqual(["Njord: make a heavy tank"]); expect(lines(c, "said").filter((l) => l.by === "economy")).toMatchObject([{ to: 0, text: "make a heavy tank" }]); expect(lines(c, "said").at(-1)!.role).toBe("economy");
+    expect(c.talk("say")).toEqual(["Njord: for Tyr: make a heavy tank"]); expect(lines(c, "said").filter((l) => l.by === "economy")).toMatchObject([{ to: 0, text: "for Tyr: make a heavy tank" }]); expect(lines(c, "said").at(-1)!.role).toBe("economy");
   });
-  test("what a general only says that it asks is passed on for it", async () => {
-    const c = camp(["economy", "war"]); c.staff.tell("economy", "scout"); c.models.economy.next.push({ say: "I ask Tyr for a scout" }); await c.on(3);
-    expect(c.last("war")).toContain('REQUEST FROM ANOTHER GENERAL Njord: "I ask Tyr for a scout"'); expect(c.talk("ask")).toEqual([]);
-    c.staff.tell("economy", "scout"); c.models.economy.next.push({ say: "Tyr is asked for engineers", ask: [{ to: "Tyr", text: "two more engineers" }] }); await c.on(3);
-    expect(lines(c, "said").filter((l) => l.by === "economy" && l.role === "war").map((l) => l.text)).toEqual(["I ask Tyr for a scout", "two more engineers"]);
+  test("what a general only says goes to its leader, also when it names another general", async () => {
+    const c = camp(["economy", "war"]); c.staff.tell("economy", "scout"); c.models.economy.next.push({ say: "I ask Tyr for a scout" }); await c.on(30);
+    expect(c.talk("say")).toEqual(["Njord: I ask Tyr for a scout (idle)"]); expect(c.models.war.reports.some((r) => r.text.includes("REQUEST"))).toBe(false);
   });
 });
 
@@ -364,14 +362,14 @@ for (const type of ["commander", "commander_2"] as const) describe(`9: the ${DEF
     expect(jarl.orders.map((o) => o.t)).toEqual(["overcharge"]);
   });
   test("where you have taken it, it stays yours, also with nothing to do", async () => {
-    const c = await setup(); c.put(1.9); c.hand({ c: "stop", units: [c.mine.jarl.id] }); await c.on(250); expect(c.staff.leads(c.mine.jarl)).toBe("you"); expect(c.far()).toBeGreaterThan(1.8);
-    c.put(1); await c.on(20); expect(c.staff.leads(c.mine.jarl)).toBe("Njord");
+    const c = await setup(); c.put(1.9); c.hand({ c: "stop", units: [c.mine.jarl.id] }); await c.on(250); expect(c.staff.whose(c.mine.jarl)).toBe("you"); expect(c.far()).toBeGreaterThan(1.8);
+    c.put(1); await c.on(20); expect(c.staff.whose(c.mine.jarl)).toBe("Njord");
   });
   test("given back too far out it is sent home by the game, once, and the general reads it", async () => {
     const c = await setup(["economy", "war"]); c.put(2.4); c.hand({ c: "stop", units: [c.mine.jarl.id] }); await c.on(12); expect(lines(c, "command").length).toBe(1);
     c.staff.giveBack(); await c.on(40);
     expect(lines(c, "command").slice(1)).toMatchObject([{ side: 0, from: { rule: "the Jarl stays near home", role: "economy" }, cmd: { units: [c.mine.jarl.id], order: { t: "move", ...c.home } } }]);
-    expect(c.staff.leads(c.mine.jarl)).toBe("Njord"); expect(c.models.economy.reports.map((r) => r.text).join()).toContain("the game has sent it home");
+    expect(c.staff.whose(c.mine.jarl)).toBe("Njord"); expect(c.models.economy.reports.map((r) => r.text).join()).toContain("the game has sent it home");
     for (let i = 0; i < 80 && c.far() > 1.7; i++) await c.on(10); expect(c.far()).toBeLessThan(1.7);
     const near = await setup(); near.put(2.1); await near.on(12); expect(lines(near, "command")).toEqual([]);
     const alone = await setup(["war"]); alone.put(3); await alone.on(12); expect(lines(alone, "command")).toEqual([]); // nobody leads it but you
@@ -382,11 +380,19 @@ test("10: after its last turn what a general led is yours, and so are the reques
   const c = camp(["economy", "war"]), { war, economy } = c.models, tyr = c.g("war"); tyr.turns = c.sim.map.size.turns - 1; expect(c.sim.map.size.turns).toBe(SIZES.normal.turns);
   c.staff.tell("war", "go"); war.next.push({ orders: [{ do: "move", who: `#${c.mine.tank.id}`, where: "H8" }] }); await c.on(3);
   expect(c.mine.tank.orders.length).toBe(1); // the last one still counts
-  expect([tyr.state, c.staff.leads(c.mine.tank), c.staff.taken]).toEqual(["turn limit reached", "", 0]); c.move(c.mine.tank); expect(c.staff.taken).toBe(0);
+  expect([tyr.state, c.staff.whose(c.mine.tank), c.staff.taken]).toEqual(["turn limit reached", "", 0]); c.move(c.mine.tank); expect(c.staff.taken).toBe(0);
   economy.next.push({ ask: [{ to: "Tyr", text: "a scout please" }] }); c.staff.tell("economy", "scout"); await c.on(300);
-  expect(war.reports.length).toBe(1); expect(c.talk("say")).toEqual(["Njord: a scout please"]);
+  expect(war.reports.length).toBe(1); expect(c.talk("say")).toEqual(["Njord: for Tyr: a scout please"]);
   c.staff.tell("war", "go on"); expect(c.talk("note")).toEqual(["Tyr: can take no more orders: the turn limit is reached"]); expect(tyr.orders.length).toBe(1);
-  c.staff.tell("", "all of you"); expect(c.g("economy").orders.length).toBe(2);
+  c.staff.tell("", "all of you"); expect(c.g("economy").orders.length).toBe(2); expect(c.talk("note").slice(1)).toEqual(["Tyr: can take no more orders: the turn limit is reached"]); // whoever writes to all may count on each of them
+});
+test("10: an order that comes while a general thinks about its very last report is not kept, and its leader reads that", async () => {
+  const c = camp(["economy", "war"]), { war } = c.models, tyr = c.g("war"); await c.quiet(); tyr.turns = c.sim.map.size.turns - 1;
+  c.staff.tell("war", "hold F7"); war.hold = true; await c.on(30); expect(war.reports.length).toBe(1); c.staff.tell("war", "attack H8"); await c.let("war"); await c.on(3);
+  expect(tyr.orders.map((o) => o.words)).toEqual(["hold F7"]); expect(c.talk("note")).toEqual(["Tyr: had its last turn before this order came, so it never got it: “attack H8”"]);
+});
+test("nothing is sent home when the match is over", async () => {
+  const c = camp(["economy"]), { jarl } = c.mine, far = c.sim.map.starts[1]!; c.staff.giveBack(); Object.assign(jarl, { x: far.x, z: far.z }); c.sim.over = { winner: 1 }; const told = () => c.g("economy").brain.report().includes("the game has sent it home"); c.staff.tick(); expect([jarl.orders, told()]).toEqual([[], false]); c.sim.over = null; c.staff.tick(); expect([jarl.orders.length, told()]).toEqual([1, true]);
 });
 
 describe("12: a turn that failed has told nobody anything", () => {
@@ -423,10 +429,10 @@ describe("over the server that the page came from", () => {
   const real = globalThis.fetch; afterEach(() => { globalThis.fetch = real; });
   test("a general asks for answers that can say what a general says, and an LLM player does not", async () => {
     const sim = new Sim(7, [{ name: "A" }, { name: "B" }]), asked: unknown[] = [];
-    globalThis.fetch = (async (url: string, init: RequestInit) => { if (url.endsWith("/open")) asked.push(JSON.parse(String(init.body)).general); return Response.json({ id: "x" }); }) as unknown as typeof fetch;
+    globalThis.fetch = (async (url: string, init: RequestInit) => { if (url.endsWith("/open")) asked.push(JSON.parse(String(init.body)).form); return Response.json({ id: "x" }); }) as unknown as typeof fetch;
     const staff = new Staff(sim, 0, GENERALS, THEM, null, throughServer), player = new LlmDriver(sim, 1, { model: "m", effort: "low", style: "", gap: 0, wait: false });
     staff.tick(); await settle(); while (sim.tick < 5) sim.step(); player.tick(); await settle(); staff.close(); player.close();
-    expect(asked).toEqual([true, true, true, undefined]);
+    expect(asked).toEqual(["general", "general", "general", "one"]);
   });
   test("a server with no room is called that, and not a loss of contact", async () => {
     const sim = new Sim(7, [{ name: "A" }, { name: "B" }]); globalThis.fetch = (async () => Response.json({ error: "This server is full." }, { status: 429 })) as unknown as typeof fetch;
@@ -443,24 +449,6 @@ test("a text that begins with a name goes to that one, whoever is chosen, and on
   const c = camp(); c.staff.tell("war", "bragi, look at F7"); c.staff.tell("", "come home"); await c.on(1);
   expect(c.staff.generals.map((g) => g.orders.map((o) => o.words))).toEqual([["come home"], ["look at F7", "come home"], ["come home"]]);
   expect(c.talk("me")).toEqual(["Bragi: look at F7", "all: come home"]); expect(c.last("scouting")).toContain('1 NEW "bragi, look at F7"'); // word for word
-});
-
-describe("a name at the beginning of a text", () => {
-  /** Who has it, and as what, when Njord is chosen. */
-  const told = (text: string) => { const c = camp(["economy", "war"]); c.staff.tell("economy", text); return [c.staff.generals.flatMap((g) => g.orders.map((o) => `${g.duty.name}: ${o.words}`)), c.talk("me")].flat(); };
-  test("is not whom it is for when the sentence is about that general", () => {
-    for (const next of ["'s", "’s", " and Njord,", " or Njord,", " & Njord,", "& Njord,", " needs", " wants", " has", " had", " is", " was", " asks", " asked", " says", " said", " got", " lost", " NEEDS"]) { const text = `Tyr${next} two engineers`; expect(told(text)).toEqual(Array(2).fill(`Njord: ${text}`)); }
-  });
-  test("the same in Norwegian", () => {
-    for (const next of ["og Njord", "eller Njord", "trenger", "vil ha", "fikk", "mistet", "sier", "spør om", "ba om", "ber om", "er", "var", "har", "hadde", "SPØR"]) { const text = `Tyr ${next} to ingeniører`; expect(told(text)).toEqual(Array(2).fill(`Njord: ${text}`)); }
-    for (const text of ["Tyr needs two engineers?", "Tyr trenger to ingeniører?"]) expect(told(text)).toEqual(Array(2).fill(`Njord: ${text}`));
-  });
-  test("is whom a question is for that begins with is, was, has or had, in both languages", () => {
-    for (const text of ["is it safe at F7?", "was that a tank?", "has the enemy Jarl been seen? ", "had they a radar?", "er det trygt ved F7?", "var det en tank?", "har du sett Jarlen?", "hadde de en radar?"]) expect(told(`Tyr ${text}`)).toEqual(Array(2).fill(`Tyr: ${text}`));
-  });
-  test("is whom it is for before any other word, and always before , : . and !", () => {
-    for (const text of ["Tyr attack F7", "Tyr, needs must", "Tyr: is it safe", "Tyr. Has it begun", "Tyr, er det trygt", "Tyr: trenger du noe", "Tyr bare vent", "Tyr hardt mot F7", "Tyr village first", "Tyr! And hurry", "tyr , and hurry", "Tyr order the tanks home", "Tyr island first", "Tyr isär", "Tyr 'stop' them"]) expect(told(text)).toEqual(Array(2).fill(`Tyr: ${text.replace(/^tyr[ ,:.!]*/i, "")}`));
-  });
 });
 
 test("a scout master reads which sectors nobody has seen", async () => {

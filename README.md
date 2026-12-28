@@ -2,7 +2,7 @@
 
 ![Two tank armies fight between a lake and a cliff, with burning wrecks between them](docs/images/battle.jpg)
 
-A real-time strategy game for the browser, in the spirit of Supreme Commander and Beyond All Reason: a metal and energy economy that flows, an army you command from orbit or from one tank's height, and a commander you must not lose. Either side can be played by you, by a scripted AI or by an LLM.
+A real-time strategy game for the browser, in the spirit of Supreme Commander and Beyond All Reason: a metal and energy economy that flows, an army you command from orbit or from one tank's height, and a commander you must not lose. Either side can be played by you, by a scripted AI or by an LLM, and both you and an LLM can have up to three models as generals.
 
 **Play it in the browser: https://runelind.github.io/idavoll/** (you against the script AI, or script against script; LLM players need the server below)
 
@@ -122,7 +122,7 @@ Hold **Command** (or **Ctrl**) and move the pointer to see the battle from anoth
 
 *Opus 5.6 (blue) against Sonnet 5.6 (orange), almost six minutes in. On the right is what each of them says and plans.*
 
-Choose "An LLM" for a side, pick a model and how often it gets a report, and optionally tell it how to play. During the match you can talk to it and look at its plans. "Stop the clock" pauses the match while it thinks.
+Choose "An LLM" for a side, pick a model and how often it gets a report, and optionally tell it how to play. During the match you can write to it and look at its plans. "Stop the clock" pauses the match while it thinks.
 
 The models are Opus 5.6, Sonnet 5.6, Haiku 5.5, Fable 5.2, Opus 5.5 and Opus 5. With reports "as soon as it has answered" a model gives more orders and uses more tokens. If the clock is stopped too, a second of the match goes by between reports.
 
@@ -135,19 +135,44 @@ The server picks the connection:
 
 `LLM_PROVIDER=cli` or `LLM_PROVIDER=api` forces one. The `claude` command is started without `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`, so it uses its own login even when you have set one. Another provider needs one function in `server/providers.ts`.
 
-Matches also run without a browser:
+### A side that several models lead
+
+An LLM can play a side in three ways:
+
+- **One model alone** does everything. That is the usual way.
+- **A model with generals**: choose a model for one, two or all of the three under "Its generals". They are the same three as [your own](#your-generals). The model on top gives them orders in words and can call them off, and it leads itself what has no general. With all three it gives no orders to units at all.
+- **Three generals that agree**: choose "Nobody: three generals agree" as the model. Each decides for its own part, sees the plans of the others and asks them for what it needs. Tyr speaks to the opponent for all of them.
+
+A model with generals gets a report every 10 seconds unless you choose something else, also in a match without a browser. In test matches it gave fewer and better orders at that pace than at a quicker one, for half the price. "How it should play" goes to the one on top, or to all three when there is none. "Stop the clock" waits for all of them, and then their reports go out together.
+
+The card at the right edge has all models of a side: what each is at, its plan, its orders in force, and what they say to each other. Against you it shows only what is said to you, and why a model does not answer, until you tick "Show its plans". The − at the top folds it.
+
+Ten minutes cost about this much at API prices:
+
+| Side | Price |
+|---|---|
+| Haiku 5.5 with three Haikus, or three Haikus that agree | $0.30 |
+| Sonnet 5.6 with three Haikus | $0.75 |
+| Opus 5.6 with three Haikus | $1.70 |
+| Opus 5.6 alone | $2.20 |
+| Three Sonnets that agree | $3 |
+| Opus 5.6 with three Sonnets | $5 |
+
+### Matches without a browser
 
 ```sh
 bun scripts/llm-match.ts --a claude-opus-5-6 --b hard --seed 7 --minutes 15 -v
 bun scripts/llm-match.ts --a claude-sonnet-5-6 --b claude-haiku-5-5 --gap 0
+bun scripts/llm-match.ts --a claude-opus-5-6 --a-generals claude-haiku-5-5 --gap 10
+bun scripts/llm-match.ts --a nobody --a-generals economy=claude-haiku-5-5,scouting=claude-haiku-5-5,war=claude-sonnet-5-6
 bun scripts/llm-match.ts --size large
 ```
 
-`--gap` is the least number of game seconds between reports. `--size large` plays on a large map. Without `--minutes` a match stops after 12 minutes, or after 25 on a large map. The other options are at the top of the script.
+`--a-generals` and `--b-generals` take one model for all three generals, or a model for each one you want: `economy` is Njord, `scouting` Bragi and `war` Tyr. With all three the side itself can be `nobody`. `--gap` is the least number of game seconds between reports to the model of a side. Without it that is 5 for a model alone and 10 for one with generals. `--size large` plays on a large map. Without `--minutes` a match stops after 12 minutes, or after 25 on a large map. An answer counts from when it would have come, had the match gone on while the model was thinking, so a slow model pays for its time. At the end there is a line for each model with its turns, orders and price. The other options are at the top of the script.
 
 ## Your generals
 
-Up to three Claude models can each lead a part of your side and take orders in plain words, in any language. This needs the server and a way to a model, as [LLM players](#llm-players) do, so it is not on the public page. Choose a model for each under "You" before the match. What has no general is yours to lead.
+Up to three Claude models can each lead a part of your side and take orders in plain words, in any language. An LLM that plays a side can [have them too](#a-side-that-several-models-lead). This needs the server and a way to a model, as [LLM players](#llm-players) do, so it is not on the public page. Choose a model for each under "You" before the match. What has no general is yours to lead.
 
 | General | Leads |
 | --- | --- |
@@ -155,13 +180,13 @@ Up to three Claude models can each lead a part of your side and take orders in p
 | Bragi, scout master | the scouts |
 | Tyr, marshal | the fighting units and the factories |
 
-Press **Enter** in the match, write "take the metal in the north" or "scout their base", and press Enter again. Click a name to choose whom you write to, or begin with it: "Tyr, hold here". "Here" is where your pointer is, or the middle of the view, and "these" is what you have selected. The match runs at a fifth of its speed while you write, unless you turn that off, and you can also write in a pause. A click on a place in what they say takes you there.
+Press **Enter** in the match, write "take the metal in the north" or "scout their base", and press Enter again. Click a name to choose whom you write to, or begin with it: "Tyr, hold here" or "Tyr is it safe at F7?". A sentence about a general, such as "Tyr needs two engineers", goes to the one you have chosen. "Here" is where your pointer is, or the middle of the view, and "these" is what you have selected. The match runs at a fifth of its speed while you write, unless you turn that off, and you can also write in a pause. A click on a place in what they say takes you there. When the match ends while you write, its last screen waits until you have left the field.
 
 - An order stands in the list until the general says that it is done, or you call it off with ×. Each general keeps eight, and a ninth pushes out the oldest. A question is over when it has been answered.
 - A unit that you give an order yourself is yours: its panel says "Follows you". The upgrade of the Jarl does not count: Njord goes on leading it. Builders and buildings go back to their general after ten seconds with nothing to do, the army and the scouts when you press "Give back".
 - The Jarl stays within two sectors of home while Njord leads it. Take it further yourself, and it stays yours.
 - They ask each other for what they need, and what is asked of a general you do not have is said to you.
-- Each has as many turns as an LLM player. After the last one its units are yours. "Stop the clock" does not wait for them.
+- Each has as many turns as an LLM player. After the last one its units are yours, and an order that comes too late for it is not kept, which the panel says. "Stop the clock" does not wait for them.
 
 The recording has all of it: each report and answer, what you wrote and how each order ended, what they said, and who gave each command.
 
@@ -174,7 +199,7 @@ Every match in the browser and every `scripts/llm-match.ts` match is recorded, i
 
 To read them in the game, see [below](#reading-a-match-afterwards).
 
-The files are gzipped when the match ends. One that was cut off can be read up to there. `scripts/llm-match.ts` also finishes its recording when you stop it with Ctrl-C or it gives up after 13 failed turns. If it cannot save, the match goes on, and it says at the end whether the recording is whole. If the server is restarted during a match, the recording goes on in the same folder, and if its files are deleted, the page sends them again. The page keeps trying for ten minutes. The small file `.key` is how the server finds the folder again. A match takes a few hundred KB, and the server stops at 50 MB before gzipping. `RECORDINGS=some/folder` puts them somewhere else.
+The files are gzipped when the match ends. One that was cut off can be read up to there. `scripts/llm-match.ts` also finishes its recording when you stop it with Ctrl-C or it gives up because one model has failed 13 turns. If it cannot save, the match goes on, and it says at the end whether the recording is whole. If the server is restarted during a match, the recording goes on in the same folder, and if its files are deleted, the page sends them again. The page keeps trying for ten minutes. The small file `.key` is how the server finds the folder again. A match takes a few hundred KB, and the server stops at 50 MB before gzipping. `RECORDINGS=some/folder` puts them somewhere else.
 
 You can save the recording as a file yourself for as long as the server has not confirmed that it has all of it: with "Save recording" when the match ends, or "Save last match" in the menu, until the next match begins. On the public page there is no server, so that is the only way to keep a recording there.
 

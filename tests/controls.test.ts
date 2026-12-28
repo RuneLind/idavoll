@@ -1021,7 +1021,6 @@ describe("the angle of the view", () => {
       open(); h.pull(at(360, 500), on); h.c.update(0.1); expect([name, h.went()]).toEqual([name, []]);
       h.pull(at(360, 390), held); expect([name, h.went()]).toEqual([name, ["turn 30 0"]]); key("Meta", {}, "keyup"); // back on the map it begins anew
     }
-    const main = (await Bun.file(new URL("../src/main.ts", import.meta.url)).text()).replace(/\/\*[^]*?\*\/|\/\/.*/g, ""), last = main.slice(main.indexOf("private finish()"), main.indexOf(`("end").showModal()`)); expect(last).toMatch(/^\s*this\.ctl\.done\(\);$/m); // not only in a comment
   });
 
   test("when the last screen comes up both sides are in sight, without fog", async () => {

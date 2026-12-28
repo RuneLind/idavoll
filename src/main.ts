@@ -3,10 +3,9 @@ import { SkirmishAI, levelIncome, type Level } from "./ai/skirmish.ts";
 import { Sound, type SoundPrefs } from "./audio/audio.ts";
 import { Controls } from "./input/controls.ts";
 import type { WheelPrefs } from "./input/wheel.ts";
-import { GAPS, modelName } from "./llm/choices.ts";
 import { throughServer } from "./llm/conversation.ts";
-import { LlmDriver } from "./llm/driver.ts";
 import { Staff } from "./llm/general.ts";
+import { ModelSide } from "./llm/top.ts";
 import { mapTag } from "./record/log.ts";
 import { pack } from "./record/pack.ts";
 import { Recorder } from "./record/recorder.ts";
@@ -16,16 +15,19 @@ import { BARE, OUTSETS, SIZES, TICK, USUAL, isOutset, isSize, type OutsetName, t
 import { generateMap } from "./sim/map.ts";
 import { Sim } from "./sim/sim.ts";
 import { Shown, clock, waitsFor } from "./ui/clock.ts";
+import { Ending } from "./ui/ending.ts";
 import { keepEsc, toggleFull } from "./ui/full.ts";
+import { Column } from "./ui/column.ts";
+import { keepFoot } from "./ui/foot.ts";
 import { History } from "./ui/graphs.ts";
 import { Matches } from "./ui/matches.ts";
 import { load, save } from "./ui/saved.ts";
 import { Tree, owned } from "./ui/tree.ts";
 import { $, Hud, drawMap, el, mmss } from "./ui/hud.ts";
-import { PERSON, StaffPanel, generalsForm, generalsOf, type Chosen } from "./ui/staff.ts";
+import { verb, whose } from "./ui/names.ts";
+import { folderOf, generalsIn, mend, modelsForm, nameOf, playedBy, setupOf, type Side, type Who } from "./ui/sides.ts";
+import { PERSON, StaffPanel, generalsForm } from "./ui/staff.ts";
 
-type Who = "you" | "script" | "llm";
-interface Side { who: Who; level: Level; model: string; effort: string; style: string; gap: number; generals?: Chosen }
 interface Setup { sides: [Side, Side]; seed: number; size: SizeName; outset: OutsetName; wait: boolean }
 
 /** The code this page was made from. Bun's development server changes a page piece by piece, and then nobody knows. */
@@ -45,7 +47,6 @@ const shelf = new Shelf(() => { for (const id of ["end-save", "menu-save"]) $(id
 
 /** The models that can play now. */
 const models = () => (llm.provider ? llm.models : []);
-const nameOf = (s: Side) => (s.who === "you" ? "You" : s.who === "llm" ? modelName(s.model) : `Script AI (${s.level})`);
 
 // ---------------------------------------------------------------- start screen
 
@@ -63,15 +64,7 @@ function sidesForm(): void {
       pick("Played by", s.who, [["you", "You"], ["llm", "An LLM"], ["script", "Script AI"]], (v) => { s.who = v as Who; if (v === "you" && other.who === "you") other.who = llm.provider ? "llm" : "script"; }),
     ];
     if (s.who === "script") kids.push(pick("Strength", s.level, [["easy", "Easy: slow, 75% income"], ["normal", "Normal: fair"], ["hard", "Hard: 135% income"]], (v) => (s.level = v as Level)));
-    if (s.who === "llm") {
-      kids.push(
-        pick("Model", s.model, llm.models.map((m) => [m, modelName(m)]), (v) => (s.model = v)),
-        pick("Reports to it", String(s.gap), GAPS, (v) => (s.gap = Number(v))),
-      );
-      const t = el("textarea", { value: s.style, maxLength: 500, placeholder: "Optional orders, such as: rush with raiders, or turtle and build a Jotun" }) as HTMLTextAreaElement;
-      t.oninput = () => { s.style = t.value; save("setup", setup); };
-      kids.push(el("label", {}, "How it should play", t));
-    }
+    if (s.who === "llm") kids.push(...modelsForm(s, llm.models, pick, () => save("setup", setup), !!llm.provider));
     const { mex, solar } = OUTSETS[setup.outset];
     if (s.who === "you") kids.push(el("p", { textContent: mex ? `You start with a commander, ${mex} extractors and ${solar} solar arrays. Build a land factory, then take more metal spots.` : "You start with a commander. Build extractors on the metal spots, solar arrays, then a land factory." }), ...generalsForm(s.generals, models(), pick, (role, model) => { s.generals = { ...s.generals, [role]: model }; }));
     box.replaceChildren(...kids);
@@ -81,6 +74,7 @@ function sidesForm(): void {
   ($("start") as HTMLButtonElement).disabled = uses && !llm.provider;
 }
 function changed(): void { save("setup", setup); sidesForm(); }
+keepFoot($("menu"), $("foot"));
 
 function preview(): void {
   const cv = $<HTMLCanvasElement>("preview"), c = cv.getContext("2d")!, m = generateMap(setup.seed, setup.size), k = 512 / m.size.world;
@@ -111,7 +105,8 @@ class Match {
   readonly scene: Scene3D;
   readonly ctl: Controls;
   readonly hud: Hud;
-  readonly drivers: LlmDriver[] = [];
+  /** the sides that models lead */
+  readonly models: ModelSide[] = [];
   readonly history: History;
   readonly rec: Recorder;
   private scripts: SkirmishAI[] = [];
@@ -124,36 +119,36 @@ class Match {
   /** seconds the last frame took, before the graphics card got it */
   private busy = 0;
   private raf = 0;
-  private ended = false;
-  /** has the match ended while somebody wrote, so that its last screen is yet to come? */
-  private due = false;
+  private ending: Ending;
+  private column = new Column();
 
   constructor(readonly s: Setup) {
     // a WebGL context cannot be handed to a new renderer, so every match gets a fresh canvas
     const old = $("world"), canvas = old.cloneNode() as HTMLCanvasElement;
     old.replaceWith(canvas);
-    const names = s.sides.map(nameOf), me = s.sides.findIndex((p) => p.who === "you"), generals = generalsOf(s.sides[me]?.generals, models());
+    const names = s.sides.map((p) => nameOf(p, models())), me = s.sides.findIndex((p) => p.who === "you"), generals = me < 0 ? [] : generalsIn(s.sides[me]!, models());
     this.sim = new Sim(s.seed, s.sides.map((p, i) => ({ name: names[i]!, incomeMul: p.who === "script" ? levelIncome(p.level) : 1 })), s.size, s.outset);
     this.history = new History(this.sim);
     this.rec = new Recorder(this.sim, {
       version: VERSION, seed: s.seed, wait: s.wait,
-      players: s.sides.map((p, i) => ({ name: names[i]!, incomeMul: this.sim.players[i]!.incomeMul, ...(p.who === "you" ? { who: "person", ...(generals.length && { generals }) } : p.who === "script" ? { who: "script", level: p.level } : { who: "model", model: p.model, effort: p.effort, gap: p.gap, style: p.style }) })),
+      players: s.sides.map((p, i) => ({ name: names[i]!, incomeMul: this.sim.players[i]!.incomeMul, ...playedBy(p, models()) })),
     });
-    shelf.begin(this.rec, { seed: s.seed, size: this.sim.map.size.name, players: s.sides.map((p) => (p.who === "script" ? `script-${p.level}` : p.who === "llm" ? p.model : generals.length ? "you-with-generals" : "you")) }, served);
+    shelf.begin(this.rec, { seed: s.seed, size: this.sim.map.size.name, players: s.sides.map((p) => folderOf(p, models())) }, served);
     s.sides.forEach((p, i) => {
       if (p.who === "script") this.scripts.push(new SkirmishAI(this.sim, i, p.level));
-      if (p.who === "llm") this.drivers.push(new LlmDriver(this.sim, i, { ...p, wait: s.wait }, this.rec));
+      if (p.who === "llm") this.models.push(new ModelSide(this.sim, i, setupOf(p, models(), s.wait), this.rec));
     });
     this.scene = new Scene3D(canvas, this.sim);
     this.ctl = new Controls(this.sim, this.scene, canvas, me, prefs, {
       speed: (d) => this.setSpeed(d), pause: () => this.togglePause(), help: () => openHelp(), tree: () => toggleTree(), full: toggleFull, changed: () => {}, sound: (id) => sound.play(id),
     });
-    this.hud = new Hud(this.sim, this.scene, this.ctl, this.drivers, names, this.history);
+    this.ending = new Ending(this.ctl, () => this.finish());
+    this.hud = new Hud(this.sim, this.scene, this.ctl, this.models, names, this.history);
     this.hud.resize();
     if (generals.length) {
       const staff = (this.staff = new Staff(this.sim, me, generals, PERSON, this.rec, throughServer));
       this.panel = new StaffPanel(this.sim, this.scene, this.ctl, staff);
-      this.hud.leader = (u) => staff.leads(u);
+      this.hud.whose = (u) => staff.whose(u);
     }
     const at = this.sim.map.starts[Math.max(0, me)]!;
     if (me >= 0) { this.scene.cam.jump(at.x, at.z, this.sim.map.size.opening); this.scene.cam.flyTo(at.x, at.z, 360); this.ctl.select([this.sim.commander(me)!.id]); }
@@ -169,7 +164,7 @@ class Match {
     this.raf = requestAnimationFrame((t) => this.frame(t));
     const all = Math.max(0, (now - this.last) / 1000), dt = Math.min(0.1, all);
     this.last = now;
-    const waiting = this.s.wait && waitsFor([...this.drivers, ...(this.staff?.generals ?? [])]) && !this.sim.over;
+    const waiting = this.s.wait && waitsFor(this.models) && !this.sim.over;
     const { run, paused } = clock({ paused: this.paused, help: ["controls", "tree"].some((id) => $<HTMLDialogElement>(id).open), waiting }), speed = this.panel?.slow ? this.speed / 5 : this.speed;
     if (run) {
       this.acc += dt * speed;
@@ -184,39 +179,34 @@ class Match {
     this.rec.look({ selected: this.ctl.overlay.selected, cam, viewer: this.ctl.overlay.viewer, paused, speed });
     this.panel?.update();
     this.hud.update(dt, { paused: this.paused, speed, waiting });
-    if (this.sim.over && !this.ended) { this.ended = true; setTimeout(() => this === match && this.finish(), 2600); }
-    if (this.due && !this.panel?.writing) { this.due = false; setTimeout(() => this === match && this.result(), 1000); } // not at once, or the tap or the key that left the field would press a button of it
+    if (!this.panel?.held && !this.hud.held) this.column.arrange();
+    if (this.sim.over) this.ending.look();
     this.busy = (performance.now() - t0) / 1000;
   }
 
   private step(): void {
     this.staff?.tick();
-    for (const d of this.drivers) d.tick();
+    for (const m of this.models) m.tick();
     for (const a of this.scripts) a.tick();
     this.sim.step();
     this.rec.note();
     this.history.note();
   }
 
+  /** The match is counted, and what its last screen says is there. */
   private finish(): void {
     const { sim } = this, w = sim.over!.winner, me = this.ctl.side;
-    this.ctl.done();
-    $("end-title").textContent = me < 0 ? `${sim.players[w]?.name ?? "Nobody"} wins` : w === me ? "Victory" : "Defeat";
-    $("end-text").textContent = `${sim.players[1 - w]?.name === "You" ? "Your" : `${sim.players[1 - w]?.name}'s`} commander fell after ${mmss(sim.time)}.`;
+    $("end-title").textContent = me < 0 ? `${sim.players[w]?.name ?? "Nobody"} ${verb(sim.players[w]?.name ?? "", "wins", "win")}` : w === me ? "Victory" : "Defeat";
+    $("end-text").textContent = `${whose(sim.players[1 - w]?.name ?? "Nobody")} commander fell after ${mmss(sim.time)}.`;
     const row = (t: string, f: (p: Sim["players"][number]) => number) => el("tr", {}, el("td", { textContent: t }), ...sim.players.map((p) => el("td", { textContent: Math.round(f(p)).toLocaleString("en") })));
     $("end-stats").replaceChildren(el("tr", {}, el("th"), ...sim.players.map((p) => el("th", { textContent: p.name }))), row("Units and structures built", (p) => p.stats.built), row("Lost", (p) => p.stats.lost), row("Destroyed", (p) => p.stats.killed), row("Metal gathered", (p) => p.stats.metalMade), row("Enemy metal destroyed", (p) => p.stats.metalKilled));
     this.rec.end("over");
     shelf.ended();
     sound.play(me < 0 || w === me ? "won" : "lost");
-    if (this.panel?.writing) this.due = true; else this.result(); // it would take the keys from somebody who writes
-  }
-  private result(): void {
-    for (const id of ["controls", "tree"]) $<HTMLDialogElement>(id).close(); // or it would lie under this one, and Esc would close it first
-    $<HTMLDialogElement>("end").showModal();
   }
 
   resize(): void { this.scene.resize(); this.hud.resize(); }
-  stop(): void { this.rec.close(); cancelAnimationFrame(this.raf); sound.reset(); this.ctl.dispose(); for (const d of this.drivers) d.close(); this.staff?.close(); this.panel?.close(); this.scene.dispose(); }
+  stop(): void { this.ending.close(); this.rec.close(); cancelAnimationFrame(this.raf); sound.reset(); this.ctl.dispose(); for (const m of this.models) m.close(); this.staff?.close(); this.panel?.close(); this.scene.dispose(); }
 }
 
 function start(): void {
@@ -284,5 +274,5 @@ addEventListener("pagehide", () => { match?.stop(); shelf.leave(); });
 try { llm = await (await fetch("/api/llm")).json(); } catch { served = false; /* opened without the server: script AI still works */ }
 void sound.prepare();
 prepare();
-for (const s of setup.sides) { if (!llm.models.includes(s.model)) s.model = llm.models[0] ?? s.model; if (s.who === "llm" && !llm.provider) s.who = "script"; }
+for (const s of setup.sides) { mend(s, llm.models); if (s.who === "llm" && !llm.provider) s.who = "script"; }
 showMenu();

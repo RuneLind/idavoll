@@ -8,6 +8,8 @@ import { Recorder } from "../src/record/recorder.ts";
 import { lifeOf, tell } from "../src/record/story.ts";
 import { DEFS, OVERCHARGE, STRUCTURES, UNIT_CAP, isCommander, isEngineer, starts, type DefId } from "../src/sim/defs.ts";
 import { Sim, type Unit } from "../src/sim/sim.ts";
+import type { RoleId } from "../src/llm/role.ts";
+import { side, type Seated } from "./sides.ts";
 import { camp } from "./staff.ts";
 
 const UP = "commander_2", JARL = DEFS.commander, HIGH = DEFS[UP];
@@ -180,12 +182,32 @@ describe("a model", () => {
 });
 
 test("the player's order for the upgrade does not take the Jarl from the general who leads him, and a general of his can give it", async () => {
-  const c = camp(["economy"]), { sim } = c, jarl = sim.commander(0)!, leads = () => c.staff.leads(jarl);
+  const c = camp(["economy"]), { sim } = c, jarl = sim.commander(0)!, leads = () => c.staff.whose(jarl);
   await c.on(2); expect(leads()).toBe("Njord");
   sim.issue(0, { c: "produce", factory: jarl.id, def: UP, count: 1 }); await c.on(20); expect([leads(), jarl.making?.def]).toEqual(["Njord", UP]);
   sim.issue(0, { c: "order", units: [jarl.id], order: { t: "move", x: jarl.x + 20, z: jarl.z } }); await c.on(1); expect(leads()).toBe("you"); // but to walk does
   sim.issue(0, { c: "stop", units: [jarl.id] }); await c.on(700); expect([leads(), !!jarl.making]).toEqual(["Njord", true]); // and he goes back when he has nothing to do, upgrade or not
   jarl.making = null; c.models.economy.next.push({ orders: [{ do: "produce", who: `#${jarl.id}`, what: UP }] }); await c.on(140); expect(jarl.making as unknown).toMatchObject({ def: UP });
+});
+
+test("a general keeps a High Jarl near home as it does a Jarl, and one that you left far out stays yours", async () => {
+  const c = camp(["economy"]), { sim } = c, jarl = sim.commander(0)!; jarl.def = HIGH; await c.on(2);
+  c.models.economy.next.push({ orders: [{ do: "move", who: `#${jarl.id}`, where: "I8" }] }); await c.on(260); expect(jarl.orders).toEqual([]); expect(c.models.economy.reports.some((r) => r.text.includes("the Jarl stays within two sectors of home"))).toBe(true);
+  c.move(jarl); jarl.x = 1024; jarl.z = 1024; sim.issue(0, { c: "stop", units: [jarl.id] }); await c.on(200); expect(c.staff.whose(jarl)).toBe("you");
+});
+
+test("on a side that models lead it is ordered by whoever leads the Jarl, and all of them read how far it is", async () => {
+  const NJORD = ["scouting", "war"] as const, sides = [["economy", side()], ["economy", side({ top: false })], ["top", side({ roles: [...NJORD] })]] as const;
+  for (const [who, s] of sides) {
+    const jarl = s.mine.jarl, all: Seated[] = [...(s.all.top ? ["top" as const] : []), ...s.staff.generals.map((g) => g.role as RoleId)], put = (by: Seated) => s.models[by].next.push({ orders: [{ do: "produce", who: `#${jarl.id}`, what: UP }] });
+    await s.on(5); for (const by of all) if (by !== who) put(by);
+    await s.on(260); expect([jarl.making, jarl.queue]).toEqual([null, []]);
+    for (const by of all) if (by !== who) expect([by, s.models[by].reports.filter((r) => /not yours to order|only your generals give orders|Njord leads it/.test(r.text.split("ORDERS THAT FAILED ")[1]?.split("\n")[0] ?? "")).length]).toEqual([by, 1]);
+    put(who); await s.on(260); expect(jarl.making as unknown).toMatchObject({ def: UP });
+    for (const by of all) expect([by, s.last(by)]).toEqual([by, expect.stringMatching(new RegExp(`^JARL${by === who ? "" : " \\(not yours to order\\)"} #${jarl.id} becoming ${UP} \\d+% `, "m"))]);
+    jarl.making!.progress = 0.9999; await s.on(130); for (const by of all) expect([by, s.last(by)]).toEqual([by, expect.stringMatching(new RegExp(`^JARL.* #${jarl.id} ${UP} [A-P]\\d+ hp`, "m"))]);
+    expect(all.filter((by) => s.models[by].reports.some((r) => r.text.includes(`${UP} finished in `)))).toEqual(all);
+  }
 });
 
 test("a recording of a match with the upgrade is as the match was, and its page tells of it", () => {

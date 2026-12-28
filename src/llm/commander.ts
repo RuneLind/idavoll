@@ -1,14 +1,23 @@
 import { DEFS, DEF_IDS, isCommander, isEngineer, offers, oneOf, starts, wasOnce, type DefId } from "../sim/defs.ts";
 import { MAX_ORDERS, REACH, onOrder, unarmed, type Command, type Order, type Sim, type Unit } from "../sim/sim.ts";
 import { parsePlace, sectorCenter, sectorOf, spotCalled } from "./places.ts";
+import { NOT_YOURS } from "./role.ts";
 import type { LlmOrder, LlmReply, Unread } from "./schema.ts";
 
 const RESERVE = "reserve";
+/** Words for units that always mean one's own. */
+const OWN = /^(reserve|army|all|idle|builders|engineers)$/i;
+/** A model writes "#west" for its squad "west". Only what a number follows is an id. */
+const bare = (s?: string) => s?.replace(/#+(?!\s*\d)/g, "");
 const isDef = (s: string): s is DefId => Object.hasOwn(DEFS, s);
 const plain = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, "_");
 /** Every type by its id and by the name a player sees, which the brief uses here and there. */
 const CALLED = new Map(DEF_IDS.flatMap((id) => [[id, id], [plain(DEFS[id].name), id]] as [string, DefId][]));
 const tidyDef = (s = ""): string => { const t = plain(s); return CALLED.get(t) ?? CALLED.get(t.replace(/s$/, "")) ?? t; };
+/** The type that a word for units names, in singular or plural. */
+const typeOf = (word: string): DefId | undefined => { const t = plain(word); return [t, t.replace(/s$/, ""), t.replace(/es$/, ""), t.replace(/ies$/, "y")].map((w) => CALLED.get(w)).find((id) => id); };
+/** The words between commas and "and", and each without a "my" or "all" before it. */
+const wordsIn = (who: string) => who.split(/,|&|\band\b/i).map((s) => ({ as: s.trim(), word: s.trim().replace(/^((my|all)\s+)+/i, "") }));
 const count = <T,>(xs: T[], key: (x: T) => string) => { const m = new Map<string, number>(); for (const x of xs) m.set(key(x), (m.get(key(x)) ?? 0) + 1); return m; };
 const list = (m: Map<string, number>) => [...m].map(([k, n]) => `${n} ${k}`).join(", ");
 const label = (o: LlmOrder) => [o.do, o.count, o.type, o.what, o.who && `by ${o.who}`, o.where && `at ${o.where}`].filter(Boolean).join(" ");
@@ -27,15 +36,18 @@ const NAMED = `(${TYPE}\\s*)?${NAME}(\\s*\\b${TYPE}(?!\\s*${NAME})(\\s+${STATE})
 export interface Outcome { order: LlmOrder; got: "taken" | "part" | "refused" | "too many"; why?: string }
 /** For the recording, but for `did`, which `send` goes by. Of one order: who did it, who did not and why, what else fell short, the units named by id, the items that named nobody, and other remarks */
 const untold = () => ({ did: new Set<number>(), missed: new Map<number | string, string>(), short: [] as string[], ids: new Set<number>(), nobody: new Set<string>(), remarks: [] as string[] });
-/** What a general has that a model with a whole side has not. */
+/** What a general has that a model with a whole side to itself has not. */
 export interface Part {
   /** why it may not give this unit an order, or null. `to`: where the order would take the unit */ bar(u: Unit, to?: { x: number; z: number }): string | null;
+  /** does it lead this unit, also when it may give it no order now? */ leads(u: Unit): boolean;
   /** has it fighting units, so that no squads is worth a line? */ fights: boolean;
   /** does it lead the builders? A site that nobody works on is theirs, whatever it is to be */ builds: boolean;
   /** the last lines of a report */ more(): string[];
+  /** what the report calls the unit of type commander, when "your commander" is somebody else */ jarl?: string;
+  /** it leads no unit at all, and this is why none of its orders is carried out */ none?: string;
 }
-/** After the name of what a general sees but does not lead. */
-const OTHERS = " (not yours to order)";
+/** After the name of what a model sees but does not lead. */
+const OTHERS = ` (${NOT_YOURS})`;
 /** Orders in one answer. The rest is left out. */
 const MOST = 24;
 
@@ -64,15 +76,17 @@ export class LlmCommander {
   /** the place of the order now being carried out, among all in the answer */
   private place = 0;
   private told = untold();
-  /** units that did not get the order now being carried out, because it may not give them one. The model is told of these */
-  private barred = new Map<number, string>();
+  /** did the last `who` name no unit at all? */
+  private empty = false;
+  /** units, or a word for units, that did not get the order now being carried out, because it may not give them one. The model is told of these */
+  private barred = new Map<number | string, string>();
 
   /** @param role which general of the side it is, for the recording */
   constructor(private sim: Sim, readonly me: number, readonly role?: string, private part?: Part) {}
 
   private sector(x: number, z: number): string { return sectorOf(x, z, this.sim.map.size); }
   private mine(): Unit[] { return this.sim.units.filter((u) => u.owner === this.me && !u.dead); }
-  private leads(u: Unit): boolean { return !this.part?.bar(u); }
+  private mayOrder(u: Unit): boolean { return !this.part?.bar(u); }
   private fighters(us = this.mine()): Unit[] { return us.filter((u) => u.def.cls !== "building" && !u.def.build && u.progress >= 1); }
   private squadOf(id: number): string { for (const [n, s] of this.squads) if (s.has(id)) return n; return RESERVE; }
 
@@ -101,28 +115,28 @@ export class LlmCommander {
     /** How far something that upgrades itself has come. */
     const state = (u: Unit) => { const next = u.def.grows?.to; return u.progress < 1 ? ` under construction ${Math.round(u.progress * 100)}%` : u.making ? ` becoming ${u.making.def} ${Math.round(u.making.progress * 100)}%` : next && onOrder(u, next) ? ` with ${next} on order` : ""; };
     const boss = sim.commander(me);
-    if (boss) out.push(`COMMANDER${this.leads(boss) ? "" : OTHERS} #${boss.id}${boss.def.from ? ` ${boss.def.id}` : ""}${state(boss)} ${this.sector(boss.x, boss.z)} hp ${hp([boss])}%${sim.tick - boss.lastHit < 50 ? " UNDER FIRE" : ""}: ${doing(boss)}`);
+    if (boss) out.push(`${this.part?.jarl ?? "COMMANDER"}${this.mayOrder(boss) ? "" : OTHERS} #${boss.id}${boss.def.from ? ` ${boss.def.id}` : ""}${state(boss)} ${this.sector(boss.x, boss.z)} hp ${hp([boss])}%${sim.tick - boss.lastHit < 50 ? " UNDER FIRE" : ""}: ${doing(boss)}`);
     const eng = mine.filter((u) => isEngineer(u.def) && u.progress >= 1);
-    const mates = eng.filter((u) => this.leads(u)), rest = eng.length - mates.length;
+    const mates = eng.filter((u) => this.mayOrder(u)), rest = eng.length - mates.length;
     out.push("ENGINEERS " + (mates.length ? mates.map((u) => `#${u.id} ${u.def.id === "engineer" ? "" : `${u.def.id} `}${this.sector(u.x, u.z)} ${doing(u)}`).join("; ") : "none") + (rest ? `; ${rest}${OTHERS}` : ""));
     const fac = mine.filter((u) => u.def.cls === "building" && u.def.build);
     out.push("FACTORIES " + (fac.length ? fac.map((u) => {
       if (u.progress < 1) return `#${u.id} ${u.def.id} ${this.sector(u.x, u.z)} under construction ${Math.round(u.progress * 100)}%`;
       const q = u.queue.map((e) => `${e.n} ${e.def}`).join(", ");
-      return `#${u.id} ${u.def.id}${this.leads(u) ? "" : OTHERS} ${this.sector(u.x, u.z)} ${u.making ? `making ${u.making.def} ${Math.round(u.making.progress * 100)}%` : "EMPTY"}${q ? `, next ${q}` : ""}${u.repeat ? ", repeat on" : ""}`;
+      return `#${u.id} ${u.def.id}${this.mayOrder(u) ? "" : OTHERS} ${this.sector(u.x, u.z)} ${u.making ? `making ${u.making.def} ${Math.round(u.making.progress * 100)}%` : "EMPTY"}${q ? `, next ${q}` : ""}${u.repeat ? ", repeat on" : ""}`;
     }).join("; ") : "none"));
     const other = mine.filter((u) => u.def.cls === "building" && !u.def.build);
     out.push("STRUCTURES " + (list(count(other.filter((u) => u.progress >= 1), (u) => u.def.id)) || "none"));
     const mines = other.filter((u) => wasOnce(u.def, "mex"));
     /** One line for its own, and one for those that it does not lead. */
-    const lines = (name: string, us: Unit[], one: (u: Unit) => string, sep: string, own = (u: Unit) => this.leads(u)) => { for (const its of [true, false]) { const some = us.filter((u) => own(u) === its); if (some.length) out.push(`${name}${its ? "" : OTHERS} ` + some.map(one).join(sep)); } };
+    const lines = (name: string, us: Unit[], one: (u: Unit) => string, sep: string, own = (u: Unit) => this.mayOrder(u)) => { for (const its of [true, false]) { const some = us.filter((u) => own(u) === its); if (some.length) out.push(`${name}${its ? "" : OTHERS} ` + some.map(one).join(sep)); } };
     lines("EXTRACTORS", mines, (u) => `${sim.spotAt(u.x, u.z)?.id ?? this.sector(u.x, u.z)} #${u.id} ${u.def.id}${state(u)}`, ", ");
     const radars = other.filter((u) => wasOnce(u.def, "radar"));
     lines("RADARS", radars, (u) => `#${u.id} ${u.def.id} ${this.sector(u.x, u.z)}${state(u)}`, ", ");
     const unfinished = mine.filter((u) => u.progress < 1 && !mine.some((b) => b.job?.id === u.id));
     lines("ABANDONED SITES", unfinished, (u) => `#${u.id} ${u.def.id} ${this.sector(u.x, u.z)} ${Math.round(u.progress * 100)}%`, "; ", () => this.part?.builds ?? true);
 
-    const all = this.fighters(mine), army = all.filter((u) => this.leads(u)), groups = new Map<string, Unit[]>();
+    const all = this.fighters(mine), army = all.filter((u) => this.mayOrder(u)), groups = new Map<string, Unit[]>();
     for (const u of army) { const n = this.squadOf(u.id); groups.set(n, [...(groups.get(n) ?? []), u]); }
     if (groups.size || (this.part?.fights ?? true)) out.push(groups.size ? "SQUADS" : "SQUADS none");
     for (const [n, us] of groups) {
@@ -131,7 +145,7 @@ export class LlmCommander {
       out.push(`- ${n}: ${list(count(us, (u) => u.def.id))} around ${this.sector(cx, cz)}, hp ${hp(us)}%, ${lead.orders.length ? doing(lead) : "idle"}${fighting ? `, ${fighting} in combat` : ""}`);
     }
 
-    if (all.length > army.length) { const by = new Map<string, Unit[]>(); for (const u of all) if (!this.leads(u)) { const s = this.sector(u.x, u.z); by.set(s, [...(by.get(s) ?? []), u]); } out.push(`FIGHTING UNITS${OTHERS} ` + [...by].map(([s, us]) => `${s}: ${list(count(us, (u) => u.def.id))}`).slice(0, 12).join("; ")); }
+    if (all.length > army.length) { const by = new Map<string, Unit[]>(); for (const u of all) if (!this.mayOrder(u)) { const s = this.sector(u.x, u.z); by.set(s, [...(by.get(s) ?? []), u]); } out.push(`FIGHTING UNITS${OTHERS} ` + [...by].map(([s, us]) => `${s}: ${list(count(us, (u) => u.def.id))}`).slice(0, 12).join("; ")); }
 
     const foes = sim.units.filter((u) => u.owner !== me && !u.dead && u.def.cls !== "building" && sim.detects(me, u));
     const seen = foes.filter((u) => sim.sees(me, u)), blips = foes.filter((u) => !sim.sees(me, u));
@@ -174,6 +188,8 @@ export class LlmCommander {
     this.outcomes = [];
     this.place = -1;
     this.brought = null;
+    const { none } = this.part ?? {};
+    if (none) { this.outcomes = r.orders.map((order) => ({ order, got: "refused", why: none })); if (r.orders.length + unread.length) this.problems.push(`orders: ${none}`); return done; }
     for (const o of r.orders.slice(0, MOST)) {
       let err: string | null;
       do this.place++; while (unread.some((u) => u.at === this.place));
@@ -213,16 +229,16 @@ export class LlmCommander {
 
   /** Those of them that it may give an order. The model is told of the others when they were named by id, or when nobody is left. */
   private may(us: Unit[], ids?: Set<number>): Unit[] {
-    const { part } = this, ok = us.filter((u) => this.leads(u));
+    const { part } = this, ok = us.filter((u) => this.mayOrder(u));
     if (part && ok.length < us.length) for (const u of us) { const why = part.bar(u); if (why && (!ok.length || ids?.has(u.id))) this.bar(u.id, why); }
     return ok;
   }
-  private bar(id: number, why: string): void { this.barred.set(id, why); this.told.missed.set(id, why); }
+  private bar(id: number | string, why: string): void { this.barred.set(id, why); this.told.missed.set(id, why); }
   /** Why some did not get the order. */
   private why(): string {
-    const by = new Map<string, number[]>();
+    const by = new Map<string, (number | string)[]>();
     for (const [id, why] of this.barred) by.set(why, [...(by.get(why) ?? []), id]);
-    return [...by].map(([why, ids]) => `refused by ${ids.slice(0, 6).map((id) => `#${id}`).join(", ")}${ids.length > 6 ? ` and ${ids.length - 6} more` : ""}: ${why}`).join(", ");
+    return [...by].map(([why, ids]) => `refused by ${ids.slice(0, 6).map((id) => (typeof id === "number" ? `#${id}` : `"${id}"`)).join(", ")}${ids.length > 6 ? ` and ${ids.length - 6} more` : ""}: ${why}`).join(", ");
   }
   /** Where an order takes a unit. None: what it is aimed at is within reach, or not there. */
   private headed(u: Unit, o: Order): { x: number; z: number } | undefined {
@@ -244,19 +260,38 @@ export class LlmCommander {
   private items<T>(text: string, find: (item: string) => T[]): T[] {
     return text.split(/[,\s]+/).filter(Boolean).flatMap((item) => { const found = find(item); if (!found.length) this.told.nobody.add(item); return found; });
   }
-  private who(sel = ""): Unit[] {
-    const { sim, me } = this, { ids, missed } = this.told, mine = this.mine().filter((u) => u.progress >= 1);
+  /** Those that go by the names of a type, "my scouts" or "tanks", when nobody goes by the text otherwise. Only its own, and of a type that it does not lead it is told so. */
+  private byType(sel: string): Unit[] {
+    const { me, part } = this, { nobody } = this.told, led = this.mine().filter((u) => u.progress >= 1 && (part?.leads(u) ?? true));
+    return wordsIn(sel).flatMap(({ as, word }) => {
+      const group = this.fixed(word, led), type = typeOf(word);
+      if (!group && !type) return [];
+      for (const w of [...as.split(/\s+/), "and", "&"]) nobody.delete(w);
+      const one = type && !OWN.test(word) && ({ def: DEFS[type], owner: me } as Unit);
+      if (one && part && !part.leads(one)) { this.bar(as, part.bar(one) ?? NOT_YOURS); return []; }
+      const its = group ?? led.filter((u) => wasOnce(u.def, type!));
+      if (!its.length) nobody.add(as);
+      return its;
+    });
+  }
+  /** @param types can it name a type too? */
+  private who(sel = "", types = true): Unit[] {
+    const { sim, me } = this, { ids, missed } = this.told, mine = this.mine().filter((u) => u.progress >= 1), led = mine.filter((u) => this.part?.leads(u) ?? true);
     // a fixed word stands alone between the commas: "#9 engineer_2" is one unit, written as in the report
-    const group = (word: string) => { const us = this.fixed(word, mine); if (us && !us.length) this.told.nobody.add(word.trim()); return us; };
+    const group = (word: string) => { const us = this.fixed(word, OWN.test(word.trim()) ? led : mine); if (us && !us.length) this.told.nobody.add(word.trim()); return us; };
     const named = sel.split(",").flatMap((some) => group(some) ?? this.items(some, (item) => {
       const id = Number(/^#?(\d+)$/.exec(item)?.[1] ?? NaN), u = mine.find((v) => v.id === id);
-      if (Number.isNaN(id)) return this.fighters(mine).filter((v) => this.squadOf(v.id) === item.toLowerCase());
+      if (Number.isNaN(id)) return this.fighters(led).filter((v) => this.squadOf(v.id) === item.toLowerCase());
       ids.add(id);
       if (!u) missed.set(id, sim.get(id)?.owner === me ? "still being built" : "no such unit on this side");
       return [u];
     }));
-    return this.may([...new Set(named)].filter((u) => !!u), ids);
+    const us = named.some((u) => u) || !types ? named : [...named, ...this.byType(sel)];
+    this.empty = !us.length;
+    return this.may([...new Set(us)].filter((u) => !!u), ids);
   }
+  /** Why an order that found none of those it needs goes to nobody. */
+  private nobody(who = ""): string { return this.part && this.empty && wordsIn(who).every(({ as, word }) => OWN.test(as) || typeOf(word) || this.fixed(word, [])) ? `you have nobody in "${who}" now` : `nobody matches "${who}"`; }
 
   /**
    * The radars an upgrade is for: all, or those with an id, or none when the order names none. `place`: the sector they have to be in, as it was written.
@@ -317,10 +352,11 @@ export class LlmCommander {
     return `only ${kinds.map(oneOf).join(" or ")} can start ${oneOf(def)}: ${have.length ? `you have ${ids(have)}` : soon.length ? `one is on order in ${ids(soon)}` : from.join(" or ")}. Any builder can assist one that has begun`;
   }
 
-  private one(o: LlmOrder): string | null {
+  private one(as: LlmOrder): string | null {
+    const o: LlmOrder = { ...as, who: bare(as.who), what: bare(as.what), where: bare(as.where), type: bare(as.type) };
     const { sim, me } = this;
     const at = () => { const p = parsePlace(sim, me, o.where ?? ""); if (!p) throw new Error(`unknown place "${o.where ?? ""}"`); return p; };
-    const need = (us: Unit[]) => { if (!us.length) throw new Error(this.why() || `nobody matches "${o.who ?? ""}"`); return us.map((u) => u.id); };
+    const need = (us: Unit[], who = o.who) => { if (!us.length) throw new Error(this.why() || this.nobody(who)); return us.map((u) => u.id); };
     const target = () => { const m = /#?(\d+)/.exec(o.what ?? o.where ?? ""); if (!m) throw new Error("needs a target id"); return Number(m[1]); };
     const { did, missed, short, ids: byId, remarks } = this.told; // but for `did` in `send`, nothing here may decide what is done
     /** Those who are of use for this order. The others count as named for nothing, or only those of them that were named by id. */
@@ -369,7 +405,7 @@ export class LlmCommander {
         const near = at(), named = this.who(o.who), us = only(only(named, (u) => u.def.build && u.def.cls !== "building", "not a builder"), (u) => starts(u.def, def), `cannot start ${oneOf(def)}`, byId);
         if (!us.length && !this.barred.size && DEF_IDS.some((id) => DEFS[id].build && DEFS[id].cls !== "building" && !starts(DEFS[id], def))) {
           const wrong = o.who?.trim() && !named.length && ![...byId].some((id) => sim.get(id)?.owner === me); // one still being made is somebody
-          return `${wrong ? `nobody matches "${o.who}", and ` : ""}${this.takes(def)}`;
+          return `${wrong ? `${this.nobody(o.who)}, and ` : ""}${this.takes(def)}`;
         }
         // the others named keep what they had, and this order does not count as one to them
         const ids = need(us), sector = sectorCenter(o.where ?? "", sim.map.size), spot = def === "mex" ? sim.spotAt(near.x, near.z, 24) : undefined;
@@ -398,7 +434,7 @@ export class LlmCommander {
         const def = tidyDef(o.what);
         if (!isDef(def)) return `no unit called "${o.what}"`;
         const from = DEFS[def].from, off = o.do === "cancel", radars = from && wasOnce(DEFS[def], "radar") ? this.radars(o) : null, spot = radars?.place ? parsePlace(sim, me, radars.place)! : null, there = spot ? this.sector(spot.x, spot.z) : "", by = radars?.place ? ` at ${radars.place}` : "";
-        const makers = this.mine().filter((u) => u.progress >= 1 && offers(u.def).includes(def) && (!there || this.sector(u.x, u.z) === there)), able = makers.filter((u) => this.leads(u)), home = sim.map.starts[me]!, far = (u: Unit) => Math.hypot(u.x - home.x, u.z - home.z);
+        const makers = this.mine().filter((u) => u.progress >= 1 && offers(u.def).includes(def) && (!there || this.sector(u.x, u.z) === there)), able = makers.filter((u) => this.mayOrder(u)), home = sim.map.starts[me]!, far = (u: Unit) => Math.hypot(u.x - home.x, u.z - home.z);
         // ids are the only ones meant, also those that cannot be used. A digit in a name is no id
         const named: "all" | { name: string; id?: number; why?: string }[] = radars ? radars.named : from && wasOnce(DEFS[def], "mex") ? this.extractors(o) : this.items(o.who ?? "", (item) => item.match(/(?<=#)\d+|\b\d+\b/g) ?? []).map((i) => ({ name: `#${Number(i)}`, id: Number(i), why: undefined }));
         // an upgrade goes to a building that does not have it on order, and is called off at one that has
@@ -452,7 +488,7 @@ export class LlmCommander {
         else if (type && !/^(all|any)$/.test(type)) remarks.push(`no unit called "${o.type}", so all types were taken`);
         if (o.count) us = only(us, (_, i) => i < n, `only ${n} taken`, byId);
         if (o.count && us.length < wanted) short.push(`only ${us.length} of ${wanted}`);
-        for (const id of need(us)) did.add(id);
+        for (const id of need(us, this.part ? o.who || RESERVE : o.who)) did.add(id);
         if (!o.who) picked([...did]);
         for (const s of this.squads.values()) for (const u of us) s.delete(u.id);
         if (name !== RESERVE) { const s = this.squads.get(name) ?? new Set(); for (const u of us) s.add(u.id); this.squads.set(name, s); }
@@ -464,7 +500,7 @@ export class LlmCommander {
       }
       case "focus": return send({ c: "order", units: need(this.who(o.who)), order: { t: "attack", target: target() }, queue: o.queue });
       case "overcharge": {
-        const b = sim.commander(me), us = this.who(o.who); // it is always the commander: the text is read for the recording only
+        const b = sim.commander(me), us = this.who(o.who, false); // it is always the commander: the text is read for the recording only
         if (!b) return "no commander";
         if (!this.may([b]).length) return this.why();
         if (us.length !== 1 || us[0] !== b || missed.size) { missed.clear(); picked([b.id]); }

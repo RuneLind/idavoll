@@ -17,5 +17,5 @@ export class Shown {
     return all;
   }
 }
-/** Does the match stand still for a model that plays a side? It never does for a general, whose leader plays on. */
-export const waitsFor = (models: { busy: boolean; role?: string }[]): boolean => models.some((m) => m.busy && m.role === undefined);
+/** Does the match stand still for a model of one of these sides? They are those that models lead: the generals of a person think while the match goes on. */
+export const waitsFor = (sides: { models: { busy: boolean }[] }[]): boolean => sides.some((s) => s.models.some((m) => m.busy));

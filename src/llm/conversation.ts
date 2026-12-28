@@ -1,14 +1,15 @@
+import type { Seat } from "../record/log.ts";
 import type { Recorder } from "../record/recorder.ts";
 import type { Sim } from "../sim/sim.ts";
 import type { LlmCommander } from "./commander.ts";
-import type { TurnInfo, TurnResult } from "./schema.ts";
+import type { Form, TurnInfo, TurnResult } from "./schema.ts";
 
 /** A conversation that has begun. */
 export interface Talk { turn(report: string): Promise<TurnResult>; close(): void }
-/** Which model, and whether it is one that can answer as a general (see `GeneralSchema`). */
-export interface Asked { model: string; effort: string; general?: boolean }
-/** The way to a model. What it throws can say more, as `Trouble`. */
-export type Open = (who: Asked, system: string) => Promise<Talk>;
+/** Which model, and what it can answer (see `FORMS`). */
+export interface Asked { model: string; effort: string; form: Form }
+/** The way to a model. What it throws can say more, as `Trouble`. `seat`: whose model it is. */
+export type Open = (who: Asked, system: string, seat: Seat) => Promise<Talk>;
 /** `gone`: the conversation is no more. `full`: there is no room for one. `unasked`: it says nothing of the answer of the model, which may never have got the report. */
 export interface Trouble { turn?: Partial<TurnInfo>; gone?: boolean; full?: boolean; unasked?: boolean }
 
@@ -23,8 +24,8 @@ async function api<T>(path: string, body: unknown): Promise<T> {
   return d;
 }
 /** Through the server that the page came from. */
-export const throughServer: Open = async ({ model, effort, general }, system) => {
-  const { id } = await api<{ id: string }>("open", { model, effort, system, general });
+export const throughServer: Open = async ({ model, effort, form }, system) => {
+  const { id } = await api<{ id: string }>("open", { model, effort, system, form });
   return { turn: (report) => api("turn", { id, report }), close: () => void send("close", { id }, { keepalive: true }).catch(() => {}) };
 };
 
@@ -63,7 +64,7 @@ export abstract class Conversation {
       if (!this.talk) {
         const system = this.system();
         this.rec?.brief(this, system);
-        this.talk = await this.open(this.who, system);
+        this.talk = await this.open(this.who, system, { side: this.side, role: this.role });
       }
       if (this.closed || this.sim.over) { this.end(); return; } // while it opened: there is nothing left to ask about
       this.report = this.brain.report();

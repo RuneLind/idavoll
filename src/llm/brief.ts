@@ -2,10 +2,17 @@ import { BIG } from "../ai/skirmish.ts";
 import { DEFS, DEF_IDS, OUTSETS, OVERCHARGE, STRUCTURES, oneOf, type DefId } from "../sim/defs.ts";
 import type { Sim } from "../sim/sim.ts";
 import { LETTERS, sectorOf, sectorSide } from "./places.ts";
+import type { RoleId } from "./role.ts";
+
+/** One piece of advice. `orders`: it is of use only to a model that gives orders to units. By role: what a general gets of it, in the same words or in others. None: it is about what somebody else leads. */
+type Tip = { all: string; orders?: true } & Partial<Record<RoleId, string | true>>;
+const MAY_REST = "Orders stay in force between turns, so only send changes, and an empty list of orders is fine.";
+/** The advice for a general, or for "all": a model with a whole side. `mute`: one that gives no orders to units. */
+export const adviceFor = (tips: Tip[], who: RoleId | "all", mute = false): string => `ADVICE\n${tips.flatMap((t) => { const v = mute && t.orders ? undefined : t[who]; return v === undefined ? [] : [v === true ? t.all : v]; }).join(" ")}`;
 
 /** What any model that gives orders has to know of the game, whatever it leads. It stays the same for the whole match.
  * @param jarl, your what the unit of type commander is called, and the word before it: "your commander" of a general is whoever leads it */
-export function briefParts(sim: Sim, me: number, jarl = "commander", your = "your"): Record<"economy" | "units" | "map" | "orders" | "advice", string> {
+export function briefParts(sim: Sim, me: number, jarl = "commander", your = "your"): Record<"economy" | "units" | "map" | "orders", string> & { tips: Tip[] } {
   const units = DEF_IDS.map((id) => {
     const d = DEFS[id], w = d.weapon;
     const bits = [`${d.metal}M ${d.energy}E`, `hp ${d.hp}`];
@@ -37,7 +44,7 @@ export function briefParts(sim: Sim, me: number, jarl = "commander", your = "you
     }
     rows.push(s);
   }
-  const { mex, solar } = OUTSETS[sim.outset], opening = mex ? `Both sides begin with ${mex} mex and ${solar} solar, finished, near their ${jarl}. Opening that follows from that: ${jarl} builds land_factory, then more solar` : `Opening that works: ${jarl} builds 3 mex near home, 2 solar, land_factory, more solar`;
+  const { mex, solar } = OUTSETS[sim.outset], one = your === "the" ? `the ${jarl}` : jarl, opening = mex ? `Both sides begin with ${mex} mex and ${solar} solar, finished, near their ${jarl}. Opening that follows from that: ${one} builds land_factory, then more solar` : `Opening that works: ${one} builds 3 mex near home, 2 solar, land_factory, more solar`;
   const home = sim.map.starts[me]!, foe = sim.map.starts[1 - me]!;
   const spots = sim.map.spots
     .map((s) => ({ s, d: Math.hypot(s.x - home.x, s.z - home.z) }))
@@ -71,14 +78,28 @@ Who: ids "#5" or "#5,#8", a squad name, a builder type like "engineer_2" (all of
 - focus: who=squad, what="#id" of an enemy in sight, or of one under KNOWN ENEMY STRUCTURES, also out of sight. It fails if that is gone. overcharge: what="#id": ${your} ${jarl} fires its ${OVERCHARGE.damage}-damage shot, range ${OVERCHARGE.range}, costs ${OVERCHARGE.energy} E.
 - assist: who=builder, what="#id" of a building, factory or unit to help build or repair. reclaim: who=builder, where=place with wrecks (gives metal). stop: who.
 - hold: who=armed_engineer, where=middle of the area. {"do":"hold","who":"#40","where":"m9"}. Until it gets another order it keeps a mex on every metal spot within ${DEFS.armed_engineer.holds} units: builds, repairs, rebuilds, and shoots down enemy mex to take the spot. It leaves spots alone that a known enemy tower covers. With "queue":true it goes round several areas.`,
-    advice: `ADVICE
-Orders stay in force between turns, so only send changes. Queue 2-4 builds per builder and put factories on repeat, because you cannot react every second. Never leave builders idle or factories empty. ${opening}; factory makes 2-3 engineers, then raiders and tanks. Send engineers to take metal spots away from the enemy. In test matches between scripts, upgrading a land_factory paid when it began at an income of about 28 M/s with some army standing; it costs ${up.metal} M and stops that factory for ${up.work / DEFS.land_factory.build!.power} seconds, less if assisted. Upgrading an air_factory decided nothing, and lost matches when little was in store: wait for 40 M/s, with a fifth of your metal and two fifths of your energy storage full. It costs ${wing.metal} M and ${wing.energy} E and stops that factory for ${wing.work / DEFS.air_factory.build!.power} seconds, less if assisted. One engineer_2 is enough for bastions, a fusion and a forge. Unless you want bastions sooner, it is of little use before about ${BIG.sindre} M/s. A fusion costs ${plant.metal} M and ${plant.energy} E, and gives as much as ${Math.floor(plant.makes!.energy / DEFS.solar.makes!.energy)} solars. A fusion and then a forge cost no matches when each was begun above ${BIG.income} M/s with ${BIG.metal} M in store, or above ${BIG.flow} M/s whatever was in store. Begun with little in store, or with the forge first, they did. One jotun takes ${DEFS.jotun.energy} E, one fenrir ${DEFS.fenrir.energy} E. Upgrading extractors paid from an income of about 25 M/s, one at a time and the one nearest home first, with no armed enemy near it; four at a time was no better. An extractor upgrade costs ${deep.metal} M and earns it back in about ${Math.round(deep.metal / (deep.makes!.metal - DEFS.mex.makes!.metal))} seconds. An armed_engineer on hold saves you orders in an area where raiders keep killing your mex. Keep the ${jarl} near home. Scout or build a radar before you commit an army, attack in groups of 8 or more, and keep attacking when you are ahead. At most 12 orders per turn. Answer quickly.`,
+    tips: [
+      { all: "Orders stay in force between turns, so only send changes.", orders: true, economy: true, scouting: MAY_REST, war: MAY_REST },
+      { all: "Queue 2-4 builds per builder and put factories on repeat, because you cannot react every second.", orders: true, economy: "Queue 2-4 builds per builder, because you cannot react every second.", war: "Put factories on repeat, because you cannot react every second." },
+      { all: "Never leave builders idle or factories empty.", orders: true, economy: "Never leave builders idle.", war: "Never leave factories empty." },
+      { all: `${opening}; factory makes 2-3 engineers, then raiders and tanks.`, economy: `${opening}.`, war: "The first factory makes 2-3 engineers, then raiders and tanks." },
+      { all: "Send engineers to take metal spots away from the enemy.", economy: true },
+      { all: `In test matches between scripts, upgrading a land_factory paid when it began at an income of about 28 M/s with some army standing; it costs ${up.metal} M and stops that factory for ${up.work / DEFS.land_factory.build!.power} seconds, less if assisted. Upgrading an air_factory decided nothing, and lost matches when little was in store: wait for 40 M/s, with a fifth of your metal and two fifths of your energy storage full. It costs ${wing.metal} M and ${wing.energy} E and stops that factory for ${wing.work / DEFS.air_factory.build!.power} seconds, less if assisted.`, war: true },
+      { all: `One engineer_2 is enough for bastions, a fusion and a forge. Unless you want bastions sooner, it is of little use before about ${BIG.sindre} M/s.`, economy: true, war: true },
+      { all: `A fusion costs ${plant.metal} M and ${plant.energy} E, and gives as much as ${Math.floor(plant.makes!.energy / DEFS.solar.makes!.energy)} solars. A fusion and then a forge cost no matches when each was begun above ${BIG.income} M/s with ${BIG.metal} M in store, or above ${BIG.flow} M/s whatever was in store. Begun with little in store, or with the forge first, they did.`, economy: true },
+      { all: `One jotun takes ${DEFS.jotun.energy} E, one fenrir ${DEFS.fenrir.energy} E.`, war: true },
+      { all: `Upgrading extractors paid from an income of about 25 M/s, one at a time and the one nearest home first, with no armed enemy near it; four at a time was no better. An extractor upgrade costs ${deep.metal} M and earns it back in about ${Math.round(deep.metal / (deep.makes!.metal - DEFS.mex.makes!.metal))} seconds.`, economy: true },
+      { all: "An armed_engineer on hold saves you orders in an area where raiders keep killing your mex.", economy: true },
+      { all: `Keep the ${jarl} near home.`, economy: true },
+      { all: "Scout or build a radar before you commit an army, attack in groups of 8 or more, and keep attacking when you are ahead.", war: "Know what is there before you commit an army, attack in groups of 8 or more, and keep attacking when you are ahead." },
+      { all: "At most 12 orders per turn. Answer quickly.", orders: true, economy: true, scouting: true, war: true },
+    ],
   };
 }
 
 /** The part of the prompt of a model with a whole side that stays the same for the whole match: rules, unit table, map. */
 export function buildBrief(sim: Sim, me: number, style: string): string {
-  const { economy, units, map, orders, advice } = briefParts(sim, me);
+  const { economy, units, map, orders, tips } = briefParts(sim, me);
   return `You command one side in Idavoll, a real-time strategy game in the style of Supreme Commander and Beyond All Reason. The game keeps running while you think. Every few seconds you get a REPORT and answer with ORDERS. Destroy the enemy commander to win. If your commander dies you lose.
 ${style ? `\nHow to play this match: ${style}\n` : ""}
 ${economy}
@@ -92,5 +113,5 @@ Reply with one JSON object and nothing else:
 {"plan":"one sentence","notes":"memory for yourself, under 60 words","say":"optional short taunt or reply to the opponent","orders":[...]}
 ${orders}
 
-${advice}`;
+${adviceFor(tips, "all")}`;
 }

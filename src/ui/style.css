@@ -28,7 +28,7 @@ select, input, textarea { background: #10171b; border: 1px solid var(--line); bo
 b, #speed, .n { font-variant-numeric: tabular-nums; }
 
 /* start screen */
-#menu { position: fixed; inset: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 620px) minmax(0, 420px); gap: 56px; justify-content: center; align-content: safe center; padding: 32px; background: var(--ink); }
+#menu { position: fixed; inset: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 620px) minmax(0, 420px); gap: 56px; justify-content: center; align-content: safe center; --pad: 32px; padding: var(--pad) 32px; background: var(--ink); }
 #menu h1 { font-size: 84px; line-height: .9; font-weight: 600; letter-spacing: -.01em; margin: 0 0 10px -4px; }
 .lede { font-size: 21px; color: var(--mute); margin: 0 0 28px; }
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -42,6 +42,8 @@ b, #speed, .n { font-variant-numeric: tabular-nums; }
 .note { color: var(--mute); min-height: 22px; margin: 14px 0; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .row .go { margin-left: auto; padding: 9px 26px; font-size: 20px; }
+/* When the sides are higher than the window the row stays in sight, with the note above it. It reaches over the padding of the page below it, or they would show there. */
+.high #foot { position: sticky; bottom: calc(-1 * var(--pad)); display: flow-root; margin-bottom: calc(-1 * var(--pad)); padding-bottom: var(--pad); background: var(--ink); }
 /* The server often has the recording a moment after the match: then these go away before they are seen. */
 #end-save, #menu-save { animation: appear .2s .4s backwards; } @keyframes appear { from { opacity: 0; } }
 .seed input { width: 92px; margin-left: 6px; } .seed select { margin-left: 6px; }
@@ -53,7 +55,7 @@ b, #speed, .n { font-variant-numeric: tabular-nums; }
 
 /* with the choice of generals it is too high for a small window, so there all is closer */
 @media (min-width: 1001px) and (max-height: 840px) {
-  #menu:has(.side h3) { grid-template-columns: minmax(584px, 620px) minmax(0, 420px); column-gap: 32px; padding-block: 16px; }
+  #menu:has(.side h3) { grid-template-columns: minmax(584px, 620px) minmax(0, 420px); column-gap: 32px; --pad: 16px; }
   #menu:has(.side h3) h1 { font-size: 60px; } #menu:has(.side h3) .lede { margin-bottom: 14px; } #menu:has(.side h3) .side { padding: 10px; gap: 5px; } #menu:has(.side h3) .note { margin: 8px 0; }
 }
 
@@ -118,15 +120,18 @@ b, #speed, .n { font-variant-numeric: tabular-nums; }
 #panel { grid-row: 2; justify-self: start; align-self: end; max-width: 100%; pointer-events: auto; display: flex; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; min-height: 118px; }
 #panel > div { padding: 10px 12px; } #panel > div + div { border-left: 1px solid var(--line); } #panel > div:empty { display: none; }
 #info { width: 236px; } #info h3 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.1; } #info p { margin: 3px 0 0; color: var(--mute); line-height: 1.15; }
-.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; } .chips button { display: flex; align-items: center; gap: 3px; padding: 1px 7px 1px 2px; } .chips img { width: 24px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; } .chips button { display: flex; align-items: center; gap: 3px; padding: 1px 7px 1px 2px; } .chips img { width: 24px; } #info .chips { max-height: calc(100dvh - 76px); overflow-y: auto; } /* a crowd of all types would push the buttons beside it out of the window */
 #cmds { display: grid; min-width: 186px; grid-template-columns: repeat(2, auto); gap: 4px; align-content: end; } #cmds button { text-align: left; padding: 2px 9px; } #cmds button.on, #build button.on { border-color: var(--volt); color: var(--volt); }
 kbd { font: inherit; color: var(--volt); margin-right: 5px; }
 #build { display: grid; grid-template-columns: repeat(auto-fill, 84px); gap: 4px; align-content: safe end; width: 553px; }
 #build button { position: relative; display: grid; justify-items: center; padding: 3px 2px 2px; line-height: 1.05; font-size: 14px; height: 74px; align-content: start; } #build img { width: 34px; height: 34px; }
 #build small { color: var(--mute); font-size: 13px; } #build kbd { position: absolute; left: 5px; top: 2px; margin: 0; font-size: 14px; } #build .q { position: absolute; right: 5px; top: 1px; font-size: 17px; font-weight: 600; color: var(--ok); }
-#build button.poor small { color: var(--bad); } #build .rep { grid-column: 1 / -1; height: auto; display: block; padding: 3px; }
-#right { top: 8px; right: 10px; width: 296px; max-height: calc(100% - 16px); display: flex; flex-direction: column; gap: 8px; }
-#llms { min-height: 0; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } #llms:empty { display: none; }
+#build button.poor small { color: var(--bad); } #build .rep { display: grid; place-content: center; height: auto; } #build:has(.rep) { width: 641px; } /* a factory has no other buttons, so its last one has room beside the units */
+/* It only says how wide the column is, where it stands and where it ends: above the panel of what is selected as long as somebody plays. How high each thing in it is, and when they no longer stand in one column (.tight), is up to column.ts. */
+#hud { --wide: 296px; --all: var(--wide); }
+#right { top: 8px; right: 10px; bottom: 8px; width: var(--all); display: flex; flex-direction: column; gap: 8px; pointer-events: none; } #right > section, #llms > * { flex: none; pointer-events: auto; }
+#llms { display: flex; flex-direction: column; gap: 8px; } #llms:empty { display: none; }
+.played #right { bottom: 184px; }
 .graphs { flex: none; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 7px 9px 8px; }
 .graphs header, .graphs h4, .graphs footer { display: flex; gap: 12px; align-items: baseline; margin: 0; font-size: 15px; font-weight: 500; line-height: 1.2; } .graphs header { padding-bottom: 5px; border-bottom: 1px solid var(--line); } .graphs header div { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 12px; }
 .graphs h4 { gap: 6px; margin-top: 6px; color: var(--mute); } .graphs h4 span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .graphs h4 .key { flex: none; min-width: 48px; color: var(--text); } .graphs b { font-weight: 600; }
@@ -136,9 +141,9 @@ kbd { font: inherit; color: var(--volt); margin-right: 5px; }
 .llm { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; border-top: 3px solid var(--c); padding: 8px 11px 10px; }
 .llm header { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; } .llm h3 { margin: 0; font-size: 18px; font-weight: 600; } .llm .st { color: var(--mute); font-variant-numeric: tabular-nums; }
 .llm .st.busy { color: var(--volt); } .llm .st.err { color: var(--bad); }
-.llm .talk { max-height: 150px; overflow: auto; margin: 6px 0 0; display: grid; gap: 4px; -webkit-user-select: text; user-select: text; } .llm .talk p { margin: 0; line-height: 1.25; } .llm .talk .me { color: var(--a); } .llm .talk .plan { color: var(--mute); }
+.llm .talk { margin: 6px 0 0; -webkit-user-select: text; user-select: text; } .llm .talk:has(> div > div:empty) { display: none; } .llm .talk > div { overflow: auto; display: flex; flex-direction: column-reverse; } /* so the last line stays in sight, also when it gets less room */ .llm .talk > div > div { flex: none; display: grid; gap: 4px; } .llm .talk p { margin: 0; line-height: 1.25; } .llm .talk .me { color: var(--a); } .llm .talk .plan { color: var(--mute); }
 .llm form { display: flex; gap: 5px; margin-top: 8px; } .llm input[type=text] { flex: 1; min-width: 0; padding: 3px 8px; } .llm label { display: flex; gap: 6px; align-items: center; color: var(--mute); margin-top: 6px; font-size: 15px; }
-.told { margin-top: 6px; } .told summary { color: var(--mute); font-size: 15px; cursor: pointer; } .told pre { margin: 5px 0 0; max-height: 300px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 14px; line-height: 1.25; -webkit-user-select: text; user-select: text; }
+.told { margin-top: 6px; } .told summary { color: var(--mute); font-size: 15px; cursor: pointer; } .told pre { margin: 5px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 14px; line-height: 1.25; -webkit-user-select: text; user-select: text; }
 .llm small { color: var(--mute); font-size: 14px; }
 #toasts { left: 10px; top: 88px; display: grid; gap: 4px; justify-items: start; } #toasts button { background: var(--panel); border-left: 3px solid var(--bad); text-align: left; padding: 3px 12px; } #toasts button.good { border-left-color: var(--ok); }
 dialog { background: #10171b; color: var(--text); border: 1px solid var(--line2); border-radius: 5px; padding: 22px 26px; max-width: min(860px, 94vw); max-height: 92vh; overflow: auto; } dialog::backdrop { background: rgba(5, 8, 10, .6); } dialog h2 { margin: 0 0 6px; font-size: 32px; font-weight: 600; }
@@ -156,45 +161,65 @@ dialog { background: #10171b; color: var(--text); border: 1px solid var(--line2)
 .about { display: grid; grid-template-columns: 52px minmax(0, 1.2fr) minmax(0, 1fr); gap: 4px 22px; height: 114px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); line-height: 1.2; overflow: auto; } .about > img { width: 52px; } .about h3 { font-size: 22px; line-height: 1; font-weight: 600; } .about p { color: var(--mute); } .about .fine { color: var(--ok); } .about .yet { color: var(--volt); }
 .about dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; align-content: start; } .about dt { color: var(--mute); } .about dd { margin: 0; }
 @media (max-width: 760px) { .about { grid-template-columns: 52px minmax(0, 1fr); height: 284px; } .about dl { grid-column: 2; } }
-@media (max-width: 1180px) { #build { width: 289px; max-height: 360px; overflow: auto; } #info { width: 170px; } #right { width: 230px; } }
+@media (max-width: 1180px) { #build { width: 377px; max-height: 360px; overflow: auto; } #build:has(.rep) { width: 465px; } #info { width: 170px; } #hud { --wide: 230px; } }
+/* The panel of a builder gets one more row of buttons where fewer have room beside each other, and the column ends above it */
+@media (max-width: 1250px) { .played #right { bottom: 272px; } } @media (max-width: 1000px) { #build { width: 289px; } .played #right { bottom: 342px; } } @media (max-width: 920px) { .played #right { bottom: 402px; } }
+@media (max-width: 920px) and (pointer: fine) { #build:has(.rep) { width: 289px; } #build .rep { grid-column: 1 / -1; display: block; padding: 3px; } } /* there it has no room beside the units */
 @media (max-width: 880px) { #hint { margin-right: 0; } }
 /* metal and energy go to the right of the clock where they would lie under it, and above it where there is no room for that either */
 @media (max-width: 1240px) { #top { left: calc(var(--clock) + 20px); transform: none; gap: 16px; padding-inline: 14px; } .res { grid-template-columns: auto auto 80px auto; } }
-@media (max-width: 1100px) { #top { left: 50%; transform: translateX(-50%); } #clock { top: 58px; } #toasts { top: 138px; } #right { top: 58px; max-height: calc(100% - 66px); } }
+@media (max-width: 1100px) { #top { left: 50%; transform: translateX(-50%); } #clock { top: 58px; } #toasts { top: 138px; } #right { top: 58px; } }
 /* a finger needs 44 pixels */
 #touch { right: 10px; top: 50%; transform: translateY(-50%); width: 92px; display: grid; gap: 6px; }
 #touch button { min-height: 52px; padding: 4px 6px; line-height: 1.05; background: var(--panel); } #touch button.on { background: var(--volt); color: #1a1505; }
 @media (pointer: coarse) {
   :root { --clock: 306px; }
   button, select, input:not([type=checkbox], [type=range]) { min-height: 44px; } #clock button { min-width: 44px; } #view label, .llm label, .prefs label { min-height: 44px; } input[type=checkbox] { width: 22px; height: 22px; }
-  #toasts { left: calc(var(--clock) + 20px); top: 90px; max-width: calc(100% - var(--clock) - 270px); pointer-events: none; } #toasts button { pointer-events: auto; } /* beside the clock: five of them would reach the panel above the minimap */
-  #hud:has(#touch:not([hidden])) #right { max-height: calc(50% - 190px); }
+  #toasts { left: calc(var(--clock) + 20px); top: 90px; max-width: calc(100% - var(--clock) - var(--all) - 40px); pointer-events: none; } #toasts button { pointer-events: auto; } /* beside the clock: five of them would reach the panel above the minimap */
+  .played #right { bottom: 342px; } @media (max-width: 900px) { .played #right { bottom: 528px; } } /* there #build lies below the rest of the panel */
+  #hud.atop #right { z-index: 1; bottom: 8px; } /* your open panel, and a card that shows its plans: over the buttons, until it is folded again */
   #build { flex: 0 1 553px; width: auto; min-width: 200px; max-height: 330px; overflow: auto; }
-  #build .rep { grid-column: auto; display: grid; place-content: center; } /* beside the units where their last row has room: a row of its own is often one too many */
 }
+@media (pointer: coarse) { #build:has(.rep) { width: auto; } } /* or a factory would reach over the buttons at the right */
 @media (pointer: coarse) and (max-width: 900px) { #panel { flex-wrap: wrap; } #info { flex: 1; } #build { flex-basis: 100%; max-height: 251px; border-top: 1px solid var(--line); } #panel > #build { border-left: 0; } }
 @media (prefers-reduced-motion: no-preference) { #stall { animation: warn 1.6s ease-in-out infinite; } @keyframes warn { 50% { background: #8a2d1e; } } }
 
-/* your generals. The panel is as high as the column lets it be: the list of orders and the talk give way, and the field to write in never does */
+/* your generals, and the generals of a side that models lead */
 .side h3 { margin: 4px 0 0; font-size: 17px; font-weight: 600; }
-#staff { --c: var(--a); flex: 0 1 auto; min-height: 330px; display: flex; flex-direction: column; } #staff > * { flex: none; } #staff header { align-items: center; } #staff .fold { padding: 0 10px; line-height: 1.3; }
-#staff > .gens { flex: 0 1 auto; min-height: 96px; overflow-y: auto; } #staff > .talk { flex: 0 4 auto; min-height: 44px; max-height: 210px; display: flex; flex-direction: column-reverse; } /* so the last line stays in sight, also when the panel shrinks */
-#staff .gen { display: block; width: 100%; margin-top: 5px; padding: 3px 8px; text-align: left; line-height: 1.2; color: var(--mute); } #staff .gen b { color: var(--text); font-weight: 600; font-size: 17px; } #staff .gen.on { border-color: var(--a); background: #1b2c36; } #staff .gen .st { float: right; font-size: 14px; } #staff .gen .plan { display: block; font-size: 14px; }
-#staff ul { list-style: none; margin: 2px 0 0; padding: 0 0 0 9px; font-size: 15px; } #staff li { display: flex; gap: 6px; justify-content: space-between; align-items: center; margin-top: 2px; line-height: 1.15; color: var(--volt); } #staff li span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; } #staff li button { flex: none; padding: 0 7px; line-height: 1.2; }
-#staff .talk > div { display: grid; gap: 4px; } #staff .talk p { overflow-wrap: anywhere; } #staff .talk b { font-weight: 600; } #staff .talk .me b { color: var(--a); } #staff .talk :is(.ask, .note, i) { color: var(--mute); }
-#staff .place { min-height: 0; padding: 0 2px; border: 0; background: none; text-decoration: underline dotted; text-underline-offset: 3px; } #staff .hand { margin-top: 6px; padding: 2px 8px; } #staff small:empty { display: none; } #staff small { margin-top: 5px; }
-#staff.folded { flex: none; min-height: 0; } #staff.folded header { position: absolute; right: 11px; } #staff.folded :is(h3, label, .hand, small, ul, .gen > :not(b), .talk p:not(.last)) { display: none; }
-#staff.folded .gens { display: flex; gap: 3px; min-height: 0; margin-right: 42px; } #staff.folded .gen { width: auto; margin: 0; padding: 1px 4px; } #staff.folded .gen b { font-size: 15px; } #staff.folded .talk { min-height: 0; } #staff.folded .talk .last { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-/* the column ends above the panel of what is selected, which is higher in a narrow window */
-#right:has(#staff:not([hidden])) { max-height: calc(100% - 192px); } #right:has(#staff:not([hidden])) #llms { flex: 0 1 auto; min-height: 96px; }
-@media (max-width: 1180px) { #right:has(#staff:not([hidden])) { max-height: calc(100% - 330px); } } @media (max-width: 880px) { #right:has(#staff:not([hidden])) { max-height: calc(100% - 440px); } }
-@media (pointer: coarse) {
-  #staff { min-height: 360px; } #staff.folded .gens { margin-right: 50px; } #staff .place { min-height: 0; } #staff li button { min-width: 44px; }
-  #right:has(#staff:not([hidden], .folded)) { z-index: 1; max-height: calc(100% - 66px) !important; } /* over the buttons, until it is folded again */
+#staff { --c: var(--a); } .staffed { display: flex; flex-direction: column; } .staffed > * { flex: none; } .staffed header { align-items: center; } .staffed .fold { padding: 0 10px; line-height: 1.3; } .staffed > .gens { overflow-y: auto; }
+.staffed .gen { display: block; width: 100%; margin-top: 5px; padding: 3px 8px; text-align: left; line-height: 1.2; color: var(--mute); } .staffed .gen b { color: var(--text); font-weight: 600; font-size: 17px; } .staffed .gen.on { border-color: var(--a); background: #1b2c36; } .staffed .gen .st { float: right; font-size: 14px; } .staffed .gen .plan { display: block; font-size: 14px; }
+.staffed ul { list-style: none; margin: 2px 0 0; padding: 0 0 0 9px; font-size: 15px; } .staffed li { display: flex; gap: 6px; justify-content: space-between; align-items: center; margin-top: 2px; line-height: 1.15; color: var(--volt); } .staffed li span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; } .staffed li button { flex: none; padding: 0 7px; line-height: 1.2; } @media (pointer: fine) { #staff ul { padding-right: 16px; } } /* beside the scroll bar, which lies over the list for a moment after it was moved */
+.staffed .talk p { overflow-wrap: anywhere; } .staffed .talk b { font-weight: 600; } .staffed .talk .me { color: var(--c); } .staffed .talk .theirs { color: var(--a); } .staffed .talk :is(.ask, .note, i) { color: var(--mute); }
+.staffed .place { min-height: 0; padding: 0 2px; border: 0; background: none; text-decoration: underline dotted; text-underline-offset: 3px; } .staffed .hand { margin-top: 6px; padding: 2px 8px; } .staffed small:empty { display: none; } .staffed small { margin-top: 5px; }
+#staff.folded header { position: absolute; right: 11px; } #staff.folded h3 { display: none; } .staffed.folded :is(label, details, .hand, small, ul, .gen > :not(b), .talk p:not(.last)) { display: none; }
+.staffed.folded .gens { display: flex; gap: 3px; margin-right: 42px; } .staffed.folded .gen { width: auto; margin: 0; padding: 1px 4px; } .staffed.folded .gen b { font-size: 15px; } .staffed.folded .talk .last { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+#llms .staffed .st { white-space: nowrap; } #llms .staffed header { flex-wrap: wrap; } #llms .staffed header h3 { flex: 1 1 60%; } #llms .staffed header .st { order: 1; flex-basis: 100%; } #llms .staffed header .st:empty { display: none; } #llms .gen .plan { clear: right; } #llms .staffed.folded .gens { margin-right: 0; }
+@media (max-width: 1180px) { .staffed .gen .st.err { float: none; display: block; } }
+@media (pointer: coarse) { #staff.folded .gens { margin-right: 50px; } #staff .place { min-height: 0; } #staff li button { min-width: 44px; } }
+/* No room for all in one column. The cards stand beside your panel, and begin below metal and energy, which they reach under. The warning about those goes between the clock and the cards */
+#hud.tight.played { --all: calc(2 * var(--wide) + 8px); } .tight.played #right { flex-direction: row-reverse; align-items: flex-start; } .tight.played :is(#staff, #llms) { width: var(--wide); } .tight.played #llms { margin: 50px auto 0 0; }
+.tight.played #stall { left: max(0px, calc(50% - 50vw + var(--clock) + 10px)); transform: none; }
+@media (pointer: coarse) { #hud.tight.played { --wide: 230px; } }
+/* two columns beside the clock where they would reach over it */
+@media (max-width: 799px) { #hud.tight.played { --wide: min(230px, calc((100vw - var(--clock) - 34px) / 2)); } }
+@media (max-width: 1100px) { .tight.played #llms { margin-top: 0; } .tight.played #stall { left: calc(50% - 50vw + 10px); top: calc(var(--below) + 6px); margin: 0; } }
+@media (max-width: 1100px) and (pointer: fine) { .tight.played #toasts { top: calc(var(--below) + 40px); } }
+/* in the narrowest window it is always below the clock when there is a panel or a card at the right, and what is new below it */
+@media (max-width: 880px) { #hud:has(.llm:not([hidden])) #stall { left: calc(50% - 50vw + 10px); top: calc(var(--below) + 6px); margin: 0; transform: none; } #hud:has(.llm:not([hidden])) #toasts { left: 10px; top: calc(var(--below) + 40px); max-width: 320px; } }
+/* The graphs go below the clock then, and in a low window into a row along the lower edge. */
+.tight #graphs { position: fixed; left: 10px; top: calc(var(--below) + 8px); width: 270px; } .tight #graphs canvas { height: clamp(32px, calc((100dvh - var(--below) - 602px) / 4), 56px); }
+@media (pointer: coarse) { .tight #graphs canvas { height: clamp(32px, calc((100dvh - var(--below) - 650px) / 4), 56px); } }
+.tight:has(#graphs:not([hidden])) #toasts { left: calc(var(--clock) + 20px); top: 88px; max-width: calc(100% - var(--clock) - var(--all) - 40px); }
+@media (max-width: 1100px) { .tight #graphs { top: calc(var(--below) + 40px); } .tight #graphs canvas { height: clamp(var(--least, 32px), calc((100dvh - var(--below) - 634px) / 4), 56px); } }
+@media (max-width: 1100px) { #hud.tight.played { --least: 24px; } } /* they stay there in lower windows after one's own match, so they get lower too */
+@media (max-width: 1100px) and (pointer: coarse) { .tight #graphs canvas { height: clamp(var(--least, 32px), calc((100dvh - var(--below) - 682px) / 4), 56px); } }
+@media (max-width: 880px) { #hud.tight:not(.played) #toasts { left: calc(var(--clock) + 20px); top: 88px; max-width: calc(100% - var(--clock) - var(--all) - 40px); } }
+@media (max-height: 789px), (max-height: 890px) and (pointer: coarse) {
+  .tight #graphs { left: 230px; right: calc(var(--wide) + 20px); top: auto; bottom: 10px; width: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 12px; } .tight:has(#panel:not([hidden])) #graphs { bottom: 150px; } .tight:not(.played):has(#panel:not([hidden])) #graphs { bottom: max(150px, calc(var(--picked) + 8px)); }
+  .tight #graphs header { grid-column: 1 / -1; } .tight #graphs h4 { flex-wrap: wrap; gap: 0 6px; } .tight #graphs h4 span { flex-basis: 100%; } .tight #graphs .key { min-width: 0; } .tight #graphs canvas { height: 32px; } .tight #graphs footer { display: none; }
 }
-/* no room for the card of a model below the panel, so it goes beside it. There the two reach under metal and energy, so they begin below */
-@media (pointer: coarse) and (max-height: 1000px) {
-  #right:has(#staff:not([hidden])):has(#llms > *) { top: 58px; width: 468px; flex-direction: row-reverse; align-items: flex-start; pointer-events: none; } #right:has(#staff:not([hidden])):has(#llms > *) > * { width: 230px; max-height: calc(100dvh - 66px); pointer-events: auto; }
-  #hud:has(#staff:not([hidden])):has(#llms > *) #toasts { max-width: calc(100% - var(--clock) - 508px); }
-  #hud:has(#staff:not([hidden])):has(#llms > *) #stall { left: max(0px, calc(50% - 50vw + var(--clock) + 10px)); transform: none; } /* between the clock and the card */
+/* one who watches has nothing down there, so for them the row begins before the graphs would reach the box above the minimap */
+@media (max-height: 869px) and (max-width: 1100px), (max-height: 959px) and (max-width: 1100px) and (pointer: coarse) {
+  .tight:not(.played) #graphs { left: 230px; right: calc(var(--wide) + 20px); top: auto; bottom: 10px; width: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 12px; } .tight:not(.played):has(#panel:not([hidden])) #graphs { bottom: max(150px, calc(var(--picked) + 8px)); }
+  .tight:not(.played) #graphs header { grid-column: 1 / -1; } .tight:not(.played) #graphs h4 { flex-wrap: wrap; gap: 0 6px; } .tight:not(.played) #graphs h4 span { flex-basis: 100%; } .tight:not(.played) #graphs .key { min-width: 0; } .tight:not(.played) #graphs canvas { height: 32px; } .tight:not(.played) #graphs footer { display: none; }
 }

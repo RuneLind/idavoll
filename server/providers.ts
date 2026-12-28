@@ -3,8 +3,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseMessage } from "@anthropic-ai/sdk/lib/parser";
-import { GeneralSchema, ReplySchema, parseReply, type TurnInfo, type TurnResult, type Unread } from "../src/llm/schema.ts";
+import { FORMS, parseReply, type Form, type TurnInfo, type TurnResult, type Unread } from "../src/llm/schema.ts";
 
 /** The first one is the fallback when a saved choice is gone. */
 export const MODELS = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2", "claude-opus-5-5", "claude-opus-5"] as const;
@@ -14,7 +13,7 @@ export type Effort = (typeof EFFORTS)[number];
 
 /** One LLM side in one match. Keeps a short running conversation, so the model remembers its last turns. What a failed turn is known by is on the error, as `turn`. */
 export interface Session { turn(report: string): Promise<TurnResult>; close(): void }
-export interface Provider { name: string; open(o: { model: Model; effort: Effort; system: string; /** it answers as a general of a side */ general?: boolean }): Session }
+export interface Provider { name: string; open(o: { model: Model; effort: Effort; system: string; /** what it can answer */ form?: Form }): Session }
 
 /** Start over after this many turns. The model's own notes, repeated in every report, carry the thread. */
 const TURNS_PER_CONVERSATION = 14;
@@ -123,14 +122,14 @@ export function apiProvider(client = new Anthropic()): Provider {
           }
           const t0 = performance.now(), next: Anthropic.MessageParam[] = [...messages, { role: "user", content: report }];
           const info = () => ({ ms: Math.round(performance.now() - t0), costUsd: null, fresh, ...(r && { text: r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""), inTokens: tokensIn(r.usage), outTokens: r.usage.output_tokens }) });
-          const ask = { model: o.model, max_tokens: 16000, system: o.system, cache_control: { type: "ephemeral" as const }, output_config: { effort: o.effort, format: zodOutputFormat(o.general ? GeneralSchema : ReplySchema) }, messages: next };
+          const ask = { model: o.model, max_tokens: 16000, system: o.system, cache_control: { type: "ephemeral" as const }, output_config: { effort: o.effort, format: { type: "json_schema" as const, schema: zodOutputFormat(FORMS[o.form ?? "one"]).schema } }, messages: next };
           try {
-            // what client.messages.parse() does, in two steps: when it cannot read an answer, the answer is lost
             r = await client.messages.create(ask, { signal: abort.signal, timeout: TIMEOUT_MS });
-            const m = parseMessage(r, ask, { logger: console });
-            if (m.stop_reason !== "end_turn" || !m.parsed_output) throw new Error(`no usable answer (${m.stop_reason})`);
-            messages = [...next, { role: "assistant", content: m.content }];
-            return { reply: m.parsed_output, unread: [], text: "", inTokens: 0, outTokens: 0, ...info() };
+            const unread: Unread[] = [], { text } = info();
+            if (r.stop_reason !== "end_turn" || !text) throw new Error(`no usable answer (${r.stop_reason})`);
+            const reply = parseReply(text, unread);
+            messages = [...next, { role: "assistant", content: r.content }];
+            return { reply, unread, inTokens: 0, outTokens: 0, ...info(), text };
           } catch (e) { throw failed(e, info()); }
         },
         close() { abort.abort(); },

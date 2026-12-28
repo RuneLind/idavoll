@@ -1,6 +1,6 @@
 import { TEAM } from "../render/scene.ts";
 import { GAPS } from "../llm/choices.ts";
-import { HOUSE, crowd, filterOrders, filterTurns, generalName, hasLeader, inStaff, keptBack, kindOf, lastAt, leadsTo, lifeOf, lostTo, marksOf, memberName, modelIn, momentOf, ofWhom, orderKey, orderText, orderedBy, ordersIn, saidIn, seatName, turnKey, typeAt, typeName, unitName, type Asked, type Count, type Filter, type Life, type Mark, type Means, type Moment, type OrderRow, type Said, type Spent, type Story, type Tab, type Turn, type TurnFilter, type Whose } from "../record/story.ts";
+import { HOUSE, crowd, filterOrders, filterTurns, generalName, hasLeader, inStaff, inWords, keptBack, kindOf, lastAt, leadsTo, lifeOf, lostTo, marksOf, memberName, modelIn, momentOf, ofWhom, orderKey, orderText, orderedBy, ordersIn, saidIn, seatName, turnKey, typeAt, typeName, unitName, type Asked, type Count, type Filter, type Life, type Mark, type Means, type Moment, type OrderRow, type Said, type Spent, type Story, type Tab, type Turn, type TurnFilter, type Whose } from "../record/story.ts";
 import { LEAD, seatKey, type Seat } from "../record/log.ts";
 import type { DefId } from "../sim/defs.ts";
 import { sectorOf } from "../llm/places.ts";
@@ -41,8 +41,9 @@ class WhoPick {
   show(of: Whose): void { this.box.value = pickOf(of); }
 }
 const BOTH: [Whose, string] = [{}, "Both sides"];
+const LATE = ", after its last report, so it never got it", NEVER = ", and it never got it";
 /** What became of an order in words. */
-const OVER: Record<string, string> = { done: "Done", calledOff: "Called off", pushedOut: "Pushed out by newer orders", answered: "Answered" };
+const OVER: Record<string, string> = { done: "Done", calledOff: "Called off", pushedOut: "Pushed out by newer orders", answered: "Answered", late: "It had its last turn" };
 const over = (m: Said) => (m.over ? `${Object.hasOwn(OVER, m.over.how) ? OVER[m.over.how] : `“${m.over.how.slice(0, 30)}”`} at ${at(m.over.tick)}` : "");
 
 interface View { box: HTMLElement; /** goes to what was then */ go(tick: number): void; /** it is in sight again */ shown(): void; /** the same match, with more of it. Filters, what is chosen and the places stay */ renew(s: Story): void; /** where the keys go on when one comes from elsewhere: what was opened, or the list */ home(): HTMLElement }
@@ -237,7 +238,8 @@ class TurnsView implements View {
     const who = inStaff(this.s, t) ? span("house", `${HOUSE[t.side]}: ${memberName(this.s, t)}`) : house(t.side);
     if ("start" in t) return [teamed(span("time", "Start"), t.side), who, span("what", "What it was told")];
     const bad = t.asked.filter((a) => kindOf(a) === "refused").length, part = t.asked.filter((a) => a.got === "part").length;
-    const [cls, text] = t.state === "failed" ? ["bad", "failed"] : t.state === "none" ? ["quiet", "no answer"] : t.unused ? ["quiet", "not used"] : bad ? ["bad", `${bad} refused`] : part ? ["warn", `${part} in part`] : t.done === undefined ? ["quiet", "not carried out"] : t.asked.length ? ["", many(t.asked.length, "order")] : ["quiet", "no orders"];
+    const words = t.role === undefined && inStaff(this.s, t) ? inWords(this.s, t) : undefined;
+    const [cls, text] = t.state === "failed" ? ["bad", "failed"] : t.state === "none" ? ["quiet", "no answer"] : t.unused ? ["quiet", "not used"] : bad ? ["bad", `${bad} refused`] : part ? ["warn", `${part} in part`] : t.done === undefined ? ["quiet", "not carried out"] : t.asked.length ? ["", many(t.asked.length, "order")] : words?.got ? ["", `${words.got} in words`] : words?.none ? ["bad", `${words.none} reached nobody`] : words?.waiting ? ["quiet", `${words.waiting} not read yet`] : ["quiet", "no orders"];
     return [teamed(span("time", at(t.tick)), t.side), who, span("nr", t.turn === undefined ? "–" : String(t.turn)), span(`what ${cls}`, text), ...(t.fresh ? [el("span", { className: "tag", textContent: "new", title: `A new conversation: ${t.fresh}` })] : [])];
   }
 
@@ -254,9 +256,9 @@ class TurnsView implements View {
     // never "its commander", which is the unit that a side must not lose
     const lead = hasLeader(p) ? memberName(s, { side: t.side }).replace(/^You$/, "you") : undefined;
     const by = ({ by, n }: Said) => (by === LEAD ? (lead === undefined ? "Said to it" : `${n === undefined ? "From" : `Order ${n} from`} ${lead}`) : by !== undefined ? `From ${generalName(s, t.side, by)}` : staff ? "From the opponent" : "Said to it");
-    const said = (h: Said[], but = "") => h.map((v) => el("p", { className: "said", textContent: `${by(v)} at ${at(v.tick)}${but}: “${v.text.trim()}”${v.over ? `. ${over(v)}` : ""}` })), heard = (...all: Node[]) => (all.length ? [el("div", { className: "heard", role: "region", ariaLabel: "What was said to it" }, ...all)] : []), text = (cls: string, v: string) => el("pre", { className: cls, textContent: v, tabIndex: 0 });
+    const said = (h: Said[], but = "") => h.map((v) => el("p", { className: "said", textContent: `${by(v)} at ${at(v.tick)}${v.over?.how === "late" ? LATE : v.over?.unread ? NEVER : but}: “${v.text.trim()}”${v.over ? `. ${over(v)}` : ""}` })), heard = (...all: Node[]) => (all.length ? [el("div", { className: "heard", role: "region", ariaLabel: "What was said to it" }, ...all)] : []), text = (cls: string, v: string) => el("pre", { className: cls, textContent: v, tabIndex: 0 });
     // what came after its last report stands with that one, or at the start when it had none
-    const last = s.turns.findLast((u) => u.side === t.side && u.role === t.role && u.report !== undefined), unheard = last !== ("start" in t ? undefined : t) ? [] : said(m.unheard, !s.how ? ". It had not got it yet, as far as the recording goes" : last ? ", after its last report, so it never got it" : ", but it never got a report, so it never got it");
+    const last = s.turns.findLast((u) => u.side === t.side && u.role === t.role && u.report !== undefined), unheard = last !== ("start" in t ? undefined : t) ? [] : said(m.unheard, !s.how ? ". It had not got it yet, as far as the recording goes" : last ? LATE : ", but it never got a report, so it never got it");
     if ("start" in t) {
       const n = m.tokens, least = n?.more ? "at least " : "", tokens = !n ? "no answers" : [n.in || n.out ? `${least}${whole(n.in)} tokens in, ${whole(n.out)} out` : "tokens not known", spent(m)].join(", "), { effort } = modelIn(s, t) ?? {};
       const gap = GAPS.find(([k]) => k === String(p.gap))?.[1] ?? (p.gap == null ? "" : `every ${p.gap} seconds`);
@@ -265,13 +267,15 @@ class TurnsView implements View {
     }
     const name = t.turn === undefined ? "No report" : `Turn ${t.turn}`, tokens = t.inTokens === undefined && t.outTokens === undefined ? [] : [`${whole(t.inTokens ?? 0)} tokens in, ${whole(t.outTokens ?? 0)} out`, price(t.costUsd)];
     const facts = [t.report === undefined ? `At ${at(t.tick)}` : `Report at ${at(t.tick)}`, t.back === undefined ? "no answer in the recording" : t.state === "failed" ? `failed at ${at(t.back)}` : `answered at ${at(t.back)}`, ...(t.ms === undefined ? [] : [`thought for ${(t.ms / 1000).toFixed(1)} s`]), ...tokens];
-    const { plan, notes, say, ask = [], done = [] } = saidIn(t.text), part = (h: string, ...all: (string | undefined)[]) => { const v = all.map((t) => t?.trim()).filter(Boolean); return v.length ? [el("h5", { textContent: h }), ...v.map((textContent) => el("p", { textContent }))] : []; };
+    const { plan, notes, say, ask = [], done = [] } = saidIn(t.text), { tell, callOff } = inWords(s, t), part = (h: string, ...all: (string | undefined)[]) => { const v = all.map((t) => t?.trim()).filter(Boolean); return v.length ? [el("h5", { textContent: h }), ...v.map((textContent) => el("p", { textContent }))] : []; };
     const order = (n: number | string) => { const o = typeof n === "number" ? orderedBy(m, n) : undefined; return `${n}${o ? `: “${o.text.trim()}”` : typeof n === "number" ? ", which is no order of its own" : ""}`; }, whom = (to?: string) => p.generals?.find((g) => [g.role, g.name].some((v) => v.toLowerCase() === to?.trim().toLowerCase()))?.name ?? to?.slice(0, 30) ?? "another general";
-    const told = [...part("Plan", plan), ...part("Notes to itself", notes), ...part(t.role === undefined ? "Says to the opponent" : lead === undefined ? "Says" : `Says to ${lead}`, say), ...(keptBack(s, t, say) ? [el("p", { className: "quiet", textContent: "(the game did not show it to you)" })] : []), ...(staff ? [...ask.flatMap((a) => part(`Asks ${whom(a.to)}`, a.text)), ...part("Orders that it says are over", ...done.map(order))] : [])];
+    const was = (to: string, n: number) => { const g = p.generals?.find((v) => v.name === whom(to)), o = g && orderedBy(s.models.find((v) => v.side === t.side && v.role === g.role), n); return o ? `: “${o.text.trim()}”` : ""; };
+    const missed = (lost?: string) => (lost === undefined ? [] : [el("p", { className: "bad", textContent: lost })]);
+    const told = [...part("Plan", plan), ...part("Notes to itself", notes), ...part(t.role === undefined || (lead === undefined && t.role === "war") ? "Says to the opponent" : lead === undefined ? "Says" : `Says to ${lead}`, say), ...(keptBack(s, t, say) ? [el("p", { className: "quiet", textContent: `(the game did not ${p.who === "person" ? "show it to you" : "pass it on"})` })] : []), ...(staff ? [...ask.flatMap((a) => part(`Asks ${whom(a.to)}`, a.text)), ...(t.role === undefined ? [...callOff.flatMap(({ c, lost }) => [...part("Calls off", typeof c === "string" ? c : `${whom(c.to)}, order ${c.n}${was(c.to, c.n)}`), ...missed(lost)]), ...tell.flatMap((a) => [...part(`Tells ${a.to && /^\s*all\s*$/i.test(a.to) ? "all" : whom(a.to)}`, a.text), ...missed(a.lost)])] : []), ...part("Orders that it says are over", ...done.map(order))] : [])];
     const raw = t.text === undefined ? [] : told.length ? [el("details", { open: this.unfolded }, el("summary", { textContent: "The whole answer, word for word" }), text("raw", t.text))] : [text("raw", t.text)];
     const never = t.unused === undefined ? undefined : ordersIn(t.text), head = never?.length ? `Its orders were never given: ${t.unused}` : `What became of its orders${t.done === undefined ? "" : `, at ${at(t.done)}`}`;
     const orders = never?.map((text, n) => el("li", {}, el("span", { className: "nr", textContent: String(n + 1) }), el("span", { className: "text", textContent: text }), el("b", { className: "quiet", textContent: "Not given" }))) ?? t.asked.map((a, n) => this.order(t, a, n, n === place));
-    const none = t.state !== "answered" ? "Nothing was ordered." : t.unused !== undefined && !never ? `If there were orders in it, they were never given: ${t.unused}.` : t.unused === undefined && t.done === undefined ? "They had not been carried out yet, as far as the recording goes." : "It gave no orders.";
+    const none = t.state !== "answered" ? "Nothing was ordered." : t.unused !== undefined && !never ? `If there were orders in it, they were never given: ${t.unused}.` : t.unused === undefined && t.done === undefined ? "They had not been carried out yet, as far as the recording goes." : staff && t.role === undefined && (tell.length || (!t.words && callOff.length)) ? "Its orders are in words, to its generals. What it answered has them." : "It gave no orders.";
     this.page.replaceChildren(
       teamed(el("header", {}, el("h3", { textContent: `${name} of ${seatName(s, t)}` }), steps, el("p", { className: "facts", textContent: facts.join(" · ") }),
         ...(t.fresh ? [el("p", { className: "fresh", textContent: `A new conversation began here: ${t.fresh}. It remembers only what is in the report.` })] : []), ...heard(...said(t.heard), ...unheard),
