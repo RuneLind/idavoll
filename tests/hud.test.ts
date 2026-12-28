@@ -618,11 +618,35 @@ test("the panel of one unit lists what it has on order, with no more about a tar
   expect(list()).toEqual([]); expect(text()).toContain("Idle");
   u.orders = [{ t: "build", def: "solar", x: b.x, z: b.z }, { t: "move", x: 0, z: 0, fx: b.x, fz: b.z }, { t: "guard", target: f.id }, { t: "attack", target: foe.id }];
   expect(list()).toEqual([`Build ${DEFS.solar.name} in ${at}`, `Move to ${at}`, `Guard ${f.def.name}`, "Attack"]); expect(text()).not.toContain("queued");
-  s.players[0]!.radar.fill(1); u.orders = [...u.orders, { t: "move", x: b.x, z: b.z }]; expect(list()[3]).toBe("Attack a dot on the radar");
+  s.players[0]!.radar.fill(1); u.orders = [...u.orders, { t: "move", x: b.x, z: b.z }]; expect(list()[3]).toBe(`Attack towards ${sectorOf(foe.x, foe.z, s.map.size)}`);
   s.players[0]!.visible.fill(1); u.orders = u.orders.slice(1); expect(list()[2]).toBe(`Attack ${foe.def.name}`);
   const some = (n: number) => { u.orders = Array.from({ length: n }, () => ({ t: "move" as const, x: b.x, z: b.z })); return list(); };
   expect([some(7).length, some(7).at(-1), some(8).length, some(8).at(-1)]).toEqual([7, `Move to ${at}`, 7, "and 2 more"]);
   // an enemy in sight keeps its orders to itself, but not from one who watches
   foe.orders = [{ t: "move", x: b.x, z: b.z }, { t: "move", x: b.x, z: b.z }]; h.ctl.selection = [foe]; expect(list()).toEqual([]);
   h.ctl.overlay.viewer = ALL; expect(list().length).toBe(2);
+});
+
+test("the list of orders does not tell that a remembered building has fallen", async () => {
+  const { s, b } = setup(), u = s.spawn("engineer", 0, b.x + 40, b.z + 60, 1), lost = s.spawn("solar", 1, 1000, 1000, 1), h = await panel(s, [u]), me = s.players[0]!;
+  const list = () => { h.draw(); return $("info").children.at(-1)!.children.map((k) => k.textContent); };
+  const wreck = { id: lost.id + 1000, def: DEFS.solar, x: lost.x, z: lost.z } as unknown as NonNullable<ReturnType<Sim["wrecks"]["get"]>>;
+  s.wrecks.set(wreck.id, wreck); u.orders = [{ t: "reclaim", target: wreck.id }];
+  expect(list()).toEqual([`Reclaim the wreck of ${DEFS.solar.name}`]);
+  me.ghosts.set(lost.id, { id: lost.id, def: DEFS.solar, x: lost.x, z: lost.z } as unknown as Parameters<typeof me.ghosts.set>[1]); u.hp--;
+  expect(list()).toEqual(["Reclaim"]);
+});
+
+test("the list of orders does not tell what a dot on the radar is: a tank cannot hit an aircraft, and goes there instead", async () => {
+  const { s, b } = setup(), tank = s.spawn("tank", 0, b.x - 40, b.z + 60, 1), h = await panel(s, [tank]), list = () => { h.draw(); return $("info").children.at(-1)!.children.map((k) => k.textContent); };
+  s.players[0]!.visible.fill(0); s.players[0]!.radar.fill(1);
+  const told = (["tank", "fighter"] as const).map((id) => { const dot = s.spawn(id, 1, 1000, 1000, 1); expect(s.issue(0, { c: "order", units: [tank.id], order: { t: "attack", target: dot.id } })).toBeNull(); return [tank.orders[0]!.t, ...list()]; });
+  expect(told).toEqual([["attack", `Attack towards ${sectorOf(1000, 1000, s.map.size)}`], ["attackMove", `Attack towards ${sectorOf(1000, 1000, s.map.size)}`]]);
+});
+
+test("Idle comes and goes at once when one looks through other eyes", async () => {
+  const { s } = setup(), c = s.commander(0)!, h = await panel(s, [c], { me: -1, side: -1, eyes: 1 }), says = () => { h.draw(); return $("info").textContent.includes("Idle"); };
+  s.players[1]!.visible.fill(1); h.ctl.overlay.viewer = 1; expect(says()).toBe(false);
+  h.ctl.overlay.viewer = ALL; h.ctl.eyes = -1; expect(says()).toBe(true);
+  h.ctl.overlay.viewer = 1; h.ctl.eyes = 1; expect(says()).toBe(false);
 });

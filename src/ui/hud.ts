@@ -9,7 +9,7 @@ import type { ModelSide } from "../llm/top.ts";
 import { iconUrl } from "../render/icons.ts";
 import { ORDER_COLOR, TEAM, type Scene3D } from "../render/scene.ts";
 import { badges, type Stop } from "../render/routes.ts";
-import { ALL, lookers } from "../render/sight.ts";
+import { ALL, lookers, secret } from "../render/sight.ts";
 import { Card } from "./card.ts";
 import { Graphs, type History } from "./graphs.ts";
 import { verb } from "./names.ts";
@@ -62,8 +62,9 @@ const LISTED = 6;
 /** An order in words, with no more about its target than the side of the unit knows. */
 export function orderText(sim: Sim, u: Unit, o: Order): string {
   if (!("target" in o)) { const to = "fx" in o ? { x: o.fx ?? o.x, z: o.fz ?? o.z } : o, at = sectorOf(to.x, to.z, sim.map.size); return o.t === "build" ? `Build ${DEFS[o.def].name} in ${at}` : `${{ move: "Move to", attackMove: "Attack towards", patrol: "Patrol to", hold: "Hold an area in" }[o.t]} ${at}`; }
-  if (o.t === "reclaim") { const w = sim.wrecks.get(o.target); return w ? `Reclaim the wreck of ${w.def.name}` : "Reclaim"; }
-  const v = sim.get(o.target), name = v && sim.sees(u.owner, v) ? v.def.name : sim.players[u.owner]!.ghosts.get(o.target)?.def.name ?? (v && sim.detects(u.owner, v) ? "a dot on the radar" : "");
+  if (o.t === "reclaim") { const w = sim.wrecks.get(o.target); return w && !secret(sim, u.owner, w) ? `Reclaim the wreck of ${w.def.name}` : "Reclaim"; }
+  const v = sim.get(o.target), name = v && sim.sees(u.owner, v) ? v.def.name : sim.players[u.owner]!.ghosts.get(o.target)?.def.name ?? "";
+  if (!name && v && sim.detects(u.owner, v)) return `${ORDER_NAME.attackMove} ${sectorOf(v.x, v.z, sim.map.size)}`; // a dot on the radar. The match gives this order to those that cannot hit what it is, so with other words for the rest one would learn it
   return `${o.t === "repair" ? "Repair or assist" : ORDER_NAME[o.t]} ${name}`.trim();
 }
 
@@ -297,8 +298,8 @@ export class Hud {
     const live = !seen ? "unseen" : u ? `${Math.ceil(u.hp)}/${u.def.hp}/${Math.round(u.progress * 100)}/${u.orders[0]?.t ?? ""}${u.orders.length}/${u.making ? Math.round(u.making.progress * 100) : ""}` : "";
     const lead = u && !sim.over ? this.whose(u) : "";
     // what an enemy has on order is not for one who plays against it
-    const tells = !!u && seen && !sim.over && (this.viewer < 0 || u.owner === this.viewer), all = tells ? u.orders : [], cut = all.length > LISTED + 1 ? LISTED : all.length, list = all.slice(0, cut).map((o) => orderText(sim, u!, o));
-    const sig = [[...kinds].join(), lead, live, next, list.join(), ctl.mode, p?.def, ctl.buildKeys, (builder ?? fac)?.id, fac?.repeat, options.map(({ def: d }) => `${queued(d) ? q(d) : ""}${pl && pl.metal < DEFS[d].metal * 0.25 ? "p" : ""}`).join()].join("|");
+    const tells = !!u && !sim.over && (this.viewer < 0 || u.owner === this.viewer), all = tells ? u.orders : [], cut = all.length > LISTED + 1 ? LISTED : all.length, list = all.slice(0, cut).map((o) => orderText(sim, u!, o));
+    const sig = [[...kinds].join(), tells, lead, live, next, list.join(), ctl.mode, p?.def, ctl.buildKeys, (builder ?? fac)?.id, fac?.repeat, options.map(({ def: d }) => `${queued(d) ? q(d) : ""}${pl && pl.metal < DEFS[d].metal * 0.25 ? "p" : ""}`).join()].join("|");
     if (sig === this.sig) return;
     this.sig = sig;
 
