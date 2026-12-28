@@ -513,6 +513,48 @@ describe("war", () => {
     s["hurt"](boss(s, 1), 1e9, 0); expect([near.dead, far.dead, ghosts.has(near.id), ghosts.has(far.id)]).toEqual([true, true, false, true]);
   });
 
+  describe("a unit ordered to attack a building that is only remembered, when that falls out of sight", () => {
+    /** One unit on its way to a remembered solar array, past another enemy building that it sees. A Vor goes with it at some distance behind. */
+    const sent = (id: DefId, first?: { x: number; z: number }) => {
+      const s = duel(), a = free(s, 700, 1024), z = free(s, 1300, 1024), u = s.spawn(id, 0, a.x, a.z, 1), v = s.spawn("solar", 1, z.x, z.z, 1), by = free(s, a.x + 70, a.z + 40), other = s.spawn("solar", 1, by.x, by.z, 1), vor = s.spawn("mobile_radar", 0, a.x - 30, a.z, 1), me = s.players[0]!;
+      vor.def = { ...vor.def, radar: 0 }; other.hp = v.hp = 1e9; run(s, 4);
+      me.ghosts.set(v.id, { id: v.id, def: v.def, owner: 1, x: v.x, z: v.z });
+      if (first) s.issue(0, { c: "order", units: [u.id, vor.id], order: { t: "move", ...first } });
+      expect([s.sees(0, other), s.detects(0, v), s.issue(0, { c: "order", units: [u.id, vor.id], order: { t: "attack", target: v.id }, queue: !!first })]).toEqual([true, false, null]);
+      return { s, u, v, vor, me, fall: () => s["hurt"](v, 1e10, -1), now: () => [u, vor].map((w) => [w.x, w.z, w.heading, w.turret, w.reload > 0, w.target, w.orders.map((q) => q.t)]) };
+    };
+
+    const armed = DEF_IDS.filter((id) => DEFS[id].cls !== "building" && DEFS[id].weapon && DEFS[id].weapon!.hits !== "air");
+    test.each(armed)("a %s does the same as if it stood, until somebody sees the place", (id) => {
+      const stands = sent(id), falls = sent(id); let ticks = 0;
+      for (const t of [stands, falls]) run(t.s, 10);
+      falls.fall(); expect([falls.v.dead, falls.me.ghosts.has(falls.v.id)]).toEqual([true, true]);
+      while (falls.me.ghosts.has(falls.v.id) && ticks++ < 1500) { expect([ticks, falls.now()]).toEqual([ticks, stands.now()]); run(stands.s, 1); run(falls.s, 1); }
+      expect(ticks).toBeGreaterThan(20);
+      run(falls.s, 2); expect([ticks < 1500, falls.u.orders]).toEqual([true, []]);
+    });
+
+    test("it does the same when the attack comes after another order, and the building falls before that is done", () => {
+      const [stands, falls] = [0, 1].map(() => { const s = duel(); return sent("tank", free(s, 740, 1024)); }) as [ReturnType<typeof sent>, ReturnType<typeof sent>]; let ticks = 0;
+      falls.fall(); run(falls.s, 1); run(stands.s, 1); expect(falls.u.orders.map((q) => q.t)).toEqual(["move", "attack"]);
+      while (falls.me.ghosts.has(falls.v.id) && ticks++ < 1500) { expect([ticks, falls.now()]).toEqual([ticks, stands.now()]); run(stands.s, 1); run(falls.s, 1); }
+      run(falls.s, 2); expect([ticks < 1500, falls.u.orders]).toEqual([true, []]);
+    });
+
+    test.each(["artillery", "sniper"] as const)("a %s alone goes near enough to see one that stands, and then shoots at it from there", (id) => {
+      const { s, u, v } = sent(id), full = v.hp;
+      expect(until(s, () => v.hp < full, 1500)).toBe(true);
+      const far = Math.hypot(u.x - v.x, u.z - v.z); expect([s.sees(0, v), far > DEFS[id].vision - 40, far < DEFS[id].vision + 16]).toEqual([true, true, true]);
+    });
+
+    test("it stops at once where the radar reaches, as that shows that nothing is there, and goes on to what comes next", () => {
+      const { s, u, v, me, fall } = sent("tank"), at = free(s, 700, 1200);
+      s.issue(0, { c: "order", units: [u.id], order: { t: "move", ...at }, queue: true });
+      s.spawn("radar", 0, v.x - 400, v.z, 1); run(s, 4); expect([s.sees(0, v), s.detects(0, v)]).toEqual([false, true]);
+      fall(); run(s, 2); expect([me.ghosts.has(v.id), u.orders.map((q) => q.t)]).toEqual([true, ["move"]]);
+    });
+  });
+
   test("tanks beat the same metal in raiders, towers stop raiders, artillery outranges towers", () => {
     const fight = (mine: Unit["def"]["id"][], theirs: Unit["def"]["id"][], gapX: number) => {
       const s = duel(11), c = free(s, 1024, 1024);
