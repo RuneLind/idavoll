@@ -307,13 +307,49 @@ test("a side that somebody else plays shows all it has on order, or that of the 
   expect([look(0, false), look(-1, false)]).toEqual([[], []]);
 });
 
-test("a radar that is selected alone shows how far it reaches, and one with a weapon how far it shoots", () => {
-  const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles(), c = sim.commander(0)!, rings: number[] = [];
-  const [vor, radar, tank, brokk] = (["mobile_radar", "radar", "tank", "engineer"] as const).map((id, i) => sim.spawn(id, 0, c.x + 60 + 40 * i, c.z, 1).id) as [number, number, number, number];
-  const scene = staged({ sim, cam, fx, traces: new Traces(sim, fx), routes: new Routes(sim), ...hands(), circle: (_x: number, _z: number, r: number) => { rings.push(r); } });
+test("whoever is selected shows how far it shoots and how far its radar reaches, alone or in a group", () => {
+  const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles(), c = sim.commander(0)!, rings: { x: number; r: number }[] = [];
+  const [vor, radar, tank, brokk, gun] = (["mobile_radar", "radar", "tank", "engineer", "artillery"] as const).map((id, i) => sim.spawn(id, 0, c.x + 60 + 40 * i, c.z, 1)) as [Unit, Unit, Unit, Unit, Unit];
+  const scene = staged({ sim, cam, fx, traces: new Traces(sim, fx), routes: new Routes(sim), ...hands(), circle: (x: number, _z: number, r: number) => { rings.push({ x, r }); } });
   cam.w = 1440; cam.h = 860; cam.jump(c.x, c.z, 400);
-  const look = (...ids: number[]) => { rings.length = 0; draw(scene, 0, false, ids); return [...rings]; };
-  expect([look(vor), look(radar), look(tank), look(brokk), look(vor, tank)]).toEqual([[DEFS.mobile_radar.radar!], [DEFS.radar.radar!], [DEFS.tank.weapon!.range], [], []]);
+  const look = (us: Unit[], alpha = 1) => { rings.length = 0; scene.render(alpha, 0.1, { viewer: 0, selected: new Set(us.map((u) => u.id)), hover: -1, place: null, line: null, showOrders: false, plans: false, next: [] }); return rings.map((o) => o.r); };
+  const scan = DEFS.mobile_radar.radar, shot = DEFS.tank.weapon!.range, { range, minRange } = DEFS.artillery.weapon!;
+  expect([look([vor]), look([radar]), look([tank]), look([brokk])]).toEqual([[scan], [DEFS.radar.radar], [shot], []]);
+  expect(look([vor, tank, brokk])).toEqual([scan, shot]);
+  expect([look([gun]), look([gun, tank])]).toEqual([[range, minRange!], [range, shot]]); // what is too near for one, another may hit
+  // it goes along with the unit between two ticks
+  tank.px = tank.x - 10; look([tank], 0.5); expect(rings[0]!.x).toBe(tank.x - 5);
+  // an enemy that has gone out of sight does not tell where it is, but a building that was found stays known
+  const foe = sim.spawn("tank", 1, c.x, c.z + 60, 1), tower = sim.spawn("laser_tower", 1, c.x + 60, c.z + 60, 1);
+  sim.players[0]!.visible.fill(1); expect(look([foe])).toEqual([shot]);
+  sim.players[0]!.visible.fill(0); expect([look([foe]), look([tower])]).toEqual([[], []]);
+  sim.players[0]!.ghosts.set(tower.id, { id: tower.id, def: tower.def, owner: 1, x: tower.x, z: tower.z }); expect(look([tower])).toEqual([DEFS.laser_tower.weapon!.range]);
+  // it was upgraded since, which nobody has seen
+  const mast = sim.spawn("radar_2", 1, c.x + 120, c.z + 60, 1); sim.players[0]!.ghosts.set(mast.id, { id: mast.id, def: DEFS.radar, owner: 1, x: mast.x, z: mast.z }); expect(look([mast])).toEqual([DEFS.radar.radar]);
+});
+
+test("rings of the same reach that overlap are drawn as one outline", () => {
+  const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), c = sim.commander(0)!, r = DEFS.tank.weapon!.range, lines: number[][] = [];
+  const cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles();
+  const scene = staged({ sim, cam, fx, traces: new Traces(sim, fx), routes: new Routes(sim), ...hands(), lines: { begin: () => { lines.length = 0; }, end: () => {}, put: (...a: number[]) => lines.push(a) } });
+  cam.w = 1440; cam.h = 860; cam.jump(c.x, c.z, 400);
+  const at = (dx: number) => sim.spawn("tank", 0, c.x + dx, c.z, 1), [a, near, far] = [at(0), at(r), at(5 * r)], look = (...us: Unit[]) => { draw(scene, 0, false, us.map((u) => u.id)); return lines.length; };
+  const one = look(a);
+  expect(one).toBeGreaterThan(20);
+  expect(look(a, far)).toBe(2 * one);
+  const both = look(a, near); expect([both > one, both < 1.5 * one]).toEqual([true, true]);
+  // the outline has no hole, and no line of it lies inside a ring: neither where two rings cross, nor where a piece begins in one ring and ends in another
+  const group = (...all: [number, number][]) => all.map(([dx, dz]) => { const u = at(dx); u.z = u.pz = c.z + dz; return u; });
+  for (const us of [[a, near], group([-83, -16], [-146, -58], [-11, 73], [-102, -124], [85, 42]), group([-78, 123], [-95, -97], [97, 49])]) {
+    look(...us);
+    const off = (x: number, z: number) => Math.min(...lines.map(([x0, , z0, x1, , z1]) => { const dx = x1! - x0!, dz = z1! - z0!, k = Math.max(0, Math.min(1, ((x - x0!) * dx + (z - z0!) * dz) / (dx * dx + dz * dz))); return Math.hypot(x - x0! - k * dx, z - z0! - k * dz); }));
+    let worst = 0;
+    for (const u of us) for (let i = 0; i < 720; i++) { const x = u.x + Math.sin((i * Math.PI) / 360) * r, z = u.z + Math.cos((i * Math.PI) / 360) * r; if (us.every((o) => o === u || Math.hypot(x - o.x, z - o.z) > r)) worst = Math.max(worst, off(x, z)); }
+    expect(worst).toBeLessThan(1);
+    const deep = lines.map(([x0, , z0, x1, , z1]) => Math.max(...us.map((u) => r - Math.hypot((x0! + x1!) / 2 - u.x, (z0! + z1!) / 2 - u.z))));
+    expect(Math.max(...deep)).toBeLessThan(1);
+  }
+  near.x = near.px = a.x; expect(look(a, near)).toBe(2 * one); // in the same place neither hides the other
 });
 
 test("the metal under an extractor nobody has found looks as free from above as any other", () => {

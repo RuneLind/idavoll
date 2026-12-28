@@ -29,6 +29,10 @@ export const TEAM = ["#3fa9dc", "#ee6234"];
 const teamColor = TEAM.map((c) => new THREE.Color(c));
 const NANO = new THREE.Color("#7dffb0"), TRACER = new THREE.Color("#ffc46b"), MISSILE = new THREE.Color("#ffe2b0");
 const GREY = new THREE.Color("#8a949b"), SPOT = new THREE.Color("#e7d08c"), WRECK = new THREE.Color("#98a2a8");
+/** Colours of the rings: how far one shoots, how near is too near for it, and how far its radar reaches. */
+const SHOOTS = 0xff8a5c, TOO_NEAR = 0x8a3b2c, SCANS = 0x57c4ff;
+/** Rings are drawn for so many selected units at most. */
+const RINGED = 40;
 const HP = [new THREE.Color("#e2483a"), new THREE.Color("#e6b13c"), new THREE.Color("#62c466")], PROG = new THREE.Color("#7dffb0");
 
 /** Models are drawn in full when the camera is nearer than the first of these, and further out in the simpler versions, see `Level` in `kit.ts`. The same for their shadows. Buildings are large, and show their walls as far out as `WALLS`. */
@@ -269,10 +273,17 @@ export class Scene3D {
     return b;
   }
 
-  private circle(x: number, z: number, r: number, color: number): void {
-    const n = Math.max(24, Math.min(96, Math.round(r / 3))), h = (a: number) => { const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r; return [px, this.sim.height(px, pz) + 1.5, pz] as const; };
-    let p = h(0);
-    for (let i = 1; i <= n; i++) { const q = h((i / n) * Math.PI * 2); this.lines.put(...p, ...q, color); p = q; }
+  /** `all`: the middles of all circles of this size, this one too or not. What lies inside another one is left out, cut off where the two cross, so that together they make one outline. */
+  private circle(x: number, z: number, r: number, color: number, all: readonly { x: number; z: number }[] = []): void {
+    const n = Math.max(24, Math.min(96, Math.round(r / 3))), full = Math.PI * 2, h = (a: number) => { const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r; return [px, this.sim.height(px, pz) + 1.5, pz] as const; };
+    const cuts = Array.from({ length: n + 1 }, (_, i) => (i / n) * full), over: { way: number; cos: number }[] = [];
+    for (const o of all) {
+      const cos = Math.hypot(o.x - x, o.z - z) / (2 * r); if (!cos || cos >= 1) continue; // in the same place, or too far off to meet
+      const way = Math.atan2(o.x - x, o.z - z), wide = Math.acos(cos);
+      over.push({ way, cos }); cuts.push((way - wide + 2 * full) % full, (way + wide + 2 * full) % full);
+    }
+    if (over.length) cuts.sort((a, b) => a - b);
+    for (let i = 1; i < cuts.length; i++) { const a = cuts[i - 1]!, b = cuts[i]!; if (b > a && !over.some((o) => Math.cos((a + b) / 2 - o.way) > o.cos)) this.lines.put(...h(a), ...h(b), color); }
   }
 
   /** alpha: how far we are between the last two sim ticks. dt: real seconds, which go on while the match is paused. spent: seconds from the last frame to this one, however many, how many of them the page worked, and whether it was shown. */
@@ -367,7 +378,7 @@ export class Scene3D {
     this.drawRoutes(ov, near);
     if (ov.place) this.drawPlacement(ov.place, ov.viewer);
     if (ov.line && ov.line.length > 1) for (let i = 1; i < ov.line.length; i++) { const a = ov.line[i - 1]!, b = ov.line[i]!; this.lines.put(a.x, sim.height(a.x, a.z) + 2, a.z, b.x, sim.height(b.x, b.z) + 2, b.z, 0x9fe8ff); }
-    if (ov.selected.size <= 12) for (const id of ov.selected) { const u = sim.get(id); if (u?.def.weapon && (u.def.cls === "building" || ov.selected.size === 1)) this.circle(u.x, u.z, u.def.weapon.range, 0x8a3b2c); else if (u?.def.radar && ov.selected.size === 1) this.circle(u.x, u.z, u.def.radar, 0x57c4ff); }
+    this.drawReach(ov, alpha);
     this.drawAreas(ov);
 
     this.level = this.pick(free ? 0 : cam.dist);
@@ -538,6 +549,22 @@ export class Scene3D {
     if (full) for (const s of this.plan.stops) if (s.def && !s.next && !s.begun) this.sketch(s.def, s, teamColor[ov.viewer]!, ORDER_COLOR.build, near);
   }
 
+  /** How far the selected units shoot, and how far their radars reach. Nothing for a crowd: its rings would cover the map. */
+  private drawReach(ov: Overlay, alpha: number): void {
+    if (ov.selected.size > RINGED) return;
+    const rings = new Map<string, { r: number; color: number; at: { x: number; z: number }[] }>();
+    const put = (at: { x: number; z: number }, r: number | undefined, color: number) => { if (!r) return; const key = `${color} ${r}`, g = rings.get(key); if (g) g.at.push(at); else rings.set(key, { r, color, at: [at] }); };
+    for (const id of ov.selected) {
+      const u = this.sim.get(id); if (!u) continue;
+      // an enemy out of sight must not show where it is now, only where a building of it was found
+      const seen = inSight(this.sim, ov.viewer, u.x, u.z, u.owner), known = seen ? u : this.sim.players[ov.viewer]?.ghosts.get(id); if (!known) continue;
+      const at = seen ? { x: lerp(u.px, u.x, alpha), z: lerp(u.pz, u.z, alpha) } : known, { weapon, radar } = known.def;
+      put(at, weapon?.range, SHOOTS); put(at, radar, SCANS);
+      if (ov.selected.size === 1) put(at, weapon?.minRange, TOO_NEAR);
+    }
+    for (const { r, color, at } of rings.values()) for (const p of at) this.circle(p.x, p.z, r, color, at);
+  }
+
   /** The areas the selected units hold, and the one a click here would add. */
   private drawAreas(ov: Overlay): void {
     const drawn = new Set<string>(), put = (o: Order, r: number) => {
@@ -564,8 +591,8 @@ export class Scene3D {
     const d = DEFS[p.def];
     p.at.forEach((a, i) => {
       this.sketch(p.def, a, p.ok[i] ? teamColor[Math.max(0, viewer)]! : HP[0]!, p.ok[i] ? 0x7dffb0 : 0xff4a3a);
-      if (i === 0 && d.weapon) this.circle(a.x, a.z, d.weapon.range, 0xff8a5c);
-      if (i === 0 && d.radar) this.circle(a.x, a.z, d.radar, 0x57c4ff);
+      if (i === 0 && d.weapon) this.circle(a.x, a.z, d.weapon.range, SHOOTS);
+      if (i === 0 && d.radar) this.circle(a.x, a.z, d.radar, SCANS);
     });
   }
 
