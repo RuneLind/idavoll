@@ -7,6 +7,7 @@
     "dev": "bun --hot server/index.ts",
     "start": "bun server/index.ts",
     "build": "bun build index.html --outdir dist --minify && cat node_modules/three/LICENSE node_modules/@fontsource/barlow-condensed/LICENSE > dist/licenses.txt",
+    "desktop": "bun desktop/build.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
@@ -17,8 +18,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electron/packager": "20.3.1",
     "@types/bun": "^1.5.0",
     "@types/three": "^0.188.0",
+    "electron": "45.8.3",
     "typescript": "^7.1.2"
   }
 }
