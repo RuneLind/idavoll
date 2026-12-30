@@ -79,6 +79,8 @@ else {
     session.defaultSession.setPermissionRequestHandler((_, what, answer) => answer(allowed.has(what)));
     watchRecordings();
     try { await serve(); } catch (e) { dialog.showErrorBox("Idavoll could not start", e instanceof Error ? e.message : String(e)); return leave(); }
+    // Bun gives a packed page the same ETag when only the names of its files are new, so after an update the old page would be kept
+    await session.defaultSession.clearCache();
     open();
   });
 }
