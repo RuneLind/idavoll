@@ -193,8 +193,8 @@ describe("a model that holds out", () => {
 
   test("is told what the match is about, and never to go for an enemy base or commander", () => {
     for (const b of all) {
-      expect(b).toContain(`Waves of enemies come in from ${at.join(" and ")}: the first after 3 minutes, and then one every 1 minute`);
-      for (const not of ["estroy the enemy commander", "enemy commander is destroyed", "Enemy base starts at", "Both sides begin", "away from the enemy", "taunt", "their factories", "factories of the enemy"]) expect([not, b.includes(not)]).toEqual([not, false]);
+      expect(b).toContain(`Waves of enemies come in from ${at.join(" and ")}: the first after 3 minutes, and then one every minute, `); expect(b).toContain("what counts is how many waves the side has held by then: one is held when the next comes");
+      for (const not of ["estroy the enemy commander", "enemy commander is destroyed", "Enemy base starts at", "Both sides begin", "away from the enemy", "taunt", "their factories", "factories of the enemy", "where to attack", "attack when it can win", "keep attacking when you are ahead", "opponent"]) expect([not, b.includes(not)]).toEqual([not, false]);
     }
     const some = ROLES.slice(0, 2); expect([howToTell(some).includes("factories of the enemy"), howToTell(some, true).includes("follow the next wave")]).toEqual([true, true]);
   });

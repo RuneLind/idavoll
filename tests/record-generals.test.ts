@@ -276,6 +276,10 @@ describe("the page of a match with generals", () => {
     const p = await page(s.log()), says = (n: number) => { p.open(0, "war", n); return p.answer().at(-1); };
     expect([says(1), says(2)]).toEqual([["Says to you", "A missile_tower is up."], ["Says to you", "Still here.", "(the game did not show it to you)"]]);
   });
+  test("against waves it speaks to whoever watches", async () => {
+    const end = STAFFS.indexOf("\n"), p = await page(JSON.stringify({ ...JSON.parse(STAFFS.slice(0, end)), waves: { ways: 1 } }) + STAFFS.slice(end));
+    p.open(1, "war", 1); expect(p.answer().at(-1)).toEqual(["Says to whoever watches", "All is well."]);
+  });
   test("the story of a unit says for whom the game gave an order", async () => {
     const p = await page(PLAYED), { v } = p, { orders, units } = v["s"], jarl = [...units.values()].find((u) => u.id === orders[7]!.units[0])!; v["units"]["tell"](jarl);
     expect(p.texts(v["units"]["story"], "button")).toContain("The game, for Njord: Order");

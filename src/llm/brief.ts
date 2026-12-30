@@ -13,9 +13,9 @@ export const adviceFor = (tips: Tip[], who: RoleId | "all", mute = false): strin
 
 /** How the match ends, or in one against waves what it is about. @param win, lose what whoever is told this has to do, and must not let happen. jarl: as in `briefParts` */
 export function stakes(sim: Sim, win: string, lose: string, jarl = "commander"): string {
-  const { waves } = sim, minutes = (ticks: number) => `${ticks / 600} minute${ticks === 600 ? "" : "s"}`;
+  const { waves } = sim, minutes = (ticks: number) => (ticks === 600 ? "minute" : `${ticks / 600} minutes`);
   if (!waves) return `${win} ${lose}`;
-  return `This match is about holding out. There is no enemy base and no enemy commander, so an attack wins nothing. Waves of enemies come in from ${gates(sim)}: the first after ${minutes(RULES.first)}, and then one every ${minutes(RULES.every)}, also when the last one is not beaten. Each is worth more metal than the one before. Waves 5, 15, 25 and so on come by air, and every tenth brings giants. The match is over when the ${jarl} falls, and what counts is how many waves come before that. Each report says what the next one brings.`;
+  return `This match is about holding out. There is no enemy base and no enemy commander, so an attack wins nothing. Waves of enemies come in from ${gates(sim)}: the first after ${minutes(RULES.first)}, and then one every ${minutes(RULES.every)}, also when the last one is not beaten. Each is worth more metal than the one before. Waves 5, 15, 25 and so on come by air, and every tenth brings giants. The match is over when the ${jarl} falls, and what counts is how many waves the side has held by then: one is held when the next comes. Each report says what the next one brings.`;
 }
 /** The sectors that waves come from. */
 export const gates = (sim: Sim): string => { const at = sim.waves!.doors.map((d) => sectorOf(d.x, d.z, sim.map.size)); return at.length > 1 ? `${at.slice(0, -1).join(", ")} and ${at.at(-1)}` : at[0]!; };
