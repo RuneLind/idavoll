@@ -80,7 +80,7 @@ Choose "Hold the line" at the top of the start screen, and there is no enemy bas
 ![The start screen with "Hold the line" chosen, and the place that the waves come from on the map](docs/images/hold-menu.jpg)
 
 - The first wave comes after three minutes, and then one every minute, also when the last one is not beaten.
-- Each wave is worth more metal than the one before: 200 in the first, about 3,000 in the fifth and about 10,000 in the tenth.
+- Each wave is worth more metal than the one before: 200 in the first, about 3,000 in the fifth and about 10,000 in the tenth. At most 1,000 of them are on the map: when there is no room for a whole wave, the cheapest stay away.
 - Waves 5, 15, 25 and so on bring aircraft, for almost half their metal. Every tenth brings giants: 1 Fenrir in wave 10 and 6 Jotuns in wave 20.
 - They come from the corner farthest from you, or from two or three corners if you choose that. An orange triangle on the minimap shows where.
 - A panel below the clock counts down to the next wave and says what it brings, so that you have a minute to build against it. It turns red for the last ten seconds.
@@ -170,7 +170,7 @@ An LLM can play a side in three ways:
 
 - **One model alone** does everything. That is the usual way.
 - **A model with generals**: choose a model for one, two or all of the three under "Its generals". They are the same three as [your own](#your-generals). The model on top gives them orders in words and can call them off, and it leads itself what has no general. With all three it gives no orders to units at all.
-- **Three generals that agree**: choose "Nobody: three generals agree" as the model. Each decides for its own part, sees the plans of the others and asks them for what it needs. Tyr speaks to the opponent for all of them.
+- **Three generals that agree**: choose "Nobody: three generals agree" as the model. Each decides for its own part, sees the plans of the others and asks them for what it needs. Tyr speaks for all of them, to the opponent or, when they [hold the line](#hold-the-line), to whoever watches.
 
 A model with generals gets a report every 10 seconds unless you choose something else, also in a match without a browser. In test matches it gave fewer and better orders at that pace than at a quicker one, for half the price. "How it should play" goes to the one on top, or to all three when there is none. "Stop the clock" waits for all of them, and then their reports go out together.
 

@@ -223,6 +223,14 @@ describe("the page", () => {
     expect([waves(0), waves(1), waves(2), verb("The waves", "wins", "win")]).toEqual(["0 waves", "1 wave", "2 waves", "win"]);
   });
 
+  test("says that a wave brings aircraft or giants only when there is room for them", () => {
+    const s = hold(), w = s.waves!, d = w.doors[0]!, says = (n: number) => { w.n = n - 1; return [ahead(s)!.what, new LlmCommander(s, 0).report().split("\n").find((l) => l.startsWith("WAVES"))!.replace(/^.* s, | from .*$/g, "")]; };
+    expect([says(5)[0]!.slice(0, 15), says(5)[1], says(10)[0]!.slice(0, 13)]).toEqual(["With aircraft: ", "with aircraft,", "With giants: "]);
+    for (let i = 0; i < RULES.most - 5; i++) s.spawn("raider", 1, d.x, d.z, 1); // room for five
+    expect([w.coming.some(([id]) => DEFS[id].cls === "air"), says(25)[0]!.startsWith("With"), says(25)[1]!.includes("aircraft")]).toEqual([false, false, false]); expect(says(10)[0]).toStartWith("With giants: 1 Fenrir, ");
+    for (let i = 0; i < 5; i++) s.spawn("raider", 1, d.x, d.z, 1); expect([says(10)[0], says(5)[0]]).toEqual(["", ""]);
+  });
+
   test("nowhere says that a wave comes by air, for more than half of such a wave walks", async () => {
     const read = (f: string) => Bun.file(new URL(`../${f}`, import.meta.url)).text(), army = bring(5), up = army.filter(([id]) => DEFS[id].cls === "air").reduce((n, [, k]) => n + k, 0), all = army.reduce((n, [, k]) => n + k, 0), giants = (n: number) => Object.fromEntries(bring(n));
     expect(up / all).toBeLessThan(0.5);
@@ -236,11 +244,13 @@ describe("the page", () => {
     kept.set("idavoll.best", '{"map7 economy 1":"many"}'); expect(bestOf(kind)).toBeUndefined();
   });
 
-  test("keeps what somebody has held who leaves, but nothing of who has held none, and it is counted once", () => {
+  test("keeps what somebody has held who leaves, also right after the commander has fallen, but nothing of who has held none", async () => {
     const s = hold(), k = { ...kind, seed: 1234 }; s.waves!.n = 1; left(k, s); expect(bestOf(k)).toBeUndefined();
     s.waves!.n = 12; left(k, s); expect(bestOf(k)).toBe(11); s.waves!.n = 5; left(k, s); expect(bestOf(k)).toBe(11);
-    s.waves!.n = 20; s.over = { winner: 1 } as never; left(k, s); expect(bestOf(k)).toBe(11); // `score` has said what it was worth
-    left(k, new Sim(7, [{ name: "A" }, { name: "B" }])); expect(bestOf(k)).toBe(11);
+    s.waves!.n = 20; s.over = { winner: 1 } as never; left(k, s); expect(bestOf(k)).toBe(19); // the last screen, which keeps it too, comes a few seconds after the fall
+    left(k, new Sim(7, [{ name: "A" }, { name: "B" }])); expect(bestOf(k)).toBe(19);
+    const main = await Bun.file(new URL("../src/main.ts", import.meta.url)).text(); expect(main).toContain("  stop(): void { if (this.ctl.side >= 0) left(kindOf(this.s), this.sim); "); // not for who watches a script or a model
+    expect(main).toContain('\nif (!isMode(setup.mode)) setup.mode = "duel";\nsetup.hold = mendHold(setup.hold, HOLD);\n');
   });
 
   test("starts with what is missing from an old or broken choice as it is for somebody new", () => {

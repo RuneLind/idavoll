@@ -2,7 +2,7 @@
 import { mapTag } from "../record/log.ts";
 import { DEFS, isOutset, type DefId, type OutsetName, type SizeName } from "../sim/defs.ts";
 import type { Sim } from "../sim/sim.ts";
-import { byAir, isWays, withGiants, type Ways } from "../sim/waves.ts";
+import { isWays, special, type Ways } from "../sim/waves.ts";
 import { $, mmss } from "./hud.ts";
 import { whose } from "./names.ts";
 import { load, save } from "./saved.ts";
@@ -18,8 +18,8 @@ export function ahead(sim: Sim): { when: string; what: string; soon: boolean } |
   const { waves: w } = sim;
   if (!w) return null;
   if (sim.over) return { when: `Held ${waves(w.held)}`, what: "", soon: false };
-  const n = w.n + 1, left = Math.ceil((w.next - sim.tick) / 10), kind = byAir(n) ? "With aircraft: " : withGiants(n) ? "With giants: " : "";
-  return { when: `Wave ${n} in ${mmss(left)}`, what: kind + counted(w.coming), soon: left <= 10 };
+  const n = w.n + 1, left = Math.ceil((w.next - sim.tick) / 10), next = w.coming, kind = special(next);
+  return { when: `Wave ${n} in ${mmss(left)}`, what: `${kind ? `With ${kind}: ` : ""}${counted(next)}`, soon: left <= 10 };
 }
 /** Shows it below the clock. */
 export function showAhead(sim: Sim): void {
@@ -52,8 +52,8 @@ export function keep(k: Kind, held: number): number | undefined {
   if (before === undefined || held > before) save("best", { ...load("best", {}), [keyOf(k)]: held });
   return before;
 }
-/** Whoever leaves a match has held what they have. */
-export function left(k: Kind, sim: Sim): void { if (sim.waves?.held && !sim.over) keep(k, sim.waves.held); }
+/** Whoever leaves a match has held what they have. It may be over already, with the last screen still to come. */
+export function left(k: Kind, sim: Sim): void { if (sim.waves?.held) keep(k, sim.waves.held); }
 /** The last screen. @param before the best there was, for whoever played it. None: nobody did, or it was the first time */
 export function score(sim: Sim, name: string, mine: boolean, before?: number): { title: string; text: string; /** it beat all before it */ best: boolean } {
   const { n, held, ways } = sim.waves!;

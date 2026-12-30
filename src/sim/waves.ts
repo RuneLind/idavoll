@@ -53,6 +53,9 @@ export function bring(n: number, room: number = RULES.most): Some {
   return out.filter(([, c]) => c > 0);
 }
 
+/** What there is in it that one has to be ready for. With little room a wave can have lost its aircraft. */
+export const special = (some: Some): "aircraft" | "giants" | undefined => (some.some(([id]) => DEFS[id].cls === "air") ? "aircraft" : some.some(([id]) => id === "fenrir" || id === "jotun") ? "giants" : undefined);
+
 /** How far each cell is from a place on foot, in steps along the grid, as if no building stood anywhere. -1: one cannot walk there. */
 function steps({ size: { cols }, blocked }: GameMap, from: number): Int32Array {
   const dist = new Int32Array(cols * cols).fill(-1), q = [from];

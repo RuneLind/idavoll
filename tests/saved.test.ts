@@ -6,6 +6,12 @@ let kept: Map<string, string>;
 beforeEach(() => { kept = new Map(); Object.defineProperty(g, "localStorage", { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) } }); });
 afterEach(() => { if (was) Object.defineProperty(g, "localStorage", was); else delete g.localStorage; });
 
+test("what the browser has no room for or does not allow is not kept, and the game goes on", () => {
+  const no = () => { throw new DOMException("full", "QuotaExceededError"); };
+  Object.defineProperty(g, "localStorage", { configurable: true, value: { getItem: () => null, setItem: no } }); expect(() => save("best", { a: 1 })).not.toThrow();
+  Object.defineProperty(g, "localStorage", { configurable: true, get: no }); expect(() => save("best", { a: 1 })).not.toThrow(); expect(load("best", { b: 2 })).toEqual({ b: 2 } as never);
+});
+
 test("what was set when the game was called Vigrid counts until it is set again", () => {
   const usual = { seed: 7, wait: false };
   expect(load("setup", usual)).toEqual(usual);
