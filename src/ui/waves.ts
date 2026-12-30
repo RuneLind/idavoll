@@ -18,7 +18,7 @@ export function ahead(sim: Sim): { when: string; what: string; soon: boolean } |
   const { waves: w } = sim;
   if (!w) return null;
   if (sim.over) return { when: `Held ${waves(w.held)}`, what: "", soon: false };
-  const n = w.n + 1, left = Math.ceil((w.next - sim.tick) / 10), kind = byAir(n) ? "By air: " : withGiants(n) ? "With giants: " : "";
+  const n = w.n + 1, left = Math.ceil((w.next - sim.tick) / 10), kind = byAir(n) ? "With aircraft: " : withGiants(n) ? "With giants: " : "";
   return { when: `Wave ${n} in ${mmss(left)}`, what: kind + counted(w.coming), soon: left <= 10 };
 }
 /** Shows it below the clock. */

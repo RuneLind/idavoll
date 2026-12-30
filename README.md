@@ -81,7 +81,7 @@ Choose "Hold the line" at the top of the start screen, and there is no enemy bas
 
 - The first wave comes after three minutes, and then one every minute, also when the last one is not beaten.
 - Each wave is worth more metal than the one before: 200 in the first, about 3,000 in the fifth and about 10,000 in the tenth.
-- Waves 5, 15, 25 and so on come by air. Every tenth brings giants: Fenrirs in wave 10, a Jotun or more in wave 20.
+- Waves 5, 15, 25 and so on bring aircraft, for almost half their metal. Every tenth brings giants: 1 Fenrir in wave 10 and 6 Jotuns in wave 20.
 - They come from the corner farthest from you, or from two or three corners if you choose that. An orange triangle on the minimap shows where.
 - A panel below the clock counts down to the next wave and says what it brings, so that you have a minute to build against it. It turns red for the last ten seconds.
 - A closed ring of buildings does not keep them out: those who find no way in break one.

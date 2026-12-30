@@ -106,7 +106,7 @@ export class LlmCommander {
     out.push(`METAL ${Math.round(p.metal)}/${p.capM}, income ${f(p.incM)}/s, wanted ${f(p.useM)}/s. ENERGY ${Math.round(p.energy)}/${p.capE}, income ${f(p.incE)}/s, wanted ${f(p.useE)}/s.${p.eff < 0.95 ? ` Short of ${p.metal < p.energy * 0.5 || p.metal < 20 ? "metal" : "energy"}: construction runs at ${Math.round(p.eff * 100)}%.` : ""}`);
 
     const { waves } = sim;
-    if (waves) out.push(`WAVES ${waves.n || "none"} so far, ${waves.left} of their units left. NEXT is number ${waves.n + 1} in ${Math.round((waves.next - sim.tick) / 10)} s, ${byAir(waves.n + 1) ? "by air " : ""}from ${gates(sim)}: ${list(new Map(waves.coming))}`);
+    if (waves) out.push(`WAVES ${waves.n || "none"} so far, ${waves.left} of their units left. NEXT is number ${waves.n + 1} in ${Math.round((waves.next - sim.tick) / 10)} s, ${byAir(waves.n + 1) ? "with aircraft, " : ""}from ${gates(sim)}: ${list(new Map(waves.coming))}`);
 
     const doing = (u: Unit) => {
       const o = u.orders[0];

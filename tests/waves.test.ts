@@ -201,7 +201,7 @@ describe("a model that holds out", () => {
 
   test("gets the last wave and the next in its report", () => {
     const m = hold(2); expect(new LlmCommander(m, 0).report()).toContain(`WAVES none so far, 0 of their units left. NEXT is number 1 in 180 s, from ${at.join(" and ")}: `);
-    run(m, 3601, deathless(m)); expect(new LlmCommander(m, 0).report()).toMatch(/WAVES 4 so far, \d+ of their units left\. NEXT is number 5 in 60 s, by air from /);
+    run(m, 3601, deathless(m)); expect(new LlmCommander(m, 0).report()).toMatch(/WAVES 4 so far, \d+ of their units left\. NEXT is number 5 in 60 s, with aircraft, from /);
     expect(new LlmCommander(new Sim(7, [{ name: "A" }, { name: "B" }]), 0).report()).not.toContain("WAVES");
   });
 
@@ -218,9 +218,16 @@ describe("the page", () => {
   test("counts down to the next wave and says what it brings", () => {
     const s = hold(); expect(ahead(s)).toEqual({ when: "Wave 1 in 3:00", what: counted(bring(1)), soon: false });
     run(s, 1705); expect(ahead(s)).toMatchObject({ when: "Wave 1 in 0:10", soon: true });
-    run(s, 3601, deathless(s)); expect(ahead(s)!.what).toStartWith("By air: 6 Valkyries, "); s.waves!.n = 9; expect(ahead(s)!.what).toStartWith("With giants: 1 Fenrir, ");
+    run(s, 3601, deathless(s)); expect(ahead(s)!.what).toStartWith("With aircraft: 6 Valkyries, "); s.waves!.n = 9; expect(ahead(s)!.what).toStartWith("With giants: 1 Fenrir, ");
     s.over = { winner: 1 } as never; expect(ahead(s)).toEqual({ when: "Held 8 waves", what: "", soon: false }); expect(ahead(new Sim(7, [{ name: "A" }, { name: "B" }]))).toBeNull();
     expect([waves(0), waves(1), waves(2), verb("The waves", "wins", "win")]).toEqual(["0 waves", "1 wave", "2 waves", "win"]);
+  });
+
+  test("nowhere says that a wave comes by air, for more than half of such a wave walks", async () => {
+    const read = (f: string) => Bun.file(new URL(`../${f}`, import.meta.url)).text(), army = bring(5), up = army.filter(([id]) => DEFS[id].cls === "air").reduce((n, [, k]) => n + k, 0), all = army.reduce((n, [, k]) => n + k, 0), giants = (n: number) => Object.fromEntries(bring(n));
+    expect(up / all).toBeLessThan(0.5);
+    for (const f of ["src/main.ts", "src/ui/waves.ts", "src/llm/brief.ts", "src/llm/commander.ts", "README.md"]) expect([f, /come[s]? by air|"by air|"By air/.test(await read(f))]).toEqual([f, false]);
+    expect(await read("README.md")).toContain(`${giants(10).fenrir} Fenrir in wave 10 and ${giants(20).jotun} Jotuns in wave 20`); expect(buildBrief(hold(), 0, "")).toContain("Waves 5, 15, 25 and so on bring aircraft as well, ");
   });
 
   test("keeps the best for each map, size, start and number of corners, and never a worse one", () => {

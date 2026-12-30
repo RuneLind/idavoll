@@ -29,7 +29,7 @@ type Some = [DefId, number][];
 const d2 = (a: At, b: At) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export const metalOf = (n: number): number => RULES.base * n ** RULES.grows * RULES.late ** Math.max(0, n - RULES.from);
-/** Which waves come by air, and which bring giants. */
+/** Which waves bring aircraft, for about half their metal, and which bring giants. */
 export const byAir = (n: number): boolean => n % 10 === 5, withGiants = (n: number): boolean => n > 0 && n % 10 === 0;
 const mix = (n: number): [DefId, number][] =>
   byAir(n) ? [["bomber", 0.35], ["fighter", 0.1], ["raider", 0.2], ["tank", 0.35]]
