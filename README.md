@@ -23,6 +23,14 @@ To open it from another machine, name the host it is reached by:
 
 `bun run build` writes the page without the server to `dist/`. GitHub Pages gets a new one on every push to `main` (`.github/workflows/pages.yml`).
 
+### As a Mac app
+
+```sh
+bun run desktop  # makes desktop/out/Idavoll-darwin-arm64/Idavoll.app
+```
+
+Drag it to Applications, and start it with a double-click. It is the same game with its own server inside, so models work as with `bun start`, through the login of the `claude` command. It needs neither a terminal nor Bun. Its recordings are in `~/Library/Application Support/Idavoll/recordings`, and its settings are its own. It can run beside `bun start`, as it uses port 4748. After a change to the game, make it again. The first time, about 120 MB of [Electron](https://www.electronjs.org) is downloaded. The app is made for the Mac that builds it: it is not signed, so another Mac would warn against it.
+
 ## The game
 
 On the start screen you choose the map by its number, and how large it is. Large is one and a half times as long on each side as Normal, with more metal spots and longer ways between the bases. The same number gives another land on each size.
@@ -244,6 +252,7 @@ bun film/film.ts --pictures      # large pictures with the game's name on them, 
 | `src/render/` | three.js: terrain, instanced models, strategic icons, particles, camera |
 | `src/input/`, `src/ui/` | touchpad, mouse, fingers and keyboard; panels, minimap, graphs, the tech tree and the pages of recorded matches |
 | `server/` | serves the page and holds the LLM sessions |
+| `desktop/` | the Mac app: a window from Electron around the packed server |
 | `film/` | films a battle that is set up for it, and makes its sound and music |
 
 `bun test` and `bun run typecheck` check it. Unit and building numbers are in `src/sim/defs.ts`. After a change to them, run `bun scripts/fights.ts`: armies of equal price fight it out, and it fails if a unit no longer beats what it is meant to beat. After a change to the match itself or to the recorder, run `bun scripts/check-recording.ts`: it plays 20 maps and checks that a recording leaves the match as it was, gives the same match again, and holds all that happened and all that is drawn. `--size large` plays them on large maps, and `--outset economy` with a small economy from the start.

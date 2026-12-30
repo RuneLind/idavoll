@@ -1,0 +1,48 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { serverEnv, whyNot } from "../desktop/env.ts";
+
+const server = join(import.meta.dir, "../server/index.ts");
+/** The server as the app starts it, on a port that is free. */
+async function start(env: Record<string, string>) {
+  const dir = mkdtempSync(join(tmpdir(), "idavoll-app-"));
+  const p = Bun.spawn([process.execPath, server], { env: { ...process.env, PORT: "0", RECORDINGS: dir, ...env }, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+  await p.stdout.getReader().read(); // it says where it is once it listens
+  return { p, end: () => { p.kill(9); rmSync(dir, { recursive: true, force: true }); } };
+}
+const within = (p: Bun.Subprocess, ms: number) => Promise.race([p.exited, Bun.sleep(ms).then(() => "still there")]);
+
+test("the server of the app stops when the app is gone", async () => {
+  const { p, end } = await start({ STOP_WITH_STDIN: "1" });
+  try {
+    expect(await within(p, 300)).toBe("still there");
+    p.stdin.end(); // what a crash of the app does too
+    expect(await within(p, 3000)).toBe(0);
+  } finally { end(); }
+});
+
+test("a server that somebody else starts does not mind if nobody writes to it", async () => {
+  const { p, end } = await start({ STOP_WITH_STDIN: "" });
+  try { p.stdin.end(); expect(await within(p, 700)).toBe("still there"); } finally { end(); }
+});
+
+test("the app tells its server where to look for claude and where recordings go", () => {
+  const env = serverEnv({ PATH: "/usr/bin:/bin", HOST: "0.0.0.0", PORT: "1", LLM_PROVIDER: "cli" }, "/Users/x", "/Users/x/data", 4748);
+  expect(env.PATH!.split(":").slice(0, 2)).toEqual(["/usr/bin", "/bin"]);
+  expect(env.PATH!.split(":")).toContain("/Users/x/.local/bin");
+  expect(env).toMatchObject({ HOST: "127.0.0.1", PORT: "4748", RECORDINGS: "/Users/x/data/recordings", STOP_WITH_STDIN: "1", LLM_PROVIDER: "cli" });
+  expect(serverEnv({ RECORDINGS: "/mine" }, "/h", "/d", 1).RECORDINGS).toBe("/mine");
+});
+
+test("why the server did not start is said without the code around it", async () => {
+  const taken = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() }), port = taken.port!;
+  try {
+    const p = Bun.spawn([process.execPath, server], { env: { ...process.env, PORT: String(port), HOST: "127.0.0.1" }, stdin: "ignore", stdout: "ignore", stderr: "pipe" });
+    const said = await new Response(p.stderr).text();
+    expect(whyNot(said, port, await p.exited)).toBe(`Something else on this Mac uses port ${port}. Close it, and open Idavoll again.`);
+  } finally { void taken.stop(true); }
+  expect(whyNot("12 | let a=1;\nerror: no room on the disk\n  at x:1", 1, 1)).toBe("no room on the disk");
+  expect(whyNot("", 1, null)).toBe("The game's server ended at once (stopped).");
+});

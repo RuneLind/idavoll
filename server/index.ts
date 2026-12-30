@@ -17,6 +17,8 @@ setInterval(() => sessions.tidy(), 30_000);
 function shutdown(): void { sessions.close(); process.exit(0); }
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+// the desktop app holds this end open, so the server also stops when the app crashes
+if (process.env.STOP_WITH_STDIN) process.stdin.on("end", shutdown).resume();
 
 const recordings = new Recordings(), library = new Library();
 
