@@ -104,11 +104,15 @@ describe.each(["normal", "large"] as const)("what a player sees of a fight on a 
     expect([flash("shell"), flash("laser"), flash("bomb")]).toEqual([[[1, 0, 0], false], [[1, 0, 0], true], [undefined, false]]);
   });
 
-  test("a blow with an axe has no beam and no fire, only a spark where it strikes, and hurts at once", () => {
-    const { sim, show } = stage(size), at = sim.findPlacement("silo", WEST, 700, 600)!; sim["raise"]("silo", 0, at.x, at.z, 1); const silo = sim.units.at(-1)!, u = sim.spawn("draugr", 1, at.x + 45, at.z, 1), hit = () => sim.fx.filter((f) => "by" in f && f.by === u.id);
-    for (let i = 0; i < 60 && !hit().length; i++) { sim.fx.length = 0; sim.step(); }
-    expect(silo.def.hp - silo.hp).toBeCloseTo(DEFS.draugr.weapon!.damage); const blow = hit(); sim.fx.length = 0; const { kinds, shown } = show(-1, ...blow); expect([kinds, blow.map((f) => voice(f)?.id)]).toEqual(["add", ["chop"]]);
-    const [x, , z] = shown[0]!.at as [number, number, number]; expect(Math.hypot(x - u.x, z - u.z)).toBeLessThan(10); expect(Math.hypot(x - silo.x, z - silo.z)).toBeLessThan(Math.hypot(u.x - silo.x, u.z - silo.z));
+  test.each([["silo", 45], ["silo", 24], ["tank", 14]] as const)("a blow with an axe at a %s from %i away has no beam and no fire, only a spark at its edge, and hurts at once", (id, away) => {
+    const { sim, show } = stage(size); let v = sim.units[0]!;
+    if (id === "silo") { const at = sim.findPlacement(id, WEST, 700, 600)!; sim["raise"](id, 0, at.x, at.z, 1); v = sim.units.at(-1)!; } else v = sim.spawn(id, 0, WEST, 700, 1);
+    const u = sim.spawn("draugr", 1, v.x + away, v.z, 1), hit = () => sim.fx.filter((f) => "by" in f && f.by === u.id), hp = v.hp; let from = { x: 0, z: 0 }, at = { x: 0, y: 0, z: 0 };
+    for (let i = 0; i < 60 && !hit().length; i++) { sim.fx.length = 0; from = { x: u.x, z: u.z }; at = { x: v.x, y: v.y, z: v.z }; sim.step(); } // it strikes before it moves
+    expect(hp - v.hp).toBeCloseTo(DEFS.draugr.weapon!.damage); const blow = hit(); sim.fx.length = 0; const { kinds, shown } = show(-1, ...blow); expect([kinds, blow.map((f) => voice(f)?.id)]).toEqual(["add", ["chop"]]);
+    const [x, y, z] = shown[0]!.at as [number, number, number], off = Math.hypot(from.x - at.x, from.z - at.z), edge = Math.min(v.def.radius, off - u.def.radius); expect(edge === v.def.radius).toBe(away !== 24); // close to a building it is right before the Draugr
+    expect([Math.hypot(x - at.x - ((from.x - at.x) / off) * edge, z - at.z - ((from.z - at.z) / off) * edge) < 0.01, y > at.y + 1, y < at.y + v.def.height / 2]).toEqual([true, true, true]);
+    const unseen = { ...blow[0]!, x: EAST } as Fx, seen = { ...blow[0]!, x: WEST } as Fx; expect([show(0, unseen).kinds, show(0, seen).kinds]).toEqual(["", "add"]);
   });
 
   test("a shot out of sight counts, so that the next one comes from the other barrel", () => {

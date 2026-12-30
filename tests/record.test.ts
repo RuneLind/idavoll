@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { check, ownOrders, play } from "../scripts/check-recording.ts";
 import { LlmCommander } from "../src/llm/commander.ts";
 import { ORDER_KINDS, parseReply, type Unread } from "../src/llm/schema.ts";
-import { readDrawing } from "../src/record/drawing.ts";
+import { readDrawing, SHOTS } from "../src/record/drawing.ts";
 import { readLog, type Line } from "../src/record/log.ts";
 import { pack, unpack } from "../src/record/pack.ts";
 import { Recorder } from "../src/record/recorder.ts";
@@ -600,3 +600,5 @@ test("the script that checks recordings refuses maps it cannot read, or it would
   const run = async (...maps: string[]) => { const p = Bun.spawn([process.execPath, `${import.meta.dir}/../scripts/check-recording.ts`, "--maps", ...maps], { stdout: "pipe", stderr: "pipe" }), [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]); return [await p.exited, out, err.includes("maps: a range such as 1-20")]; };
   expect(await Promise.all([run(), run("3-1"), run("7-"), run("1-2-3"), run("0-1"), run("some"), run("1.5-3")])).toEqual(Array<[number, string, boolean]>(7).fill([1, "", true]) as never);
 }, 20_000);
+
+test("a kind of shot keeps its number, which is all that a saved recording has of it", () => { expect([...SHOTS]).toEqual(["laser", "shell", "arty", "missile", "bomb", "axe"]); });

@@ -11,7 +11,7 @@ import { glance } from "../src/record/glance.ts";
 import { readLog, waysOf, type Line } from "../src/record/log.ts";
 import type { Recorder } from "../src/record/recorder.ts";
 import { lifeOf, tell } from "../src/record/story.ts";
-import { DEFS, type DefId, type OutsetName, type SizeName } from "../src/sim/defs.ts";
+import { DEFS, DEF_IDS, type DefId, type OutsetName, type SizeName } from "../src/sim/defs.ts";
 import { INF } from "../src/sim/nav.ts";
 import { Sim } from "../src/sim/sim.ts";
 import { RULES, WAYS, bring, byAir, doors, isWays, metalOf, special, withGiants, type Ways } from "../src/sim/waves.ts";
@@ -246,7 +246,7 @@ describe("a model that holds out", () => {
   });
 
   test("knows what a Draugr is, which a model in a match with two bases is not told of", () => {
-    for (const b of all) expect(b.split("\n").find((l) => l.startsWith("- draugr: "))).toMatch(/^- draugr: attacker that only comes in waves.*, leaves no wreck$/); expect(all[0]!.split(", leaves no wreck").length).toBe(2);
+    for (const b of all) expect(b.split("\n").find((l) => l.startsWith("- draugr: "))).toMatch(/^- draugr: attacker that only comes in waves.*, leaves no wreck$/); for (const b of all) expect(b.split("\n").filter((l) => l.endsWith(", leaves no wreck")).map((l) => l.match(/^- (\w+):/)![1]!)).toEqual(DEF_IDS.filter((id) => id === "draugr" || DEFS[id].cls === "air"));
     const duel = new Sim(7, [{ name: "A" }, { name: "B" }]); for (const b of [buildBrief(duel, 0, ""), ...ROLES.map((r) => roleBrief(duel, 0, r, ROLES, null, ""))]) expect(b).not.toContain("draugr");
   });
 

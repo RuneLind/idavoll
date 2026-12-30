@@ -52,7 +52,7 @@ export interface Projectile {
 /** Things the renderer and the sound react to. Drained every frame. */
 export type Fx =
   | { k: "beam"; by: number; owner: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; big: number }
-  | { k: "muzzle"; by: number; kind: WeaponKind; x: number; y: number; z: number; big: number }
+  | { k: "muzzle"; by: number; kind: WeaponKind; /** of an axe: where it strikes */ x: number; y: number; z: number; big: number }
   | { k: "boom"; x: number; y: number; z: number; big: number; /** whose end it is. That side sees it, although the fog may have closed over the place since */ owner?: number }
   | { k: "done"; owner: number; x: number; z: number; def: DefId };
 
@@ -1098,9 +1098,14 @@ export class Sim {
     const x = u.x + sin * r * 1.2, z = u.z + cos * r * 1.2;
     const y = u.y + (u.def.cls === "air" ? 0 : u.def.height * 0.8), ty = v.y + v.def.height * 0.45;
     const big = Math.min(2.2, 0.35 + w.damage / 260);
+    if (w.kind === "axe") { // at the edge of what it strikes, but never behind itself, nor in the ground when that stands higher
+      const d = dist(v.x - u.x, v.z - u.z), k = d ? Math.max(0, 1 - Math.min(v.def.radius, Math.max(0, d - r)) / d) : 0;
+      this.fx.push({ k: "muzzle", by: u.id, kind: w.kind, x: u.x + (v.x - u.x) * k, y: Math.max(v.y + 2, Math.min(y, ty)), z: u.z + (v.z - u.z) * k, big });
+      return this.hurt(v, w.damage, u.owner, u);
+    }
     this.fx.push({ k: "muzzle", by: u.id, kind: w.kind, x, y, z, big });
-    if (w.kind === "laser" || w.kind === "axe") {
-      if (w.kind === "laser") this.fx.push({ k: "beam", by: u.id, owner: u.owner, x0: x, y0: y, z0: z, x1: v.x, y1: ty, z1: v.z, big });
+    if (w.kind === "laser") {
+      this.fx.push({ k: "beam", by: u.id, owner: u.owner, x0: x, y0: y, z0: z, x1: v.x, y1: ty, z1: v.z, big });
       if (w.splash) this.splash(u, v.x, v.z, w.splash, w.damage, w.hits, v);
       else this.hurt(v, w.damage, u.owner, u);
       return;

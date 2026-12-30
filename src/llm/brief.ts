@@ -30,7 +30,7 @@ export function briefParts(sim: Sim, me: number, jarl = "commander", your = "you
     const bits = [`${d.metal}M ${d.energy}E`, `hp ${d.hp}`];
     if (d.speed) bits.push(`speed ${d.speed}`);
     if (w) bits.push(`range ${w.range}${w.minRange ? ` (min ${w.minRange})` : ""}`, `dps ${Math.round(w.damage / w.reload)} vs ${w.hits}${w.toUnits ? `, but only ${Math.round(w.toUnits / w.reload)} vs units and commanders` : ""}`);
-    if (d.horde) bits.push("leaves no wreck");
+    if (sim.waves && (d.horde || d.cls === "air")) bits.push("leaves no wreck");
     return `- ${id}: ${d.role}. ${d.from ? `Upgrade of ${d.from}, at this price. ` : ""}${bits.join(", ")}`;
   }).join("\n");
   const factories = DEF_IDS.filter((id) => DEFS[id].cls === "building" && DEFS[id].build).map((id) => `${id} makes: ${DEFS[id].build!.options.filter((o) => !DEFS[o].from).join(", ")}.`).join(" ");

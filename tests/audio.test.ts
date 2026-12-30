@@ -51,7 +51,7 @@ describe("what is heard", () => {
   });
 
   test("the whole map in view: only big explosions", () => {
-    const all: Fx[] = [shot(b.x, b.z, "laser"), shot(b.x, b.z, "laser", 2.2), shot(b.x, b.z), shot(b.x, b.z, "arty"), shot(b.x, b.z, "missile"), shot(b.x, b.z, "bomb", 1.6), boom(b.x, b.z, 0.5), boom(b.x, b.z, 1.4), { k: "done", owner: 0, x: b.x, z: b.z, def: "tank" }];
+    const all: Fx[] = [shot(b.x, b.z, "laser"), shot(b.x, b.z, "axe"), shot(b.x, b.z, "laser", 2.2), shot(b.x, b.z), shot(b.x, b.z, "arty"), shot(b.x, b.z, "missile"), shot(b.x, b.z, "bomb", 1.6), boom(b.x, b.z, 0.5), boom(b.x, b.z, 1.4), { k: "done", owner: 0, x: b.x, z: b.z, def: "tank" }];
     expect(hear(s, far, all)).toEqual([]);
     expect(hear(s, far, [...all, boom(b.x, b.z, 3.05)]).map((c) => c.id)).toEqual(["collapse"]);
     expect(id(boom(b.x, b.z, 7), far)).toEqual(["doom"]);
