@@ -42,11 +42,13 @@ async function leave(): Promise<void> {
   app.exit();
 }
 
-/** The page is gone, and the match with it. */
+/** The page is gone. The menu can only come back while there is a server to load it from. */
 async function crashed(w: BrowserWindow): Promise<void> {
-  const { response } = await dialog.showMessageBox(w, { type: "warning", message: "The game has crashed", detail: "The match is lost, but its recording is kept up to a few seconds before.", buttons: ["Back to the menu", "Quit"] });
+  const buttons = server?.exitCode === null && server.signalCode === null ? ["Quit", "Back to the menu"] : ["Quit"];
+  const { response } = await dialog.showMessageBox(w, { type: "warning", message: "The game has crashed", detail: "If a match was running, it is lost. What was saved of its recording is kept.", buttons, defaultId: buttons.length - 1 });
   if (leaving) return;
-  if (response) void leave(); else void w.loadURL(HOME);
+  if (!response) return leave();
+  await w.loadURL(HOME).catch(() => { if (!leaving) void crashed(w); }); // the server can be gone by now
 }
 
 /** Without ⌘W and ⌘R, which would end a match. */
@@ -69,6 +71,8 @@ function open(): void {
   void win.loadURL(HOME);
 }
 
+// Bun gives a packed page the same ETag when only the names of its files are new, so after an update the old page would be kept
+app.commandLine.appendSwitch("disable-http-cache");
 if (!app.requestSingleInstanceLock()) app.exit();
 else {
   app.on("second-instance", () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
@@ -79,8 +83,6 @@ else {
     session.defaultSession.setPermissionRequestHandler((_, what, answer) => answer(allowed.has(what)));
     watchRecordings();
     try { await serve(); } catch (e) { dialog.showErrorBox("Idavoll could not start", e instanceof Error ? e.message : String(e)); return leave(); }
-    // Bun gives a packed page the same ETag when only the names of its files are new, so after an update the old page would be kept
-    await session.defaultSession.clearCache();
     open();
   });
 }
