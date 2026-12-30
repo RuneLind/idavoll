@@ -91,7 +91,7 @@ export class Card {
     const lines = staff.log.filter((l) => show || l.kind === "aloud" || l.kind === "theirs" || l.open), last = lines.at(-1), sig = `${show} ${all || !secret}`;
     if ((last === this.last && sig === this.sig) || this.held) return;
     this.last = last; this.sig = sig;
-    const over = top ? modelName(top.cfg.model) : "", them = ctl.side < 0 ? "the opponent" : "you";
+    const over = top ? modelName(top.cfg.model) : "", them = this.sim.waves ? "whoever watches" : ctl.side < 0 ? "the opponent" : "you";
     this.lines.replaceChildren(...talkOf(lines, (l) => (l.kind === "me" ? `${over} to ${l.who}: ` : l.kind === "aloud" ? `${l.who || over} to ${them}: ` : l.kind === "theirs" ? "You: " : l.kind === "note" ? `${l.who} ` : `${l.who}: `), placesIn(this.sim, this.scene, secret ? ctl.side : side.side)));
   }
   private alone({ log }: LlmDriver, show: boolean): void {

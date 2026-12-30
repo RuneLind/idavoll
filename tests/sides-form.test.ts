@@ -134,6 +134,10 @@ describe("the card of a side with generals", () => {
     c.show(); expect(c.box.className.split(" ")).toContain("open"); expect(c.said()).toEqual(["You: hello", "Opus 5.6 to Tyr: hold F7", "Opus 5.6 to you: You are late, look at F7.", "Tyr: On our way.", "Tyr to Njord: one engineer"].map((l) => (l.startsWith("Tyr: ") ? `${l} No order given yet.` : l))); expect(c.gens().hidden).toBe(false);
     expect(c.box.querySelector(".ask")!.textContent).toBe("Tyr to Njord: one engineer");
   });
+  test("against waves nobody plays the other side, so what it says is for whoever watches", async () => {
+    const c = await open({}, true); c.staff.write("aloud", "", "Here they come."); expect(c.said()).toEqual(["Opus 5.6 to the opponent: Here they come."]);
+    Object.assign(c.sim, { waves: {} }); c.staff.write("aloud", "", "Beaten."); expect(c.said().at(-1)).toBe("Opus 5.6 to whoever watches: Beaten.");
+  });
   test("a place in what it says is found with your own eyes while its plans are hidden, and with its own when you watch", async () => {
     for (const watch of [false, true]) {
       const c = await open({}, watch), far = c.units[1]!.tank, near = c.mine.tank; expect([c.sim.detects(1, near), c.sim.detects(0, far)]).toEqual([false, false]); // the card is that of side 0, and you play side 1

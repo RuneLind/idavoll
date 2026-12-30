@@ -3,6 +3,7 @@ import { inOrder, sound, type Contestant, type Line } from "./log.ts";
 
 export interface Glance {
   started?: string; seed?: number; /** of the map, as the log has it, also when this game does not have it */ size?: string; players: Pick<Contestant, "name" | "who" | "level" | "model" | "generals">[];
+  /** the match was one against waves, and so many had come when the commander fell, or as far as the log goes */ waves?: number;
   /** in ticks */ length: number; /** none: the log has no end */ how?: Extract<Line, { e: "end" }>["how"]; winner?: number;
   /** none: no model had one */ cost: number | null;
 }
@@ -33,11 +34,12 @@ export class Glancer {
     const [, tick, e] = m;
     if (!text.endsWith("}") || !this.fits(Number(tick), e!)) { this.broken = true; return; } // cut off in the middle, or not of this match
     if (seen.how === undefined) seen.length = Math.max(seen.length, Number(tick));
-    if (!/^(match|answer|failed|over|end)$/.test(e!)) return;
+    if (!/^(match|wave|answer|failed|over|end)$/.test(e!)) return;
     try {
       const l: unknown = JSON.parse(text);
       if (!sound(l)) { this.broken = true; return; }
-      if (l.e === "match") Object.assign(seen, { started: l.started, seed: l.seed, size: l.size, players: l.players.map(({ name, who, level, model, generals }) => ({ name, who, level, model, generals })) });
+      if (l.e === "match") Object.assign(seen, { started: l.started, seed: l.seed, size: l.size, ...(l.waves && { waves: 0 }), players: l.players.map(({ name, who, level, model, generals }) => ({ name, who, level, model, generals })) });
+      else if (l.e === "wave") seen.waves = l.n;
       else if (l.e === "over") seen.winner = l.winner;
       else if (l.e === "end") Object.assign(seen, { how: l.how, length: l.tick, winner: l.winner ?? seen.winner });
       else if ((l.e === "answer" || l.e === "failed") && typeof l.costUsd === "number") seen.cost = (seen.cost ?? 0) + l.costUsd;

@@ -10,15 +10,17 @@ import { onward, usable } from "./focus.ts";
 import { el } from "./hud.ts";
 import { MatchView, at, price, spent } from "./match.ts";
 import { Rows } from "./rows.ts";
+import { outcome } from "./waves.ts";
 
 /** Apart, because as one text it has a comma between them in Chrome and "at" in Safari, which is too wide for the list. */
 const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }), CLOCK = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 const when = (iso?: string) => { const d = new Date(iso ?? NaN); return Number.isNaN(+d) ? "" : `${DAY.format(d)}, ${CLOCK.format(d)}`; };
 const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const button = (text: string, onclick: () => void, props: object = {}) => el("button", { type: "button", textContent: text, onclick, ...props }) as HTMLButtonElement;
-type Ending = Pick<Glance, "how" | "winner" | "length">;
-/** "Haiku 5.5 won", or why nobody did. */
-function ending({ how, winner, length }: Ending, names: string[], playing = false): string {
+type Ending = Pick<Glance, "how" | "winner" | "length" | "waves">;
+/** "Haiku 5.5 won", or why nobody did. Against waves: "Held 9 waves". */
+function ending({ how, winner, length, waves }: Ending, names: string[], playing = false): string {
+  if (waves !== undefined && (how || winner !== undefined)) return outcome(waves, winner !== undefined, how === "left");
   if (winner !== undefined) return `${(names[0] === names[1] ? HOUSE[winner] : names[winner]) ?? "Nobody"} won`;
   return how === "limit" ? "No winner: the time was up" : how ? "No winner: the match was left" : playing ? "Still being played" : `No end yet: ${at(length)} so far`; // nothing tells the server whether it was cut off or is paused
 }

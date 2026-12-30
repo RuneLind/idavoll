@@ -2,6 +2,7 @@ import { DEF_IDS, DEFS, isCommander, isEngineer, type DefId } from "../sim/defs.
 import { heightAt, type GameMap } from "../sim/map.ts";
 import { shortOf } from "../sim/short.ts";
 import type { Order, Sim, Unit } from "../sim/sim.ts";
+import { SENT } from "../sim/waves.ts";
 import { builderMenu, factories, factoryMenu, foreman, makers, walkerMenu, type Choice, type Controls, type Mode } from "../input/controls.ts";
 import { HOLD, isFinger } from "../input/touch.ts";
 import { LETTERS, sectorOf, sectorSide } from "../llm/places.ts";
@@ -13,6 +14,7 @@ import { ALL, lookers, secret } from "../render/sight.ts";
 import { Card } from "./card.ts";
 import { Graphs, type History } from "./graphs.ts";
 import { verb } from "./names.ts";
+import { showAhead } from "./waves.ts";
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export const el = (tag: string, props: Record<string, unknown> = {}, ...kids: (Node | string)[]) => {
@@ -33,6 +35,12 @@ export function drawMap(c: CanvasRenderingContext2D, map: GameMap, size: number)
     img.data[i] = (wet ? 16 : 62 + t * 95) - s; img.data[i + 1] = (wet ? 38 : 72 + t * 78) - s; img.data[i + 2] = (wet ? 48 : 48 + t * 84) - s; img.data[i + 3] = 255;
   }
   c.putImageData(img, 0, 0);
+}
+
+/** The sign of a place that waves come from, on the minimap and the start screen. */
+export function gate(c: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  c.fillStyle = TEAM[SENT]!; c.strokeStyle = "#0c1115"; c.lineWidth = 2;
+  c.beginPath(); c.moveTo(x, y + r); c.lineTo(x - r, y - r); c.lineTo(x + r, y - r); c.closePath(); c.fill(); c.stroke();
 }
 
 const CMDS: { mode: Mode | "stop"; key: string; label: string; ok: (us: Unit[]) => boolean; touch?: boolean }[] = [
@@ -164,6 +172,7 @@ export class Hud {
     $("speed").textContent = state.waiting ? "waiting" : `${state.speed}×`; $("speed").title = state.waiting ? "for the LLM to answer" : ""; // a longer word would push the buttons down
     $("pause").textContent = state.paused ? "Resume" : "Pause";
     $("pause").classList.toggle("on", state.paused);
+    showAhead(sim);
     $("top").hidden = ctl.eyes < 0;
     if (ctl.eyes >= 0) this.resources();
     for (const { v, b } of this.looks) b.hidden = !ctl.views.includes(v);
@@ -222,6 +231,7 @@ export class Hud {
     }
     c.fillStyle = "#e7d08c";
     for (const m of this.sim.map.spots) c.fillRect(m.x * s - 2, m.z * s - 2, 4, 4);
+    for (const d of this.sim.waves?.doors ?? []) gate(c, d.x * s, d.z * s, 9);
     const dot = (x: number, z: number, r: number, col: string) => { c.fillStyle = "#000"; c.fillRect(x * s - r - 1, z * s - r - 1, r * 2 + 2, r * 2 + 2); c.fillStyle = col; c.fillRect(x * s - r, z * s - r, r * 2, r * 2); };
     if (p) for (const g of p.ghosts.values()) dot(g.x, g.z, 3, TEAM[g.owner]!);
     for (const u of this.sim.units) if (!u.dead && (v < 0 || this.sim.detects(v, u))) dot(u.x, u.z, isCommander(u.def) ? 6 : u.def.cls === "building" ? 3 : 2.5, TEAM[u.owner]!);
@@ -364,6 +374,7 @@ export class Hud {
     const list = this.sim.players[v]!.news.filter((n) => n.tick > this.newsAt);
     this.newsAt = this.sim.tick;
     for (const n of list) {
+      if (n.kind === "wave") this.toast(n.text, n, "wave");
       if (!n.def) continue;
       const d = DEFS[n.def], base = d.cls === "building" || isCommander(d) || isEngineer(d);
       let text = "", good = false;
@@ -372,10 +383,13 @@ export class Hud {
       else if (n.kind === "built" && (d.size >= 5 || isCommander(d))) { text = `${d.name} finished`; good = true; }
       if (!text || this.sim.tick - (this.lastToast.get(text) ?? -999) < 100) continue;
       this.lastToast.set(text, this.sim.tick);
-      const b = el("button", { className: good ? "good" : "", textContent: text, title: "Go there", onclick: () => this.scene.cam.flyTo(n.x, n.z, Math.min(this.scene.cam.goal, 520)) });
-      $("toasts").append(b);
-      while ($("toasts").children.length > 5) $("toasts").firstElementChild!.remove();
-      setTimeout(() => b.remove(), 7000);
+      this.toast(text, n, good ? "good" : "");
     }
+  }
+  private toast(text: string, at: { x: number; z: number }, className: string): void {
+    const b = el("button", { className, textContent: text, title: "Go there", onclick: () => this.scene.cam.flyTo(at.x, at.z, Math.min(this.scene.cam.goal, 520)) });
+    $("toasts").append(b);
+    while ($("toasts").children.length > 5) $("toasts").firstElementChild!.remove();
+    setTimeout(() => b.remove(), 7000);
   }
 }

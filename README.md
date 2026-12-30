@@ -73,6 +73,24 @@ One zoom goes all the way from a single tank to the whole map, where units turn 
 
 Land, units and sounds are all made in code. The game has no image, model or sound files.
 
+## Hold the line
+
+Choose "Hold the line" at the top of the start screen, and there is no enemy base. One side holds its base against waves instead, and the match is over when its commander falls. What counts is how many waves it held: a wave is held when the next one comes and the commander still lives.
+
+![The start screen with "Hold the line" chosen, and the place that the waves come from on the map](docs/images/hold-menu.jpg)
+
+- The first wave comes after three minutes, and then one every minute, also when the last one is not beaten.
+- Each wave is worth more metal than the one before: 200 in the first, about 3,000 in the fifth and about 10,000 in the tenth. At most 1,000 of them are on the map: when there is no room for a whole wave, the cheapest stay away.
+- Waves 5, 15, 25 and so on bring aircraft, for almost half their metal. Every tenth brings giants: 1 Fenrir in wave 10 and 6 Jotuns in wave 20.
+- They come from the corner farthest from you, or from two or three corners if you choose that. An orange triangle on the minimap shows where.
+- A panel below the clock counts down to the next wave and says what it brings, so that you have a minute to build against it. It turns red for the last ten seconds.
+- A closed ring of buildings does not keep them out: those who find no way in break one.
+- You, the script or an LLM can hold the base, and your generals can help you.
+
+![Wave 11 comes in among the burning wrecks of those before it, and meets an army that waits for it](docs/images/hold-wave.jpg)
+
+The page keeps your best on each map, for each size, start and number of corners, also when you quit before the end. A script that plays at the level "normal" holds about 11 waves with a small economy, and "hard" about 16.
+
 ## Tech tree
 
 **U** in a match, or the button "Tech tree" there and on the start screen, shows what makes what in three levels, from the Jarl to the giants. Point at something to light up the way to it and read what that costs.
@@ -152,7 +170,7 @@ An LLM can play a side in three ways:
 
 - **One model alone** does everything. That is the usual way.
 - **A model with generals**: choose a model for one, two or all of the three under "Its generals". They are the same three as [your own](#your-generals). The model on top gives them orders in words and can call them off, and it leads itself what has no general. With all three it gives no orders to units at all.
-- **Three generals that agree**: choose "Nobody: three generals agree" as the model. Each decides for its own part, sees the plans of the others and asks them for what it needs. Tyr speaks to the opponent for all of them.
+- **Three generals that agree**: choose "Nobody: three generals agree" as the model. Each decides for its own part, sees the plans of the others and asks them for what it needs. Tyr speaks for all of them, to the opponent or, when they [hold the line](#hold-the-line), to whoever watches.
 
 A model with generals gets a report every 10 seconds unless you choose something else, also in a match without a browser. In test matches it gave fewer and better orders at that pace than at a quicker one, for half the price. "How it should play" goes to the one on top, or to all three when there is none. "Stop the clock" waits for all of them, and then their reports go out together.
 
@@ -205,7 +223,7 @@ The recording has all of it: each report and answer, what you wrote and how each
 
 Every match in the browser and every `scripts/llm-match.ts` match is recorded, in a folder of its own under `recordings/`, such as `2026-12-05_21-14-03_map7_opus-5-6_vs_script-hard`. On a large map the name says `map7-large`. There is nothing to turn on. The recordings stay on the machine that runs the server, and are sent nowhere else. If you open the game from another machine, that is still where they end up. Once a match is over, its folder can be deleted.
 
-- `log.jsonl.gz` is for reading: one JSON object per line, each with its tick. The first line has the version of the game, which is the commit, with `-dirty` when anything in the repository had been changed or a file the game is made from was not in git, or "unknown" (packages in `node_modules` are not looked at), the number and the size of the map, and all the numbers of every unit. A recording without a size is from a normal map. `outset` is what the sides began with, `bare` or `economy`, and without it they had only their commanders. Then come all orders and what became of them, the economy of both sides every second, what was built and lost and who did it, and what each side had found out. For an LLM it also has every report and every answer, word for word, with time, tokens and price. A log can hold several models on one side. Then `role` says which of them a line is about, also in the orders they gave. For a person it has what was selected, the camera and the pauses. `gzcat log.jsonl.gz | jq 'select(.e == "answer")'` shows the answers.
+- `log.jsonl.gz` is for reading: one JSON object per line, each with its tick. The first line has the version of the game, which is the commit, with `-dirty` when anything in the repository had been changed or a file the game is made from was not in git, or "unknown" (packages in `node_modules` are not looked at), the number and the size of the map, and all the numbers of every unit. A recording without a size is from a normal map. `outset` is what the sides began with, `bare`, `economy` or `big`, and without it they had only their commanders. `waves` is there when the first side held its base against waves, with the number of corners they came from, and then each `wave` line lists the units that came. Then come all orders and what became of them, the economy of both sides every second, what was built and lost and who did it, and what each side had found out. For an LLM it also has every report and every answer, word for word, with time, tokens and price. A log can hold several models on one side. Then `role` says which of them a line is about, also in the orders they gave. For a person it has what was selected, the camera and the pauses. `gzcat log.jsonl.gz | jq 'select(.e == "answer")'` shows the answers.
 - `drawing.bin.gz` is for playing the match back later: where everything was and what it did, twice a second, and every shot. Nothing shows it yet.
 
 To read them in the game, see [below](#reading-a-match-afterwards).
@@ -244,7 +262,7 @@ bun film/film.ts --pictures      # large pictures with the game's name on them, 
 
 | | |
 |---|---|
-| `src/sim/` | the game itself: no browser, no clock, no `Math.random`. The same seed and orders give the same match |
+| `src/sim/` | the game itself, with the waves in `waves.ts`: no browser, no clock, no `Math.random`. The same seed and orders give the same match |
 | `src/ai/` | the scripted opponent |
 | `src/llm/` | report, brief, reply format and order translation for LLM players and generals |
 | `src/record/` | writes a match down, and reads it again. The log is described in `log.ts`, the drawing in `drawing.ts`, and `story.ts` turns a log into turns, orders, units and totals |
@@ -255,4 +273,4 @@ bun film/film.ts --pictures      # large pictures with the game's name on them, 
 | `desktop/` | the Mac app: a window from Electron around the packed server |
 | `film/` | films a battle that is set up for it, and makes its sound and music |
 
-`bun test` and `bun run typecheck` check it. Unit and building numbers are in `src/sim/defs.ts`. After a change to them, run `bun scripts/fights.ts`: armies of equal price fight it out, and it fails if a unit no longer beats what it is meant to beat. After a change to the match itself or to the recorder, run `bun scripts/check-recording.ts`: it plays 20 maps and checks that a recording leaves the match as it was, gives the same match again, and holds all that happened and all that is drawn. `--size large` plays them on large maps, and `--outset economy` with a small economy from the start.
+`bun test` and `bun run typecheck` check it. Unit and building numbers are in `src/sim/defs.ts`. After a change to them, run `bun scripts/fights.ts`: armies of equal price fight it out, and it fails if a unit no longer beats what it is meant to beat. After a change to the match itself or to the recorder, run `bun scripts/check-recording.ts`: it plays 20 maps and checks that a recording leaves the match as it was, gives the same match again, and holds all that happened and all that is drawn. `--size large` plays them on large maps, `--outset economy` with a small economy from the start, and `--waves 1` against waves from one corner.

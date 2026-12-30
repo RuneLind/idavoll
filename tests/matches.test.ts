@@ -454,6 +454,11 @@ describe("a match without an end", () => {
     await p.open(0, jsonl([HEAD, ...rounds(2)])); expect(p.facts()).toStartWith("No end yet: 0:21 so far · map 3 · 25 Dec"); expect(p.facts()).not.toContain("long");
     const q = await served({}); await q.open(0, jsonl([HEAD, ...rounds(2), END])); expect(q.facts()).toContain(" · 15:00 long · ");
   });
+  test("but against waves says how many were held, in the list and on its page", async () => {
+    const at = { seed: 3, players: HEAD.players, length: 9000, cost: null, waves: 10 }, row = async (g: object) => (await served({ glance: { ...at, ...g } })).box.querySelectorAll(".won").at(-1)!.textContent; // the first is the name of who won
+    expect([await row({ how: "over", winner: 1 }), await row({ how: "left" }), await row({})]).toEqual(["Held 9 waves", "Left in wave 10", "No end yet: 15:00 so far"]);
+    const p = await served({}), wave = (n: number) => ({ tick: n * 10, e: "wave", n, side: 1, units: [] }); await p.open(0, jsonl([{ ...HEAD, waves: { ways: 1 } }, wave(1), wave(2), ...rounds(2), { ...END, winner: 1 }])); expect(p.facts()).toStartWith("Held 1 wave · ");
+  });
   test("or without a number for its map says that it is not known", async () => { const p = await served({}); await p.open(0, jsonl([{ ...HEAD, seed: NaN }])); expect(p.facts()).toContain("map not known"); });
   test("but with a winner says how far it is recorded, and not that he has won so far", async () => {
     const p = await served({}); await p.open(0, jsonl([HEAD, ...rounds(2), { tick: 230, e: "over", winner: 0 }])); expect(p.facts()).toMatch(/ won · map 3 · recorded up to 0:23 · 25 Dec/); expect(p.facts()).not.toContain("so far");

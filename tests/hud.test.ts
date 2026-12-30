@@ -688,3 +688,22 @@ test("the stops of the selected units have their numbers with Shift, with Y and 
   const badges = (more: object) => { said.length = 0; Object.assign(h.ctl.overlay, { showOrders: false, routes: false, plans: false }, more); h.draw(); return said.length; };
   expect([badges({}), badges({ routes: true }), badges({ showOrders: true }), badges({ plans: true })]).toEqual([0, 1, 1, 1]);
 });
+
+test("a match against waves counts down below the clock, tells of each wave with a way to it, and an ordinary one has none of this", async () => {
+  const s = new Sim(7, [{ name: "You" }, { name: "The waves" }], "normal", "economy", 1), flown: number[][] = [], h = await panel(s, [], {}, [], { strategic: 0, free: 0, goal: 300, bounds: () => ({ x0: 0, z0: 0, x1: 100, z1: 100 }), flyTo: (...at: number[]) => flown.push(at) });
+  const says = () => ["wave-when", "wave-left", "wave-what"].map((id) => $(id).textContent), [door] = s.waves!.doors;
+  expect([$("wave").hidden, says()]).toEqual([false, ["Wave 1 in 3:00", "", "2 Ulvs"]]);
+  while (s.tick < 1801) s.step(); h.draw(); const toast = $("toasts").children.at(-1)!;
+  expect([says().slice(0, 2), toast.textContent, toast.className]).toEqual([["Wave 2 in 1:00", "2 still here"], "Wave 1 is here", "wave"]);
+  toast.onclick!({}); expect(flown).toEqual([[door!.x, door!.z, 300]]);
+  s.waves!.n = 4; s.over = { winner: 1 } as Sim["over"]; h.draw(); expect(says()).toEqual(["Held 3 waves", "", ""]);
+  await panel(new Sim(7, [{ name: "A" }, { name: "B" }]), []); expect($("wave").hidden).toBe(true);
+});
+
+test("the minimap has a triangle where each of the waves comes from, also under the fog, and none in a match of two sides", async () => {
+  for (const ways of [undefined, 1, 3] as const) {
+    const s = new Sim(7, [{ name: "You" }, { name: "The waves" }], "normal", "economy", ways), h = await panel(s, []), tips: number[][] = [], k = 400 / s.map.size.world;
+    (h.hud as unknown as { mini: object }).mini = new Proxy({}, { get: (_, f) => (f === "moveTo" ? (x: number, y: number) => tips.push([x, y]) : () => {}), set: () => true });
+    h.draw(); expect([ways, tips]).toEqual([ways, (s.waves?.doors ?? []).map((d) => [d.x * k, d.z * k + 9])]);
+  }
+});

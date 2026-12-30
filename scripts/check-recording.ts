@@ -7,11 +7,13 @@
  *   bun scripts/check-recording.ts --maps 21-40  other maps
  *   bun scripts/check-recording.ts --size large  on large maps
  *   bun scripts/check-recording.ts --outset economy  with a small economy from the start, or `big`
+ *   bun scripts/check-recording.ts --waves 1     a script that holds its base against waves from so many corners
  */
 import { gzipSync } from "node:zlib";
 import { SkirmishAI, levelIncome, type Level } from "../src/ai/skirmish.ts";
 import { BARE, DEFS, OUTSETS, SIZES, TICK, USUAL, isOutset, isSize, type OutsetName, type SizeName, type UnitDef } from "../src/sim/defs.ts";
 import { Sim, type Command, type Fx, type Happening, type Order, type Projectile, type Unit } from "../src/sim/sim.ts";
+import { SENT, WAYS, isWays, type Ways } from "../src/sim/waves.ts";
 import { playAgain, stateOf } from "../src/record/again.ts";
 import { readDrawing, type DrawnShot, type DrawnUnit } from "../src/record/drawing.ts";
 import { readLog, type Line } from "../src/record/log.ts";
@@ -22,9 +24,10 @@ const AT_ONCE = 6, LEVELS: Level[] = ["easy", "normal", "hard"];
 const OFF = { ground: 15, air: 25 };
 
 /** A match between two scripts, up to `limit` ticks. Goes on for a while after it has been decided, as in the browser. `also` may give orders of its own before each step. */
-export function play(seed: number, limit: number, record: boolean, also: (sim: Sim) => void = () => {}, size?: SizeName, outset?: OutsetName): { sim: Sim; rec: Recorder | null; most: number } {
-  const levels = [LEVELS[seed % 3]!, LEVELS[(seed >> 1) % 3]!], sim = new Sim(seed, levels.map((l) => ({ name: l, incomeMul: levelIncome(l) })), size, outset), ai = levels.map((l, i) => new SkirmishAI(sim, i, l));
-  const rec = record ? new Recorder(sim, { version: "test", seed, wait: false, players: levels.map((l) => ({ name: l, who: "script", level: l, incomeMul: levelIncome(l) })) }) : null;
+export function play(seed: number, limit: number, record: boolean, also: (sim: Sim) => void = () => {}, size?: SizeName, outset?: OutsetName, ways?: Ways): { sim: Sim; rec: Recorder | null; most: number } {
+  const levels = [LEVELS[seed % 3]!, ...(ways ? [] : [LEVELS[(seed >> 1) % 3]!])], theirs = ways ? [{ name: "waves", incomeMul: 1 }] : [];
+  const sim = new Sim(seed, [...levels.map((l) => ({ name: l, incomeMul: levelIncome(l) })), ...theirs], size, outset, ways), ai = levels.map((l, i) => new SkirmishAI(sim, i, l));
+  const rec = record ? new Recorder(sim, { version: "test", seed, wait: false, players: [...levels.map((l) => ({ name: l, who: "script" as const, level: l, incomeMul: levelIncome(l) })), ...theirs.map((p) => ({ ...p, who: "waves" as const }))] }) : null;
   let most = 0;
   for (let after = 0; sim.tick < limit && after < 26; ) {
     for (const a of ai) a.tick();
@@ -60,9 +63,10 @@ const fxSame = (a: Fx, b: Fx) => a.k === b.k && Object.keys(b).every((k) => { co
 
 /** What stands on the map according to the log, after each step it has economy for. */
 export function standing(lines: Line[], fault: (s: string) => void): Map<number, number[]> {
-  const on = new Set<number>(), out = new Map<number, number[]>();
+  const on = new Set<number>(), out = new Map<number, number[]>(), put = (id: number) => { if (on.has(id)) fault(`#${id} came twice`); on.add(id); };
   for (const l of lines) {
-    if (l.e === "started" || (l.e === "finished" && l.factory !== undefined)) { if (on.has(l.id)) fault(`#${l.id} came twice`); on.add(l.id); }
+    if (l.e === "started" || (l.e === "finished" && l.factory !== undefined)) put(l.id);
+    else if (l.e === "wave") for (const { id } of l.units) put(id);
     else if (l.e === "lost" || l.e === "fell") { if (!on.delete(l.id)) fault(`#${l.id} is gone, but never stood there`); }
     else if (l.e === "economy") out.set(l.tick, [...on].sort((a, b) => a - b));
   }
@@ -75,6 +79,7 @@ function told(h: Exclude<Happening, { e: "fired" }>): object {
   switch (h.e) {
     case "command": return { e, side: h.player, cmd: h.cmd, refused: h.answer ?? undefined, took: h.took ?? undefined };
     case "started": return { e, ...thing(h.u), x: h.u.x, z: h.u.z, built: h.u.progress };
+    case "wave": return { e, n: h.n, side: SENT, units: h.units.map((u) => ({ id: u.id, type: u.def.id, x: u.x, z: u.z })) };
     case "making": return { e, factory: h.f.id, type: h.f.making!.def, side: h.f.owner };
     case "finished": return { e, ...thing(h.u), x: h.u.x, z: h.u.z, factory: h.f?.id };
     case "upgraded": return { e, ...thing(h.u), was: h.was.id };
@@ -125,9 +130,9 @@ export function ownOrders(s: Sim): number {
 export interface Checked { seed: number; /** of the map that was played */ size: SizeName; ticks: number; units: number; samples: number; faults: string[]; off: { ground: number; air: number }; kb: { log: number; drawing: number }; raw: { log: number; drawing: number } }
 
 /** Plays a map and compares. `spoil` may change the recording first, for the test of this test. `also`: as in `play`. */
-export function check(seed: number, limit = 15_000, spoil: (lines: Line[]) => void = () => {}, also?: (sim: Sim) => void, size?: SizeName, outset?: OutsetName): Checked {
+export function check(seed: number, limit = 15_000, spoil: (lines: Line[]) => void = () => {}, also?: (sim: Sim) => void, size?: SizeName, outset?: OutsetName, ways?: Ways): Checked {
   const faults: string[] = [], fault = (s: string) => { if (faults.length < 10) faults.push(s); };
-  const bare = play(seed, limit, false, also, size, outset), { sim, rec, most } = play(seed, limit, true, also, size, outset), end = stateOf(sim), changed = stateOf(bare.sim) !== end;
+  const bare = play(seed, limit, false, also, size, outset, ways), { sim, rec, most } = play(seed, limit, true, also, size, outset, ways), end = stateOf(sim), changed = stateOf(bare.sim) !== end;
   const log = rec!.log.from(), drawing = rec!.drawing.from(), { lines, whole } = readLog(new TextDecoder().decode(log));
   if (!whole) fault("the log is not whole");
   spoil(lines);
@@ -184,7 +189,7 @@ export function check(seed: number, limit = 15_000, spoil: (lines: Line[]) => vo
   for (const [tick, all] of shots) if (!happened.has(tick)) fault(`the ${all[0]!.p.kind} that ended at ${tick}: it is not drawn`);
   // kind by kind, so that one that is missing is named
   const own = lines.filter((l) => l.tick > 0 || l.e !== "started"); // what stands there from the start
-  for (const e of ["command", "started", "making", "finished", "upgraded", "calledOff", "lost", "fell", "saw", "foundGone"]) {
+  for (const e of ["command", "started", "wave", "making", "finished", "upgraded", "calledOff", "lost", "fell", "saw", "foundGone"]) {
     const got = own.filter((l) => l.e === e), must = tale.filter((l) => l.e === e), i = must.findIndex((m, k) => got[k] && wrong(got[k], m));
     if (got.length !== must.length) fault(`the log has ${got.length} lines "${e}", and it happened ${must.length} times`);
     else if (i >= 0) fault(`"${e}" at ${must[i]!.tick} in the log: ${wrong(got[i]!, must[i]!)}`);
@@ -200,19 +205,20 @@ export function check(seed: number, limit = 15_000, spoil: (lines: Line[]) => vo
 
 async function main(args: string[]): Promise<void> {
   if (args[0] === "--one") { // one map, in a process of its own
-    const seed = Number(args[1]), size = args[2] as SizeName, outset = args[3] as OutsetName, r = check(seed, undefined, undefined, undefined, size, outset);
-    r.faults.push(...check(seed, 3000, undefined, ownOrders, size, outset).faults.map((f) => `with orders no script gives: ${f}`));
+    const seed = Number(args[1]), size = args[2] as SizeName, outset = args[3] as OutsetName, ways = Number(args[4]) as Ways | 0 || undefined, r = check(seed, undefined, undefined, undefined, size, outset, ways);
+    r.faults.push(...check(seed, 3000, undefined, ownOrders, size, outset, ways).faults.map((f) => `with orders no script gives: ${f}`));
     return console.log(JSON.stringify(r));
   }
-  const arg = (k: string, d: string) => { const i = args.indexOf(`--${k}`); return i < 0 ? d : args[i + 1] ?? ""; }, size = arg("size", USUAL), outset = arg("outset", BARE);
+  const arg = (k: string, d: string) => { const i = args.indexOf(`--${k}`); return i < 0 ? d : args[i + 1] ?? ""; }, size = arg("size", USUAL), outset = arg("outset", BARE), ways = Number(arg("waves", "0"));
   if (!isSize(size)) throw new Error("size: " + Object.keys(SIZES).join(" "));
   if (!isOutset(outset)) throw new Error("outset: " + Object.keys(OUTSETS).join(" "));
+  if (ways && !isWays(ways)) throw new Error("waves: from how many corners, " + WAYS.join(" "));
   const [, from, to] = /^(\d+)-(\d+)$/.exec(arg("maps", "1-20"))?.map(Number) ?? [];
   if (!from || !to || to < from) throw new Error("maps: a range such as 1-20");
   const maps = Array.from({ length: to - from + 1 }, (_, i) => from + i);
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let seed = maps.shift(); seed !== undefined; seed = maps.shift()) {
-      const p = Bun.spawn([process.execPath, import.meta.path, "--one", String(seed), size, outset], { stdout: "pipe", stderr: "inherit" }), out = await new Response(p.stdout).text();
+      const p = Bun.spawn([process.execPath, import.meta.path, "--one", String(seed), size, outset, String(ways)], { stdout: "pipe", stderr: "inherit" }), out = await new Response(p.stdout).text();
       if (await p.exited) { console.log(`${size} map ${seed}: stopped`); process.exitCode = 1; continue; }
       const r = JSON.parse(out) as Checked, min = (r.ticks * TICK) / 60;
       console.log(`${r.size} map ${r.seed}: ${r.faults.length ? `FAILED: ${r.faults.join("; ")}` : "ok"}. ${min.toFixed(1)} min, ${r.units} units at most, ${r.samples} samples, off the line ${r.off.ground.toFixed(1)} on the ground and ${r.off.air.toFixed(1)} in the air, log ${r.kb.log} KB and drawing ${r.kb.drawing} KB gzipped (${r.raw.log} and ${r.raw.drawing} before)`);

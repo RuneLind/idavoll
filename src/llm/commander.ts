@@ -1,5 +1,7 @@
 import { DEFS, DEF_IDS, isCommander, isEngineer, offers, oneOf, starts, wasOnce, type DefId } from "../sim/defs.ts";
 import { MAX_ORDERS, REACH, onOrder, unarmed, type Command, type Order, type Sim, type Unit } from "../sim/sim.ts";
+import { special } from "../sim/waves.ts";
+import { gates } from "./brief.ts";
 import { parsePlace, sectorCenter, sectorOf, spotCalled } from "./places.ts";
 import { NOT_YOURS } from "./role.ts";
 import type { LlmOrder, LlmReply, Unread } from "./schema.ts";
@@ -102,6 +104,9 @@ export class LlmCommander {
     out.push(`REPORT ${this.turn} at ${clock(sim.time)}${this.lastTick ? ` (${Math.round((sim.tick - this.lastTick) / 10)} s since the last one)` : ""}`);
     const f = (n: number) => (Math.abs(n) < 10 ? n.toFixed(1) : String(Math.round(n)));
     out.push(`METAL ${Math.round(p.metal)}/${p.capM}, income ${f(p.incM)}/s, wanted ${f(p.useM)}/s. ENERGY ${Math.round(p.energy)}/${p.capE}, income ${f(p.incE)}/s, wanted ${f(p.useE)}/s.${p.eff < 0.95 ? ` Short of ${p.metal < p.energy * 0.5 || p.metal < 20 ? "metal" : "energy"}: construction runs at ${Math.round(p.eff * 100)}%.` : ""}`);
+
+    const { waves } = sim;
+    if (waves) out.push(`WAVES ${waves.n || "none"} so far, ${waves.left} of their units left. NEXT is number ${waves.n + 1} in ${Math.round((waves.next - sim.tick) / 10)} s, ${special(waves.coming) === "aircraft" ? "with aircraft, " : ""}from ${gates(sim)}: ${list(new Map(waves.coming))}`);
 
     const doing = (u: Unit) => {
       const o = u.orders[0];
