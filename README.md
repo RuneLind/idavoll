@@ -29,7 +29,7 @@ To open it from another machine, name the host it is reached by:
 bun run desktop  # makes desktop/out/Idavoll-darwin-arm64/Idavoll.app
 ```
 
-Drag it to Applications, and start it with a double-click. It is the same game with its own server inside, so models work as with `bun start`, through the login of the `claude` command. It needs neither a terminal nor Bun. Its recordings are in `~/Library/Application Support/Idavoll/recordings`, and its settings are its own. It can run beside `bun start`, as it uses port 4748. After a change to the game, make it again. The first time, about 120 MB of [Electron](https://www.electronjs.org) is downloaded. The app is made for the Mac that builds it: it is not signed, so another Mac would warn against it.
+Drag it to Applications, and start it with a double-click. It is the same game with its own server inside, so models work through the login of the `claude` command. The app looks for it in `~/.local/bin`, `~/.claude/local`, `~/.bun/bin`, `/opt/homebrew/bin` and `/usr/local/bin`; if yours is elsewhere, as with nvm, put a link to it in one of those. It needs neither a terminal nor Bun. Its recordings are in `~/Library/Application Support/Idavoll/recordings`, and its settings are its own. It can run beside `bun start`, as it uses port 4748. After a change to the game, make it again. The first time, about 120 MB of [Electron](https://www.electronjs.org) is downloaded. The app is made for the Mac that builds it: it is not signed, so another Mac would warn against it.
 
 ## The game
 

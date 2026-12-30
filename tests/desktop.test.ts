@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
+import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serverEnv, whyNot } from "../desktop/env.ts";
+import { leaveInOrder } from "../desktop/leave.ts";
 
 const server = join(import.meta.dir, "../server/index.ts");
 /** The server as the app starts it, on a port that is free. */
@@ -45,4 +47,28 @@ test("why the server did not start is said without the code around it", async ()
   } finally { void taken.stop(true); }
   expect(whyNot("12 | let a=1;\nerror: no room on the disk\n  at x:1", 1, 1)).toBe("no room on the disk");
   expect(whyNot("", 1, null)).toBe("The game's server ended at once (stopped).");
+});
+
+/** Something that stops when its stdin ends, as the server does. */
+const child = () => spawn("/bin/cat", [], { stdio: ["pipe", "ignore", "ignore"] });
+
+test("a page that has stopped answering does not keep the app and its server open", async () => {
+  const c = child();
+  try {
+    const left = leaveInOrder(() => new Promise(() => {}), { size: 0 }, c, { page: 200, server: 1000 }).then(() => "left");
+    expect(await Promise.race([left, Bun.sleep(1500).then(() => "still there")])).toBe("left");
+    expect(c.exitCode).toBe(0);
+  } finally { c.kill("SIGKILL"); }
+});
+
+test("the server stays until the last piece of a recording has arrived", async () => {
+  const c = child(), sending = new Set([1]);
+  try {
+    const left = leaveInOrder(async () => {}, sending, c, { page: 3000, server: 1000 });
+    await Bun.sleep(400);
+    expect(c.exitCode).toBeNull();
+    sending.clear();
+    await left;
+    expect(c.exitCode).toBe(0);
+  } finally { c.kill("SIGKILL"); }
 });

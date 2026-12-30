@@ -3,13 +3,11 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { serverEnv, whyNot } from "./env.ts";
+import { leaveInOrder } from "./leave.ts";
 
 /** Always the same one: the page's settings are kept by address. Not that of `bun start`, so that both can run. */
 const PORT = 4748, HOME = `http://127.0.0.1:${PORT}`;
-/** ms to wait for the last piece of a recording, and for the server to stop */
-const LAST_PIECE = 5000, STOP = 3000;
 
-const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 let win: BrowserWindow | undefined, server: ChildProcess | undefined, leaving = false;
 
 /** Starts the packed server, and waits until it listens. */
@@ -37,21 +35,18 @@ function watchRecordings(): void {
   webRequest.onErrorOccurred(filter, (d) => sending.delete(d.id));
 }
 
-/** The page sends the last piece of a recording as it goes away, so it goes first, and the server after that. */
 async function leave(): Promise<void> {
   if (leaving) return;
   leaving = true;
-  await win?.loadURL("about:blank").catch(() => {});
-  await sleep(100);
-  for (const until = Date.now() + LAST_PIECE; sending.size && Date.now() < until; ) await sleep(20);
-  const p = server;
-  if (p && p.exitCode === null && p.signalCode === null) {
-    const gone = new Promise((ok) => p.once("exit", ok));
-    p.stdin!.end();
-    await Promise.race([gone, sleep(STOP)]);
-    p.kill("SIGKILL");
-  }
+  await leaveInOrder(async () => win?.loadURL("about:blank"), sending, server);
   app.exit();
+}
+
+/** The page is gone, and the match with it. */
+async function crashed(w: BrowserWindow): Promise<void> {
+  const { response } = await dialog.showMessageBox(w, { type: "warning", message: "The game has crashed", detail: "The match is lost, but its recording is kept up to a few seconds before.", buttons: ["Back to the menu", "Quit"] });
+  if (leaving) return;
+  if (response) void leave(); else void w.loadURL(HOME);
 }
 
 /** Without ⌘W and ⌘R, which would end a match. */
@@ -68,6 +63,7 @@ function open(): void {
   const { webContents } = win, ours = (url: string) => URL.canParse(url) && new URL(url).origin === HOME;
   webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith("https://")) void shell.openExternal(url); return { action: "deny" }; });
   webContents.on("will-navigate", (e) => { if (!ours(e.url)) e.preventDefault(); });
+  webContents.on("render-process-gone", () => { if (!leaving) void crashed(win!); });
   win.on("close", (e) => { if (!leaving) { e.preventDefault(); void leave(); } });
   win.once("ready-to-show", () => { win!.maximize(); win!.show(); });
   void win.loadURL(HOME);
