@@ -244,7 +244,7 @@ describe("a model that holds out", () => {
   });
 
   test("knows what a Draugr is, which a model in a match with two bases is not told of", () => {
-    for (const b of all) expect(b.includes("- draugr: attacker that only comes in waves")).toBe(true);
+    for (const b of all) expect(b.split("\n").find((l) => l.startsWith("- draugr: "))).toMatch(/^- draugr: attacker that only comes in waves.*, leaves no wreck$/); expect(all[0]!.split(", leaves no wreck").length).toBe(2);
     const duel = new Sim(7, [{ name: "A" }, { name: "B" }]); for (const b of [buildBrief(duel, 0, ""), ...ROLES.map((r) => roleBrief(duel, 0, r, ROLES, null, ""))]) expect(b).not.toContain("draugr");
   });
 
