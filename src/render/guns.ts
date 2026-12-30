@@ -59,7 +59,7 @@ export class Guns {
     const u = this.sim.get(f.by), from = this.next(u) ?? [f.x, f.y, f.z], a = u?.turret ?? 0;
     Object.assign(this.way, [Math.sin(a), 0, Math.cos(a)]);
     if (f.kind === "laser") this.last = { by: f.by, from };
-    else {
+    else if (f.kind !== "axe") {
       const p = this.sim.projectiles.find((p) => p.sx === f.x && p.sy === f.y && p.sz === f.z);
       if (p) {
         this.aside.set(p, [from[0] - f.x, from[1] - f.y, from[2] - f.z]);

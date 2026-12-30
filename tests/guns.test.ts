@@ -80,6 +80,8 @@ describe("where shots start", () => {
     }
   });
 
+  test("a Draugr has the axe in its right hand", () => { const [tip] = model("draugr").turret!.userData.tips as { x: number; z: number }[]; expect([tip!.x < 0, tip!.z > 0]).toEqual([true, true]); }); // it looks along z, with x to its left
+
   test("a beam starts in the flash right before it, and without one at the gun of its own unit", () => {
     const a = alone({ id: "raider", turret: 0.4 }, { id: "commander", turret: 1.1 }), [u, v] = a.units as [Unit, Unit], beam = (by: Unit) => a.guns.beam({ k: "beam", by: by.id, owner: 0, x0: 7, y0: 8, z0: 9, x1: 0, y1: 0, z1: 0, big: 1 });
     v.x = 900;

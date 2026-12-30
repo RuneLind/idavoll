@@ -55,7 +55,8 @@ export type DefId =
   | "land_factory" | "land_factory_2" | "air_factory" | "air_factory_2" | "forge"
   | "laser_tower" | "aa_tower" | "bastion";
 
-export type WeaponKind = "laser" | "shell" | "arty" | "missile" | "bomb";
+/** A laser and an axe hurt at once. The others send something on its way. */
+export type WeaponKind = "laser" | "axe" | "shell" | "arty" | "missile" | "bomb";
 
 export interface WeaponDef {
   kind: WeaponKind;
@@ -65,7 +66,7 @@ export interface WeaponDef {
   /** what it does to anything that is not a building, when that is another number. Only for bombs and shells: lasers and missiles do the same to all */
   toUnits?: number;
   reload: number;
-  /** projectile speed, unused for lasers */
+  /** projectile speed, unused for lasers and axes */
   speed: number;
   splash: number;
   hits: "ground" | "air" | "both";
@@ -213,7 +214,7 @@ const spec: Record<DefId, Spec> = {
   draugr: {
     name: "Draugr", role: "attacker that only comes in waves, by the hundred: cheap, fast, and hits hard once it is close",
     cls: "ground", horde: true, metal: 30, energy: 200, work: 30, hp: 330, radius: 4.5, height: 8, speed: 50, turn: 4, vision: 170,
-    weapon: { kind: "laser", range: 24, damage: 42, reload: 0.9, speed: 0, splash: 0, hits: "ground" },
+    weapon: { kind: "axe", range: 24, damage: 42, reload: 0.9, speed: 0, splash: 0, hits: "ground" },
   },
   fighter: {
     name: "Hugin", role: "air superiority, only hits aircraft",

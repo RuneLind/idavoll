@@ -8,6 +8,7 @@ import { ALL, BOTH, explored, inSight, lookers, partInSight } from "../src/rende
 import { Traces } from "../src/render/traces.ts";
 import { DEFS, type SizeName } from "../src/sim/defs.ts";
 import { Sim, type Fx } from "../src/sim/sim.ts";
+import { voice } from "../src/audio/mix.ts";
 
 /** A match in which player 0 sees everything west of x = 1024, and nothing east of it. It notes what is shown. */
 function stage(size?: SizeName) {
@@ -101,6 +102,13 @@ describe.each(["normal", "large"] as const)("what a player sees of a fight on a 
     u.turret = Math.PI / 2;
     const flash = (kind: "shell" | "laser" | "bomb") => { const [, , , , , way, cold] = show(-1, { k: "muzzle", by: u.id, kind, x: WEST, y: 0, z: 700, big: 1 }).shown[0]!.at as unknown as [number, number, number, number, number, number[] | undefined, boolean]; return [way?.map((v) => Math.round(v * 1000) / 1000 + 0), cold]; };
     expect([flash("shell"), flash("laser"), flash("bomb")]).toEqual([[[1, 0, 0], false], [[1, 0, 0], true], [undefined, false]]);
+  });
+
+  test("a blow with an axe has no beam and no fire, only a spark where it strikes, and hurts at once", () => {
+    const { sim, show } = stage(size), at = sim.findPlacement("silo", WEST, 700, 600)!; sim["raise"]("silo", 0, at.x, at.z, 1); const silo = sim.units.at(-1)!, u = sim.spawn("draugr", 1, at.x + 45, at.z, 1), hit = () => sim.fx.filter((f) => "by" in f && f.by === u.id);
+    for (let i = 0; i < 60 && !hit().length; i++) { sim.fx.length = 0; sim.step(); }
+    expect(silo.def.hp - silo.hp).toBeCloseTo(DEFS.draugr.weapon!.damage); const blow = hit(); sim.fx.length = 0; const { kinds, shown } = show(-1, ...blow); expect([kinds, blow.map((f) => voice(f)?.id)]).toEqual(["add", ["chop"]]);
+    const [x, , z] = shown[0]!.at as [number, number, number]; expect(Math.hypot(x - u.x, z - u.z)).toBeLessThan(10); expect(Math.hypot(x - silo.x, z - silo.z)).toBeLessThan(Math.hypot(u.x - silo.x, u.z - silo.z));
   });
 
   test("a shot out of sight counts, so that the next one comes from the other barrel", () => {

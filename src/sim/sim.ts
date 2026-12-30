@@ -1099,8 +1099,8 @@ export class Sim {
     const y = u.y + (u.def.cls === "air" ? 0 : u.def.height * 0.8), ty = v.y + v.def.height * 0.45;
     const big = Math.min(2.2, 0.35 + w.damage / 260);
     this.fx.push({ k: "muzzle", by: u.id, kind: w.kind, x, y, z, big });
-    if (w.kind === "laser") {
-      this.fx.push({ k: "beam", by: u.id, owner: u.owner, x0: x, y0: y, z0: z, x1: v.x, y1: ty, z1: v.z, big });
+    if (w.kind === "laser" || w.kind === "axe") {
+      if (w.kind === "laser") this.fx.push({ k: "beam", by: u.id, owner: u.owner, x0: x, y0: y, z0: z, x1: v.x, y1: ty, z1: v.z, big });
       if (w.splash) this.splash(u, v.x, v.z, w.splash, w.damage, w.hits, v);
       else this.hurt(v, w.damage, u.owner, u);
       return;
