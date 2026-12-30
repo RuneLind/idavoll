@@ -72,3 +72,12 @@ test("the server stays until the last piece of a recording has arrived", async (
     expect(c.exitCode).toBe(0);
   } finally { c.kill("SIGKILL"); }
 });
+
+test("the app also leaves when nothing goes as it should: the page cannot go, a piece never arrives, and the server does not stop", async () => {
+  const c = spawn("/bin/sleep", ["30"], { stdio: ["pipe", "ignore", "ignore"] }), gone = new Promise((ok) => c.once("exit", (_, signal) => ok(signal)));
+  try {
+    const left = leaveInOrder(() => Promise.reject(new Error("no page")), { size: 1 }, c, { page: 200, server: 200 }).then(() => "left", (e) => e);
+    expect(await Promise.race([left, Bun.sleep(1500).then(() => "still there")])).toBe("left");
+    expect(await Promise.race([gone, Bun.sleep(1000).then(() => "still there")])).toBe("SIGKILL");
+  } finally { c.kill("SIGKILL"); }
+});
