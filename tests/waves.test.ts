@@ -34,7 +34,7 @@ describe("what a wave brings", () => {
     expect([metalOf(1), Math.round(metalOf(10)), Math.round(metalOf(16) / metalOf(15) / (16 / 15) ** RULES.grows * 100)]).toEqual([200, 10024, 110]);
   });
 
-  test("comes by air at 5, 15 and 25, and with giants at every tenth, the Jotun at every other of those", () => {
+  test("has aircraft at 5, 15 and 25, and giants at every tenth, the Jotun at every other of those", () => {
     const all = Array.from({ length: 40 }, (_, i) => i + 1), has = (id: DefId) => all.filter((n) => bring(n).some(([d]) => d === id));
     expect([all.filter(byAir), all.filter(withGiants), withGiants(0)]).toEqual([[5, 15, 25, 35], [10, 20, 30, 40], false]);
     expect([has("bomber"), has("fighter").slice(0, 3), has("fenrir"), has("jotun")]).toEqual([[5, 15, 25, 35], [5, 15, 25], [10, 30], [20, 40]]); // at 35 there is no room for the fighters
@@ -100,9 +100,10 @@ describe("a match against waves", () => {
     expect(s.players[1]!.news.filter((n) => n.kind === "wave")).toEqual([]); expect(alertFor({ kind: "wave" })).toBe("warning");
   });
 
-  test("leaves one of two sides as it was", () => {
-    const old = new Sim(7, [{ name: "A" }, { name: "B" }], "normal", "economy"), now = new Sim(7, [{ name: "A" }, { name: "B" }], "normal", "economy", undefined);
-    run(old, 600); run(now, 600); expect([stateOf(old) === stateOf(now), old.waves]).toEqual([true, null]);
+  test("has none in a match of two sides, which both begin with a base", () => {
+    const s = new Sim(7, [{ name: "A" }, { name: "B" }], "normal", "economy"), kinds = (side: number, of = s) => of.units.filter((u) => u.owner === side && !u.dead).map((u) => u.def.id).sort();
+    expect([s.waves, kinds(1), kinds(1).length > 5, kinds(1, hold())]).toEqual([null, kinds(0), true, []]);
+    run(s, RULES.first + 2); expect([s.waves, kinds(1), s.players[0]!.news.some((n) => n.kind === "wave")]).toEqual([null, kinds(0), false]);
   });
 
   test("keeps the script's army at home", () => {
@@ -126,6 +127,14 @@ describe("those who come", () => {
     expect(!!s.over || !shut(s)).toBe(true);
   });
 
+  test("and stand idle outside a base with no way in go for the last free place before it, and with a way in for the nearest building", () => {
+    for (const closed of [true, false]) {
+      const s = hold(1, 101); if (closed) ring(s); run(s, 1801); const [u] = theirs(s); u!.orders = []; u!.target = 0; expect(shut(s)).toBe(closed);
+      run(s, 1851); const o = u!.orders[0] as { t: string; fx: number; fz: number }, near = Math.min(...s.units.filter((v) => v.owner === 0).map((v) => Math.hypot(v.x - o.fx, v.z - o.fz)));
+      expect([closed, o.t, s.nav.blocked(s.nav.cell(o.fx, o.fz)), near < 1, near < 40]).toEqual([closed, "attackMove", !closed, !closed, true]); // fx, fz: the place they were sent to, which is no free one in a building
+    }
+  });
+
   test("come beside a building that stands where they would, and not in it", () => {
     const cells = (s: Sim) => { let at: number[] = []; s.watch = (h) => { if (h.e === "wave") at = h.units.map((u) => s.nav.cell(u.x, u.z)); }; run(s, 3601, deathless(s)); expect(s.waves!.n).toBe(4); return at; };
     const free = cells(hold()), s = hold(), d = s.waves!.doors[0]!, at = s.findPlacement("silo", d.x, d.z)!, silo = (s["raise"]("silo", 0, at.x, at.z, 1), s.units.at(-1)!), keep = () => { silo.hp = silo.def.hp; };
@@ -134,9 +143,11 @@ describe("those who come", () => {
     expect([pushed.length, pushed.some((c) => silo.cells!.includes(c))]).toEqual([free.length, false]);
   });
 
-  test("by air go for buildings, eight for each, and not all for the commander", () => {
-    const s = hold(); run(s, 4201, deathless(s)); const air = theirs(s).filter((u) => u.def.cls === "air"), goals = air.map((u) => u.orders[0] as { t: string; x: number; z: number }), b = s.commander(0)!;
-    expect([air.length, new Set(goals.map((g) => `${g.x} ${g.z}`)).size > 1, goals.some((g) => Math.hypot(g.x - b.x, g.z - b.z) < 40)]).toEqual([9, true, false]);
+  test("by air go for buildings, eight for each, those farthest out first, and none for the commander", () => {
+    const s = hold(), home = s.map.starts[0]!, w = s.waves!; w.n = 14; s.tick = w.next; w.step();
+    const air = theirs(s).filter((u) => u.def.cls === "air").map((u) => { const o = u.orders[0] as { t: string; fx: number; fz: number }; return `${o.t} ${o.fx} ${o.fz}`; });
+    const out = s.units.filter((u) => u.owner === 0 && u.def.cls === "building").sort((a, b) => Math.hypot(b.x - home.x, b.z - home.z) - Math.hypot(a.x - home.x, a.z - home.z));
+    expect([air.length, out.length]).toEqual([55, 7]); expect(air).toEqual(air.map((_, i) => { const b = out[Math.floor(i / 8)]!; return `attackMove ${b.x} ${b.z}`; }));
   });
 
   test("are never more than the most there may be, counting those already there", () => {
@@ -145,13 +156,23 @@ describe("those who come", () => {
   });
 
   test("go on to the next building when they have nothing to do", () => {
-    const s = hold(); run(s, 1801); const [u] = theirs(s); u!.orders = []; u!.target = 0;
-    run(s, 1851); expect(u!.orders[0]?.t).toBe("attackMove");
+    const s = hold(), far = (v: { x: number; z: number }) => Math.hypot(v.x - u!.x, v.z - u!.z); run(s, 1801); const [u] = theirs(s); u!.orders = []; u!.target = 0;
+    const [near] = s.units.filter((v) => v.owner === 0 && v.def.cls === "building").sort((a, b) => far(a) - far(b)); run(s, 1851); expect(u!.orders[0]).toMatchObject({ t: "attackMove", x: near!.x, z: near!.z });
   });
 
   test("who get nowhere and have nothing to shoot at walk to the commander", () => {
     const s = hold(); run(s, 1999); const [u] = theirs(s), cage = { x: u!.x, z: u!.z }, pin = () => { u!.x = cage.x; u!.z = cage.z; };
     run(s, 2202, pin); expect([u!.orders[0]?.t, s.waves!.was.has(u!.id)]).toEqual(["move", true]);
+  });
+
+  test("and have something to shoot at stay when it is within range, and walk on when they only see it", () => {
+    const { range } = DEFS.raider.weapon!, { vision } = DEFS.raider; expect(range + 60).toBeLessThan(vision);
+    for (const [off, t] of [[60, "attackMove"], [range + 40, "move"]] as const) {
+      const s = hold(); run(s, 1999); const [u] = theirs(s), cage = { x: u!.x, z: u!.z }; let mark: Sim["units"][number] | undefined;
+      s["raise"]("silo", 0, cage.x + off, cage.z, 1); mark = s.units.at(-1)!;
+      run(s, 2202, () => { u!.x = cage.x; u!.z = cage.z; mark!.hp = mark!.def.hp; if (s.tick === 2199) u!.target = mark!.id; });
+      expect([off, u!.orders[0]?.t]).toEqual([off, t]);
+    }
   });
 });
 
@@ -162,6 +183,15 @@ describe("its recording", () => {
 
   const recorded = (() => { let r: { sim: Sim; log: string } | undefined; return () => (r ??= (() => { const { sim, rec } = play(4, 3100, true, undefined, "normal", "economy", 2); return { sim, log: text(rec!) }; })()); })();
   const lines = () => readLog(recorded().log).lines as Line[];
+
+  test("is compared by where those who come were at the last look too, for that decides who is lost", () => {
+    const s = hold(), was = stateOf(s); s.waves!.was.set(1, { x: 5, z: 5 }); const set = stateOf(s); s.waves!.was.set(1, { x: 5, z: 6 }); expect(new Set([was, set, stateOf(s)]).size).toBe(3);
+  });
+
+  test("tells the list the number of the last wave, and the graphs what each was worth", () => {
+    const { log } = recorded(), s = tell(readLog(log)), { times, values } = s.graphs, at = (sec: number) => values[2]![1]![times.indexOf(sec)]; expect([glance(log)?.waves, glance(text(play(4, 50, true).rec!))?.waves]).toEqual([3, undefined]);
+    expect([at(178), at(182)]).toEqual([0, sum(bring(1), (id) => DEFS[id].metal)]);
+  });
 
   test("says that it was against waves, what came in each and where, and none of their orders", () => {
     const [head, ...rest] = lines() as [Extract<Line, { e: "match" }>, ...Line[]], came = rest.filter((l) => l.e === "wave");
@@ -196,6 +226,7 @@ describe("a model that holds out", () => {
       expect(b).toContain(`Waves of enemies come in from ${at.join(" and ")}: the first after 3 minutes, and then one every minute, `); expect(b).toContain("what counts is how many waves the side has held by then: one is held when the next comes");
       for (const not of ["estroy the enemy commander", "enemy commander is destroyed", "Enemy base starts at", "Both sides begin", "away from the enemy", "taunt", "their factories", "factories of the enemy", "where to attack", "attack when it can win", "keep attacking when you are ahead", "opponent"]) expect([not, b.includes(not)]).toEqual([not, false]);
     }
+    expect(all[1]).toContain("decide what the side goes for, where to meet the next wave, what the metal goes to first");
     const some = ROLES.slice(0, 2); expect([howToTell(some).includes("factories of the enemy"), howToTell(some, true).includes("follow the next wave")]).toEqual([true, true]);
   });
 
@@ -233,9 +264,9 @@ describe("the page", () => {
 
   test("nowhere says that a wave comes by air, for more than half of such a wave walks", async () => {
     const read = (f: string) => Bun.file(new URL(`../${f}`, import.meta.url)).text(), army = bring(5), up = army.filter(([id]) => DEFS[id].cls === "air").reduce((n, [, k]) => n + k, 0), all = army.reduce((n, [, k]) => n + k, 0), giants = (n: number) => Object.fromEntries(bring(n));
-    expect(up / all).toBeLessThan(0.5);
+    expect(up / all).toBeLessThan(0.5); for (const n of [5, 15, 25]) { const metal = (air: boolean) => sum(bring(n).filter(([id]) => !air || DEFS[id].cls === "air"), (id) => DEFS[id].metal), part = metal(true) / metal(false); expect([n, part > 0.4, part < 0.5]).toEqual([n, true, true]); }
     for (const f of ["src/main.ts", "src/ui/waves.ts", "src/llm/brief.ts", "src/llm/commander.ts", "README.md"]) expect([f, /come[s]? by air|"by air|"By air/.test(await read(f))]).toEqual([f, false]);
-    expect(await read("README.md")).toContain(`${giants(10).fenrir} Fenrir in wave 10 and ${giants(20).jotun} Jotuns in wave 20`); expect(buildBrief(hold(), 0, "")).toContain("Waves 5, 15, 25 and so on bring aircraft as well, ");
+    expect(await read("README.md")).toContain(`${giants(10).fenrir} Fenrir in wave 10 and ${giants(20).jotun} Jotuns in wave 20`); expect(await read("README.md")).toContain(" bring aircraft, for almost half their metal."); expect(await read("src/main.ts")).toContain(", each worth more than the last."); expect(buildBrief(hold(), 0, "")).toContain("Waves 5, 15, 25 and so on bring aircraft as well, ");
   });
 
   test("keeps the best for each map, size, start and number of corners, and never a worse one", () => {

@@ -699,3 +699,11 @@ test("a match against waves counts down below the clock, tells of each wave with
   s.waves!.n = 4; s.over = { winner: 1 } as Sim["over"]; h.draw(); expect(says()).toEqual(["Held 3 waves", "", ""]);
   await panel(new Sim(7, [{ name: "A" }, { name: "B" }]), []); expect($("wave").hidden).toBe(true);
 });
+
+test("the minimap has a triangle where each of the waves comes from, also under the fog, and none in a match of two sides", async () => {
+  for (const ways of [undefined, 1, 3] as const) {
+    const s = new Sim(7, [{ name: "You" }, { name: "The waves" }], "normal", "economy", ways), h = await panel(s, []), tips: number[][] = [], k = 400 / s.map.size.world;
+    (h.hud as unknown as { mini: object }).mini = new Proxy({}, { get: (_, f) => (f === "moveTo" ? (x: number, y: number) => tips.push([x, y]) : () => {}), set: () => true });
+    h.draw(); expect([ways, tips]).toEqual([ways, (s.waves?.doors ?? []).map((d) => [d.x * k, d.z * k + 9])]);
+  }
+});
