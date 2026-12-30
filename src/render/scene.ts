@@ -185,7 +185,7 @@ export class Scene3D {
   /** see `draw` in `Frame` */
   private haze = new THREE.Vector2();
   private icons = new Sprites("icons", 2600);
-  private bars = new Sprites("bars", 900);
+  private bars = new Sprites("bars", 1600);
   private rings: Rings;
   private lines = new Lines(30000);
   private fogVersion = -1;

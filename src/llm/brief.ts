@@ -25,11 +25,12 @@ export const saying = (sim: Sim): string => (sim.waves ? "optional short remark 
 /** What any model that gives orders has to know of the game, whatever it leads. It stays the same for the whole match.
  * @param jarl, your what the unit of type commander is called, and the word before it: "your commander" of a general is whoever leads it */
 export function briefParts(sim: Sim, me: number, jarl = "commander", your = "your"): Record<"economy" | "units" | "map" | "orders", string> & { tips: Tip[] } {
-  const units = DEF_IDS.map((id) => {
+  const units = DEF_IDS.filter((id) => sim.waves || !DEFS[id].horde).map((id) => {
     const d = DEFS[id], w = d.weapon;
     const bits = [`${d.metal}M ${d.energy}E`, `hp ${d.hp}`];
     if (d.speed) bits.push(`speed ${d.speed}`);
     if (w) bits.push(`range ${w.range}${w.minRange ? ` (min ${w.minRange})` : ""}`, `dps ${Math.round(w.damage / w.reload)} vs ${w.hits}${w.toUnits ? `, but only ${Math.round(w.toUnits / w.reload)} vs units and commanders` : ""}`);
+    if (sim.waves && (d.horde || d.cls === "air")) bits.push("leaves no wreck");
     return `- ${id}: ${d.role}. ${d.from ? `Upgrade of ${d.from}, at this price. ` : ""}${bits.join(", ")}`;
   }).join("\n");
   const factories = DEF_IDS.filter((id) => DEFS[id].cls === "building" && DEFS[id].build).map((id) => `${id} makes: ${DEFS[id].build!.options.filter((o) => !DEFS[o].from).join(", ")}.`).join(" ");

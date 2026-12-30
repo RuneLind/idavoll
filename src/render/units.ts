@@ -650,6 +650,41 @@ export const units: Partial<Record<DefId, Plan>> = {
     },
   },
 
+  // A dead warrior of old iron, bent forward, with an axe that glows. It has few parts, because hundreds are on the screen at once.
+  draugr: {
+    ty: 4.6,
+    body: (k) => {
+      k.prism([[-1.1, 3.7], [1, 3.7], [1.3, 4.5], [-1.2, 4.8]], 2.3, 0, 0, 0, DARK).axle(0.62, 3.1, 0, 4.2, 0, IRON, { skin: PLAIN }).box(1.3, 1.5, 0.24, 0, 3.6, 1.05, RUST, { ...M, rx: -0.12, taper: [0.8, 1] });
+    },
+    turret: (k) => {
+      // ribs of iron over a light that has not gone out
+      k.prism([[-1.3, 0], [0.8, 0], [2, 1.9], [1.2, 2.7], [-0.9, 2.5], [-1.7, 1.3]], 2.6, 0, 0, 0, RUST, { lean: [0.2, 0] }).box(1.1, 0.8, 0.3, 0, 1.2, 1.45, WHITE, { ...shine(1.6, 1), rx: -0.5 });
+      // a torn cloak in the colour of its side
+      const cloak = { ...TEAM, bevel: 0.06 };
+      k.box(2.9, 0.3, 1.5, 0, 2.95, -0.35, "#c4c4c4", { ...cloak, rx: -0.25 }); for (const [x, w, h, a] of [[-1.05, 0.9, 3.3, 0.5], [-0.05, 1, 4.1, 0.42], [1, 0.85, 2.7, 0.55]] as const) k.box(w, h, 0.18, x, 3 - h * 0.45, -1.15 - h * 0.2, "#a2a2a2", { ...cloak, rx: a, taper: [1.25, 1] });
+      // a helmet with horns, and two eyes
+      k.at(0, 3.1, 1.7, (h) => {
+        h.lathe([[0, -0.5], [0.85, -0.5], [0.95, 0.2], [0.7, 0.95], [0, 1.35]], 0, 0, 0, IRON, { skin: PLAIN }).box(1.2, 0.5, 0.5, 0, -0.55, 0.45, DARK, M);
+        h.both((b) => b.box(0.34, 0.26, 0.2, 0.38, 0.02, 0.86, "#7dffd2", { ...SP, glow: 2.4 }).lathe([[0, 0], [0.26, 0], [0.16, 0.8], [0, 1.5]], 0.75, 0.55, 0, PALE, { ...M, rz: -0.6 }));
+      });
+      // the right arm with the axe, that strikes forwards
+      const blow = kick(-1.5);
+      k.box(1, 1.1, 1.2, -2.05, 2.2, 0.3, WHITE, { ...TEAM, rz: 0.2 }).rod([-2.2, 1.9, 0.5], [-2.3, 0.7, 2.1], 0.34, IRON, blow).rod([-2.3, -0.2, 1.4], [-2.3, 2.5, 4], 0.17, DARK, blow);
+      k.prism([[3.4, 2.9], [3.7, 2], [4.9, 1.2], [4.9, 3.6], [3.9, 3.3]], 0.26, -2.3, 0, 0, STEEL, { ...M, ...blow }).prism([[4.85, 1.1], [5.1, 1.4], [5.1, 3.4], [4.85, 3.7]], 0.2, -2.3, 0, 0, "#7dffd2", { ...S, glow: 1.8, ...blow });
+      // the left one holds a round shield
+      k.rod([2, 2.2, 0.3], [2.5, 1, 1.5], 0.34, IRON).lathe([[0, 0], [1.45, 0], [1.45, 0.2], [0.45, 0.36], [0.4, 0.6], [0, 0.6]], 2.5, 1.1, 1.8, "#b8b8b8", { ...TEAM, ...FORE }).lathe([[0, 0], [0.5, 0], [0.4, 0.4], [0, 0.55]], 2.5, 1.1, 2.1, IRON, { ...FORE, skin: PLAIN, lod: 1 });
+      k.muzzle(-2.3, 2.4, 5.1);
+    },
+    legs: {
+      hips: [[1.15, 4.3, 0], [-1.15, 4.3, 0]], thigh: 2.4, shin: 2.6, ankle: 0.6, bend: 1, rest: [[1.4, 0], [-1.4, 0]], stride: 6.3, pace: 0.3, print: [0.9, 1.4], shade: 1.5, lift: 1.3, bob: 0.3,
+      parts: {
+        thigh: (k) => k.box(0.95, 2.5, 1.1, 0, -1.15, 0, RUST, { taper: 1.2 }).axle(0.5, 1.15, 0, -2.4, 0, IRON, { skin: PLAIN }),
+        shin: (k) => k.prism([[-0.4, -2.6], [0.4, -2.6], [0.75, -0.9], [0.5, 0.1], [-0.5, 0.1], [-0.6, -1]], 0.9, 0, 0, 0, IRON).box(0.6, 0.9, 0.2, 0, -0.5, 0.72, STEEL, SP),
+        foot: (k) => k.prism([[-0.7, -0.6], [1.5, -0.6], [1.5, -0.35], [0.4, 0.2], [-0.6, 0.2]], 1.1, 0, 0, 0, DARK).box(0.8, 0.3, 0.4, 0, -0.35, 1.5, STEEL, SP),
+      },
+    },
+  },
+
   fenrir: {
     ty: 25.5, tz: 9.5, ends: [{ on: "turret", y: 7, z: 11, r: 10.5 }, { on: "turret", y: 3, z: 1, r: 8 }, { on: "body", y: 21, z: -14, r: 10 }, { on: "body", y: 20.5, z: -25, r: 8.5 }],
     body: (k) => {

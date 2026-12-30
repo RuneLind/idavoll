@@ -52,7 +52,7 @@ export interface Projectile {
 /** Things the renderer and the sound react to. Drained every frame. */
 export type Fx =
   | { k: "beam"; by: number; owner: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; big: number }
-  | { k: "muzzle"; by: number; kind: WeaponKind; x: number; y: number; z: number; big: number }
+  | { k: "muzzle"; by: number; kind: WeaponKind; /** of an axe: where it strikes */ x: number; y: number; z: number; big: number }
   | { k: "boom"; x: number; y: number; z: number; big: number; /** whose end it is. That side sees it, although the fog may have closed over the place since */ owner?: number }
   | { k: "done"; owner: number; x: number; z: number; def: DefId };
 
@@ -1098,6 +1098,12 @@ export class Sim {
     const x = u.x + sin * r * 1.2, z = u.z + cos * r * 1.2;
     const y = u.y + (u.def.cls === "air" ? 0 : u.def.height * 0.8), ty = v.y + v.def.height * 0.45;
     const big = Math.min(2.2, 0.35 + w.damage / 260);
+    if (w.kind === "axe") { // at the edge of what it strikes, which of a building is that of its square, but never behind itself
+      const dx = u.x - v.x, dz = u.z - v.z, d = dist(dx, dz), { size, radius } = v.def, out = size ? ((size * CELL) / 2) * (d / Math.max(Math.abs(dx), Math.abs(dz))) : radius * 1.25;
+      const k = d ? Math.min(out, Math.max(0, d - r)) / d : 0, sx = v.x + dx * k, sz = v.z + dz * k;
+      this.fx.push({ k: "muzzle", by: u.id, kind: w.kind, x: sx, y: Math.max(this.height(sx, sz) + 2, Math.min(y, ty)), z: sz, big });
+      return this.hurt(v, w.damage, u.owner, u);
+    }
     this.fx.push({ k: "muzzle", by: u.id, kind: w.kind, x, y, z, big });
     if (w.kind === "laser") {
       this.fx.push({ k: "beam", by: u.id, owner: u.owner, x0: x, y0: y, z0: z, x1: v.x, y1: ty, z1: v.z, big });
@@ -1192,7 +1198,7 @@ export class Sim {
       if (this.detects(by, v)) this.tell(by, "killed", v, `destroyed enemy ${v.def.id}`);
     }
     const metal = worth(v.def) * WRECK_SHARE * v.progress;
-    if (v.def.cls !== "air" && !isCommander(v.def) && metal >= 12) {
+    if (v.def.cls !== "air" && !isCommander(v.def) && !v.def.horde && metal >= 12) {
       const id = this.nextId++;
       this.wrecks.set(id, { id, def: v.def, x: v.x, z: v.z, heading: v.heading, metal, full: metal });
     }

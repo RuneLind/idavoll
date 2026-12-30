@@ -75,9 +75,15 @@ describe("where shots start", () => {
     for (const id of armed) {
       const g = model(id).turret!, [info, move] = [g.getAttribute("info"), g.getAttribute("move")], tips = g.userData.tips as unknown[], moves = new Set<string>();
       for (let i = 0; i < info.count; i++) if (info.getW(i) === KICK) moves.add([move.getX(i) >= 0.4, Math.sign(move.getY(i)), Math.round(move.getZ(i) * 100) / 100].join());
-      if (id === "flak" || id === "heavy_flak" || id === "aa_tower") expect([id, moves.size]).toEqual([id, 0]); // rockets leave their box as it is. The lower jaw of Fenrir drops
-      else expect([id, [...moves].sort()]).toEqual([id, [...(id === "fenrir" ? [[true, 0, 1.57]] : []), ...(tips.length === 1 ? [[true, 0, UP[id] ?? 0]] : [[true, 1, 0], [true, -1, 0]])].map((m) => m.join()).sort()]);
+      if (id === "flak" || id === "heavy_flak" || id === "aa_tower") expect([id, moves.size]).toEqual([id, 0]); // rockets leave their box as it is. The lower jaw of Fenrir drops, and the axe of a Draugr strikes forwards
+      else expect([id, [...moves].sort()]).toEqual([id, [...(id === "fenrir" ? [[true, 0, 1.57]] : []), ...(tips.length === 1 ? [[id !== "draugr", 0, UP[id] ?? 0]] : [[true, 1, 0], [true, -1, 0]])].map((m) => m.join()).sort()]);
     }
+  });
+
+  test("a Draugr has the axe in its right hand, and that arm strikes", () => { // it looks along z, with x to its left
+    const g = model("draugr").turret!, [tip] = g.userData.tips as { x: number; z: number }[], at = g.getAttribute("position"), info = g.getAttribute("info"), all = Array.from({ length: at.count }, (_, i) => ({ x: at.getX(i), y: at.getY(i), z: at.getZ(i), moves: info.getW(i) === KICK })), arm = all.filter((p) => p.moves);
+    expect([tip!.x < 0, tip!.z > 0, arm.length > 0, arm.every((p) => p.x < -1.5), Math.max(...arm.map((p) => p.z)) > 5]).toEqual([true, true, true, true, true]);
+    const shield = all.filter((p) => !p.moves && p.z > 1.7 && p.y < 2 && Math.abs(p.x) > 1.8); expect([shield.length > 0, shield.every((p) => p.x > 0)]).toEqual([true, true]);
   });
 
   test("a beam starts in the flash right before it, and without one at the gun of its own unit", () => {

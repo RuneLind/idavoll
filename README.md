@@ -70,6 +70,7 @@ One zoom goes all the way from a single tank to the whole map, where units turn 
 | **Fafnir** | slow, heavy bomber that breaks buildings but does little to units |
 | **Jotun** | an enormous, slow walker that breaks bases |
 | **Fenrir** | a smaller, cheaper and faster giant on four legs. One beats Berserks of the same price, but Huskarls with Ulls behind them stop it |
+| **Draugr** | a dead warrior with an axe, that nobody can make. It only comes in [waves](#hold-the-line), by the hundred |
 
 Land, units and sounds are all made in code. The game has no image, model or sound files.
 
@@ -80,16 +81,18 @@ Choose "Hold the line" at the top of the start screen, and there is no enemy bas
 ![The start screen with "Hold the line" chosen, and the place that the waves come from on the map](docs/images/hold-menu.jpg)
 
 - The first wave comes after three minutes, and then one every minute, also when the last one is not beaten.
-- Each wave is worth more metal than the one before: 200 in the first, about 3,000 in the fifth and about 10,000 in the tenth. At most 1,000 of them are on the map: when there is no room for a whole wave, the cheapest stay away.
-- Waves 5, 15, 25 and so on bring aircraft, for almost half their metal. Every tenth brings giants: 1 Fenrir in wave 10 and 6 Jotuns in wave 20.
+- Each wave is worth more metal than the one before: 200 in the first, about 3,000 in the fifth and about 10,000 in the tenth.
+- Half the metal of an ordinary wave is Draugrs: 3 in the first, 35 in the fourth and more than 100 in the eighth. For the same metal they beat laser towers and Ulvs, and lose to Huskarls and bastions. They leave no wrecks.
+- At most 1,000 of them are on the map. When there is no room for a whole wave, it has fewer Draugrs and more of the heavier ones. If that is not enough, the cheapest stay away.
+- Waves 5, 15, 25 and so on bring aircraft, for almost half their metal. No Draugrs come with them. Every tenth brings giants: 1 Fenrir in wave 10 and 6 Jotuns in wave 20.
 - They come from the corner farthest from you, or from two or three corners if you choose that. An orange triangle on the minimap shows where.
 - A panel below the clock counts down to the next wave and says what it brings, so that you have a minute to build against it. It turns red for the last ten seconds.
 - A closed ring of buildings does not keep them out: those who find no way in break one.
 - You, the script or an LLM can hold the base, and your generals can help you.
 
-![Wave 11 comes in among the burning wrecks of those before it, and meets an army that waits for it](docs/images/hold-wave.jpg)
+![A Fenrir stands among burning buildings after wave 11 has come, and more than a hundred Draugrs follow it](docs/images/hold-wave.jpg)
 
-The page keeps your best on each map, for each size, start and number of corners, also when you quit before the end. A script that plays at the level "normal" holds about 11 waves with a small economy, and "hard" about 16.
+The page keeps your best on each map, for each size, start and number of corners, also when you quit before the end. A script that plays at the level "normal" holds about 8 waves with a small economy, and "hard" about 16.
 
 ## Tech tree
 

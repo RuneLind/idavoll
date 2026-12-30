@@ -3,7 +3,7 @@ import type { Fx, News, Sim } from "../sim/sim.ts";
 import { building, inSight } from "../render/sight.ts";
 
 export type SoundId =
-  | "zap" | "lance" | "cannon" | "howitzer" | "rocket" | "bombs" | "overcharge"
+  | "zap" | "chop" | "lance" | "cannon" | "howitzer" | "rocket" | "bombs" | "overcharge"
   | "hit" | "blast" | "collapse" | "doom"
   | "built" | "ready" | "select" | "order" | "refused" | "place"
   | "alarm" | "warning" | "won" | "lost";
@@ -45,7 +45,7 @@ const side = (ear: Ear, x: number, z: number) => clamp(((x - ear.x) * Math.cos(e
 export const falloff = (d: number): number => 1 / (1 + (d / 280) ** 1.6);
 
 const SHOT: Record<WeaponKind, { id: SoundId; gain: number }> = {
-  laser: { id: "zap", gain: 0.3 }, shell: { id: "cannon", gain: 0.55 }, arty: { id: "howitzer", gain: 0.8 },
+  laser: { id: "zap", gain: 0.3 }, axe: { id: "chop", gain: 0.34 }, shell: { id: "cannon", gain: 0.55 }, arty: { id: "howitzer", gain: 0.8 },
   missile: { id: "rocket", gain: 0.4 }, bomb: { id: "bombs", gain: 0.3 },
 };
 
@@ -122,7 +122,7 @@ export const underFire = (sim: Sim, me: number, tick: number): boolean => (sim.c
 export const AGAIN: Partial<Record<SoundId, number>> = { alarm: 10, warning: 12, built: 0.25, refused: 0.15, select: 0.04, order: 0.06, place: 0.06 };
 
 /** How many of a kind may sound at once. A few carry a battle; more only blur it. */
-const OF_A_KIND: Partial<Record<SoundId, number>> = { zap: 6, cannon: 6, howitzer: 5, rocket: 5, hit: 6, blast: 6, collapse: 4, lance: 4, bombs: 3 };
+const OF_A_KIND: Partial<Record<SoundId, number>> = { zap: 6, chop: 5, cannon: 6, howitzer: 5, rocket: 5, hit: 6, blast: 6, collapse: 4, lance: 4, bombs: 3 };
 
 /** Keeps the number of sounds down. When it is full, only a clearly louder sound gets in, in the place of the quietest. */
 export class Voices {

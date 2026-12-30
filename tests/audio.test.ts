@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { Voices, alertFor, falloff, fresh, listen, underFire, workshop, type Cue, type Ear } from "../src/audio/mix.ts";
 import { RATE, RECIPES, render } from "../src/audio/synth.ts";
-import { DEF_IDS } from "../src/sim/defs.ts";
+import { DEF_IDS, type WeaponKind } from "../src/sim/defs.ts";
 import { Rng } from "../src/sim/rng.ts";
 import { Sim, type Fx } from "../src/sim/sim.ts";
 
 const duel = () => { const s = new Sim(7, [{ name: "a" }, { name: "b" }]); s.step(); s.fx.length = 0; return s; };
 const ear = (x: number, z: number, dist = 260): Ear => ({ x, z, dist, wide: dist * 0.7, turn: 0 });
 const hear = (s: Sim, e: Ear, fx: Fx[], viewer = 0): Cue[] => { s.fx = fx; return listen(s, viewer, e, new Rng(1).next.bind(new Rng(1))); };
-const shot = (x: number, z: number, kind: "laser" | "shell" | "arty" | "missile" | "bomb" = "shell", big = 0.72): Fx => ({ k: "muzzle", by: 0, kind, x, y: 0, z, big });
+const shot = (x: number, z: number, kind: WeaponKind = "shell", big = 0.72): Fx => ({ k: "muzzle", by: 0, kind, x, y: 0, z, big });
 const boom = (x: number, z: number, big: number): Fx => ({ k: "boom", x, y: 0, z, big });
 
 describe("what is heard", () => {
@@ -22,6 +22,7 @@ describe("what is heard", () => {
     expect(id(shot(b.x, b.z, "arty"))).toEqual(["howitzer"]);
     expect(id(shot(b.x, b.z, "missile"))).toEqual(["rocket"]);
     expect(id(shot(b.x, b.z, "bomb"))).toEqual(["bombs"]);
+    expect(id(shot(b.x, b.z, "axe"))).toEqual(["chop"]);
     expect([0.5, 1.3, 2.6, 7].flatMap((big) => id(boom(b.x, b.z, big)))).toEqual(["hit", "blast", "collapse", "doom"]);
     const beam = (big: number): Fx => ({ k: "beam", by: 0, owner: 0, x0: b.x, y0: 0, z0: b.z, x1: b.x + 50, y1: 0, z1: b.z, big });
     expect(id(beam(4))).toEqual(["overcharge"]);
@@ -50,7 +51,7 @@ describe("what is heard", () => {
   });
 
   test("the whole map in view: only big explosions", () => {
-    const all: Fx[] = [shot(b.x, b.z, "laser"), shot(b.x, b.z, "laser", 2.2), shot(b.x, b.z), shot(b.x, b.z, "arty"), shot(b.x, b.z, "missile"), shot(b.x, b.z, "bomb", 1.6), boom(b.x, b.z, 0.5), boom(b.x, b.z, 1.4), { k: "done", owner: 0, x: b.x, z: b.z, def: "tank" }];
+    const all: Fx[] = [shot(b.x, b.z, "laser"), shot(b.x, b.z, "axe"), shot(b.x, b.z, "laser", 2.2), shot(b.x, b.z), shot(b.x, b.z, "arty"), shot(b.x, b.z, "missile"), shot(b.x, b.z, "bomb", 1.6), boom(b.x, b.z, 0.5), boom(b.x, b.z, 1.4), { k: "done", owner: 0, x: b.x, z: b.z, def: "tank" }];
     expect(hear(s, far, all)).toEqual([]);
     expect(hear(s, far, [...all, boom(b.x, b.z, 3.05)]).map((c) => c.id)).toEqual(["collapse"]);
     expect(id(boom(b.x, b.z, 7), far)).toEqual(["doom"]);

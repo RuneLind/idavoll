@@ -11,7 +11,7 @@ import { glance } from "../src/record/glance.ts";
 import { readLog, waysOf, type Line } from "../src/record/log.ts";
 import type { Recorder } from "../src/record/recorder.ts";
 import { lifeOf, tell } from "../src/record/story.ts";
-import { DEFS, type DefId, type OutsetName, type SizeName } from "../src/sim/defs.ts";
+import { DEFS, DEF_IDS, type DefId, type OutsetName, type SizeName } from "../src/sim/defs.ts";
 import { INF } from "../src/sim/nav.ts";
 import { Sim } from "../src/sim/sim.ts";
 import { RULES, WAYS, bring, byAir, doors, isWays, metalOf, special, withGiants, type Ways } from "../src/sim/waves.ts";
@@ -41,8 +41,17 @@ describe("what a wave brings", () => {
     expect([has("flak"), has("heavy_flak").includes(11), has("flak").includes(5)]).toEqual([[3, 4, 6, 7, 8, 9, 10], true, false]);
   });
 
-  test("is no more than there is room for, and then the cheapest stay away", () => {
-    for (const n of [4, 10, 15, 30]) for (const room of [0, 1, 7, 40]) expect([n, room, sum(bring(n, room))]).toEqual([n, room, Math.min(room, sum(bring(n, Infinity)))]);
+  test("is half Draugrs by metal, after the giants and but for the waves by air", () => {
+    const count = (n: number) => Object.fromEntries(bring(n)) as Partial<Record<DefId, number>>;
+    expect([1, 4, 8, 10, 18, 20].map((n) => count(n).draugr)).toEqual([3, 35, 114, 109, 604, 354]); expect(count(1)).toEqual({ draugr: 3, raider: 1 }); expect([count(10).fenrir, count(20).jotun, count(5).draugr]).toEqual([1, 6, undefined]);
+  });
+
+  test("when there is no room comes as fewer and heavier ones for the same metal, and when there is none for those, the cheapest stay away", () => {
+    const metal = (some: [DefId, number][]) => sum(some, (id) => DEFS[id].metal);
+    for (let n = 1; n <= 60; n++) for (const room of [0, 1, 7, 40, 150, 400, 999, 1000]) { // it is either what the rule says it is worth, or as many as there is room for
+      const some = bring(n, room), full = sum(some) === room, worth = Math.abs(metal(some) - metalOf(n)) <= Math.max(150, metalOf(n) * 0.12); expect([n, room, sum(some) <= room, full || worth]).toEqual([n, room, true, true]);
+    }
+    for (const [n, room] of [[8, 100], [18, 400], [18, 1000], [22, 1000], [28, 1000], [29, 1000]] as const) expect([n, room, sum(bring(n, room)) > room * 0.6, sum(bring(n, room)) <= room, Math.abs(metal(bring(n, room)) - metalOf(n)) < metalOf(n) * 0.03]).toEqual([n, room, true, true, true]);
     expect(bring(10, 1)).toEqual([["fenrir", 1]]);
     expect(bring(12, 5).every(([id]) => DEFS[id].metal >= DEFS.heavy_flak.metal)).toBe(true);
     expect(bring(4, -3)).toEqual([]);
@@ -155,6 +164,12 @@ describe("those who come", () => {
     expect(s.waves!.coming).toEqual([["raider", 1]]); s.spawn("raider", 1, d.x, d.z, 1); expect(s.waves!.coming).toEqual([]);
   });
 
+  test("as Draugrs leave no wreck, and nobody can make one", () => {
+    const s = hold(), b = s.commander(0)!, wrecks = (id: DefId) => { const n = s.wrecks.size; s["kill"](s.spawn(id, 1, b.x + 100, b.z, 1), 0); return s.wrecks.size - n; };
+    expect([wrecks("draugr"), wrecks("raider")]).toEqual([0, 1]);
+    const at = s.findPlacement("land_factory", b.x + 90, b.z)!, f = s.spawn("land_factory", 0, at.x, at.z, 1); s.issue(0, { c: "produce", factory: f.id, def: "draugr", count: 1 }); expect(f.queue).toEqual([]);
+  });
+
   test("go on to the next building when they have nothing to do", () => {
     const s = hold(), far = (v: { x: number; z: number }) => Math.hypot(v.x - u!.x, v.z - u!.z); run(s, 1801); const [u] = theirs(s); u!.orders = []; u!.target = 0;
     const [near] = s.units.filter((v) => v.owner === 0 && v.def.cls === "building").sort((a, b) => far(a) - far(b)); run(s, 1851); expect(u!.orders[0]).toMatchObject({ t: "attackMove", x: near!.x, z: near!.z });
@@ -168,7 +183,7 @@ describe("those who come", () => {
   test("and have something to shoot at stay when it is within range, and walk on when they only see it", () => {
     const { range } = DEFS.raider.weapon!, { vision } = DEFS.raider; expect(range + 60).toBeLessThan(vision);
     for (const [off, t] of [[60, "attackMove"], [range + 40, "move"]] as const) {
-      const s = hold(); run(s, 1999); const [u] = theirs(s), cage = { x: u!.x, z: u!.z }; let mark: Sim["units"][number] | undefined;
+      const s = hold(); run(s, 1999); const u = theirs(s).find((v) => v.def.id === "raider"), cage = { x: u!.x, z: u!.z }; let mark: Sim["units"][number] | undefined;
       s["raise"]("silo", 0, cage.x + off, cage.z, 1); mark = s.units.at(-1)!;
       run(s, 2202, () => { u!.x = cage.x; u!.z = cage.z; mark!.hp = mark!.def.hp; if (s.tick === 2199) u!.target = mark!.id; });
       expect([off, u!.orders[0]?.t]).toEqual([off, t]);
@@ -228,6 +243,11 @@ describe("a model that holds out", () => {
     }
     expect(all[1]).toContain("decide what the side goes for, where to meet the next wave, what the metal goes to first");
     const some = ROLES.slice(0, 2); expect([howToTell(some).includes("factories of the enemy"), howToTell(some, true).includes("follow the next wave")]).toEqual([true, true]);
+  });
+
+  test("knows what a Draugr is, which a model in a match with two bases is not told of", () => {
+    for (const b of all) expect(b.split("\n").find((l) => l.startsWith("- draugr: "))).toMatch(/^- draugr: attacker that only comes in waves.*, leaves no wreck$/); for (const b of all) expect(b.split("\n").filter((l) => l.endsWith(", leaves no wreck")).map((l) => l.match(/^- (\w+):/)![1]!)).toEqual(DEF_IDS.filter((id) => id === "draugr" || DEFS[id].cls === "air"));
+    const duel = new Sim(7, [{ name: "A" }, { name: "B" }]); for (const b of [buildBrief(duel, 0, ""), ...ROLES.map((r) => roleBrief(duel, 0, r, ROLES, null, ""))]) expect(b).not.toContain("draugr");
   });
 
   test("gets the last wave and the next in its report", () => {

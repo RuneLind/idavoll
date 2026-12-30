@@ -86,7 +86,7 @@ describe("models", () => {
     }
   });
 
-  const WALK: DefId[] = ["commander", "commander_2", "jotun", "fenrir"];
+  const WALK: DefId[] = ["commander", "commander_2", "jotun", "fenrir", "draugr"];
   test("whatever drives leaves tracks inside its own width, and whatever walks does not", () => {
     for (const id of ids) {
       const t = model(id).body.userData.track as [number, number] | null;

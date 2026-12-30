@@ -34,7 +34,7 @@ export interface Head { format: number; seed: number; /** edge of the map in uni
 
 const ORDERS = ["move", "attackMove", "patrol", "attack", "guard", "repair", "overcharge", "reclaim", "build", "hold"] as const; // a new one goes last: a recording has their places in this list
 const JOBS = [null, "site", "repair", "factory", "reclaim"] as const;
-const SHOTS = ["laser", "shell", "arty", "missile", "bomb"] as const;
+export const SHOTS = ["laser", "shell", "arty", "missile", "bomb", "axe"] as const; // a recording has their numbers, so a new one goes last
 
 /** The numbers kept of a unit. What changes most stands first, and then what changed takes one byte to tell. */
 const SLOTS = ["x", "z", "heading", "turret", "y", "hp", "progress", "makingProgress", "target", "lastHit", "job", "jobId", "making", "type", "repeat", "rally", "rallyX", "rallyZ"] as const;

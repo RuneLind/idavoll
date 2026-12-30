@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { BIG_WORKS, DEFS, DEF_IDS, type DefId } from "../src/sim/defs.ts";
+import { BIG_WORKS, DEFS, DEF_IDS as ALL, type DefId } from "../src/sim/defs.ts";
 import { Sim } from "../src/sim/sim.ts";
 import type { Side, Tree } from "../src/ui/tree.ts";
 import { Doc, El } from "./page.ts";
@@ -8,6 +8,9 @@ const doc = new Doc();
 let tree: typeof import("../src/ui/tree.ts");
 beforeAll(async () => { Object.assign(globalThis, { document: doc }); tree = await import("../src/ui/tree.ts"); });
 afterAll(() => { delete (globalThis as { document?: unknown }).document; }); // other test files share this process
+
+/** All that somebody can make, and the commander. */
+const DEF_IDS = ALL.filter((id) => !DEFS[id].horde);
 
 describe("the way to each thing", () => {
   test("everything in the table can be got to, one step after the other, each made by the one before it", () => {
@@ -70,6 +73,11 @@ describe("the dialog", () => {
     const columns = box.querySelectorAll(".level").map((e) => [e.textContent, edges(e)] as const);
     expect(columns.map(([name]) => name)).toEqual(["Level 1", "Level 2", "Level 3"]);
     for (const id of DEF_IDS) if (id !== "commander") { const [x, , r] = edges(tile(id)); expect([id, columns.filter(([, c]) => x >= c[0] && r <= c[2]).map(([name]) => name)]).toEqual([id, [`Level ${DEFS[id].level}`]]); }
+  });
+
+  test("what nobody can make has no tile, and with one of those selected the dialog shows what was looked at last", () => {
+    expect([ALL.filter((id) => DEFS[id].horde), tree.makersOf("draugr")]).toEqual([["draugr"], []]);
+    const { box, t, about } = open(null, "tank"); box.close(); t.toggle("#3fa9dc", null, "draugr"); expect([box.open, about().startsWith(DEFS.tank.name)]).toEqual([true, true]);
   });
 
   test("a line leads into each thing from who makes it, and goes through no other tile", () => {
