@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, Menu, session, shell } from "electron";
 import { spawn, type ChildProcess } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { Crash } from "./crash.ts";
 import { serverEnv, whyNot } from "./env.ts";
 import { leaveInOrder } from "./leave.ts";
 
@@ -21,7 +22,7 @@ function serve(): Promise<void> {
     p.on("error", no);
     p.on("close", (code) => { // when all it said is here too
       no(new Error(whyNot(said, PORT, code)));
-      if (win && !leaving) void dialog.showMessageBox(win, { type: "warning", message: "The game's server has stopped", detail: "You can play on against the script. Models and recordings are back when you open Idavoll again." });
+      if (win && !leaving && !crash.open) void dialog.showMessageBox(win, { type: "warning", message: "The game's server has stopped", detail: "You can play on against the script. Models and recordings are back when you open Idavoll again." });
     });
   });
 }
@@ -42,14 +43,17 @@ async function leave(): Promise<void> {
   app.exit();
 }
 
-/** The page is gone. The menu can only come back while there is a server to load it from. */
-async function crashed(w: BrowserWindow): Promise<void> {
-  const buttons = server?.exitCode === null && server.signalCode === null ? ["Quit", "Back to the menu"] : ["Quit"];
-  const { response } = await dialog.showMessageBox(w, { type: "warning", message: "The game has crashed", detail: "If a match was running, it is lost. What was saved of its recording is kept.", buttons, defaultId: buttons.length - 1 });
-  if (leaving) return;
-  if (!response) return leave();
-  await w.loadURL(HOME).catch(() => { if (!leaving) void crashed(w); }); // the server can be gone by now
-}
+const crash = new Crash({
+  async ask(menu) {
+    const buttons = menu ? ["Quit", "Back to the menu"] : ["Quit"];
+    const { response } = await dialog.showMessageBox(win!, { type: "warning", message: "The game has crashed", detail: "If a match was running, it is lost. What was saved of its recording is kept.", buttons, defaultId: buttons.length - 1 });
+    return response ? "menu" : "quit";
+  },
+  load: () => win!.loadURL(HOME),
+  leave,
+  get served() { return server?.exitCode === null && server.signalCode === null; },
+  get leaving() { return leaving; },
+});
 
 /** Without ⌘W and ⌘R, which would end a match. */
 function menu(): Menu {
@@ -65,7 +69,7 @@ function open(): void {
   const { webContents } = win, ours = (url: string) => URL.canParse(url) && new URL(url).origin === HOME;
   webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith("https://")) void shell.openExternal(url); return { action: "deny" }; });
   webContents.on("will-navigate", (e) => { if (!ours(e.url)) e.preventDefault(); });
-  webContents.on("render-process-gone", () => { if (!leaving) void crashed(win!); });
+  webContents.on("render-process-gone", () => void crash.gone());
   win.on("close", (e) => { if (!leaving) { e.preventDefault(); void leave(); } });
   win.once("ready-to-show", () => { win!.maximize(); win!.show(); });
   void win.loadURL(HOME);
