@@ -25,7 +25,7 @@ export const saying = (sim: Sim): string => (sim.waves ? "optional short remark 
 /** What any model that gives orders has to know of the game, whatever it leads. It stays the same for the whole match.
  * @param jarl, your what the unit of type commander is called, and the word before it: "your commander" of a general is whoever leads it */
 export function briefParts(sim: Sim, me: number, jarl = "commander", your = "your"): Record<"economy" | "units" | "map" | "orders", string> & { tips: Tip[] } {
-  const units = DEF_IDS.map((id) => {
+  const units = DEF_IDS.filter((id) => sim.waves || !DEFS[id].horde).map((id) => {
     const d = DEFS[id], w = d.weapon;
     const bits = [`${d.metal}M ${d.energy}E`, `hp ${d.hp}`];
     if (d.speed) bits.push(`speed ${d.speed}`);

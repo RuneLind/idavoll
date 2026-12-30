@@ -49,7 +49,7 @@ export const BARE: OutsetName = "bare";
 export const isOutset = (name: unknown): name is OutsetName => typeof name === "string" && Object.hasOwn(OUTSETS, name);
 
 export type DefId =
-  | "commander" | "commander_2" | "engineer" | "scout" | "raider" | "tank" | "artillery" | "flak" | "mobile_radar" | "heavy_tank" | "sniper" | "engineer_2" | "armed_engineer" | "heavy_flak" | "jotun" | "fenrir"
+  | "commander" | "commander_2" | "engineer" | "scout" | "raider" | "tank" | "artillery" | "flak" | "mobile_radar" | "heavy_tank" | "sniper" | "engineer_2" | "armed_engineer" | "heavy_flak" | "jotun" | "fenrir" | "draugr"
   | "fighter" | "bomber" | "heavy_fighter" | "heavy_bomber"
   | "mex" | "mex_2" | "solar" | "fusion" | "fabricator" | "silo" | "radar" | "radar_2"
   | "land_factory" | "land_factory_2" | "air_factory" | "air_factory_2" | "forge"
@@ -105,6 +105,8 @@ export interface UnitDef {
   /** burns energy to make metal while energy is plentiful */
   convert?: { energy: number; metal: number };
   store?: { metal: number; energy: number };
+  /** nobody can make it: it only comes in waves, and so many that it leaves no wreck */
+  horde?: true;
 }
 
 /** All that a builder can start. The place in this list is the key, so a building has the same one for every builder. */
@@ -206,6 +208,12 @@ const spec: Record<DefId, Spec> = {
     name: "Fenrir", role: "experimental walker: a smaller, cheaper, faster giant",
     cls: "ground", level: 3, metal: 3500, energy: 35000, work: 2800, hp: 15000, radius: 16, height: 30, speed: 44, turn: 2, vision: 240,
     weapon: { kind: "laser", range: 130, damage: 350, reload: 0.7, speed: 0, splash: 22, hits: "ground" },
+  },
+  // for the same metal it beats a laser tower, and loses to a Huskarl and a bastion
+  draugr: {
+    name: "Draugr", role: "attacker that only comes in waves, by the hundred: cheap, fast, and hits hard once it is close",
+    cls: "ground", horde: true, metal: 30, energy: 200, work: 30, hp: 330, radius: 4.5, height: 8, speed: 50, turn: 4, vision: 170,
+    weapon: { kind: "laser", range: 24, damage: 42, reload: 0.9, speed: 0, splash: 0, hits: "ground" },
   },
   fighter: {
     name: "Hugin", role: "air superiority, only hits aircraft",

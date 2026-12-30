@@ -41,8 +41,8 @@ export function ahead(id: DefId, have: Have | null): DefId[] {
 
 const W = 84, H = 60;
 const COL = [0, 124, 224, 324, 424, 564, 664, 764, 904, 1004], ROW = [44, 137, 215, 295, 369, 449];
-/** Where each thing stands: a column and a row, or half way between two rows. The way to the Forge is one straight line. */
-const AT: Record<DefId, [col: number, row: number]> = {
+/** Where each thing stands: a column and a row, or half way between two rows. The way to the Forge is one straight line. What nobody can make has no place. */
+const AT: Record<Exclude<DefId, "draugr">, [col: number, row: number]> = {
   commander: [0, 2.5], commander_2: [5, 3.5],
   solar: [1, 0], silo: [2, 0], fabricator: [3, 0], mex: [4, 0], mex_2: [5, 0], fusion: [7, 0],
   laser_tower: [1, 1], aa_tower: [2, 1], radar: [3, 1], radar_2: [5, 1], bastion: [7, 1],
@@ -50,7 +50,7 @@ const AT: Record<DefId, [col: number, row: number]> = {
   land_factory_2: [5, 2.5], heavy_tank: [6, 2], sniper: [6, 3], heavy_flak: [6, 1], engineer_2: [7, 2.5], armed_engineer: [7, 3.5], forge: [8, 2.5], jotun: [9, 2], fenrir: [9, 3],
   air_factory: [1, 4.5], fighter: [3, 4], bomber: [3, 5], air_factory_2: [5, 4.5], heavy_fighter: [6, 4], heavy_bomber: [6, 5],
 };
-const spot = (id: DefId) => { const [c, r] = AT[id]; return { x: COL[c]!, y: (ROW[Math.floor(r)]! + ROW[Math.ceil(r)]!) / 2 }; };
+const spot = (id: DefId) => { const [c, r] = AT[id as keyof typeof AT]; return { x: COL[c]!, y: (ROW[Math.floor(r)]! + ROW[Math.ceil(r)]!) / 2 }; };
 /** What the commander's lines go to together. */
 const GROUPS: { name: string; ids: DefId[] }[] = [{ name: "Economy", ids: ["solar", "silo", "fabricator", "mex"] }, { name: "Defence and radar", ids: ["laser_tower", "aa_tower", "radar"] }];
 const box = (ids: DefId[]) => { const a = spot(ids[0]!), b = spot(ids.at(-1)!); return { x: a.x - 8, y: a.y - 19, w: b.x + W - a.x + 16, h: H + 25 }; };
@@ -60,8 +60,8 @@ function lines(way: DefId[]): string {
   const all = [...FROM].flatMap(([to, from]) => (from ? [{ from, to, up: !!DEFS[to].from, lit: way.includes(from) && way.includes(to) }] : []));
   // an upgrade is dashed, and lies under the lines to the units
   return `<svg width="100%" height="100%" aria-hidden="true">${all.sort((a, b) => +a.lit - +b.lit || +b.up - +a.up).map(({ from, to, up, lit }) => {
-    const a = spot(from), b = spot(to), y = a.y + H / 2, end = b.y + H / 2, out = a.x + W, gap = (out + COL[AT[from][0] + 1]!) / 2, right = b.x > gap, group = GROUPS.find((g) => g.ids.includes(to));
-    const beside = Math.abs(AT[from][1] - AT[to][1]) === 0.5; // it hangs on the line out of its factory
+    const a = spot(from), b = spot(to), y = a.y + H / 2, end = b.y + H / 2, out = a.x + W, gap = (out + COL[AT[from as keyof typeof AT][0] + 1]!) / 2, right = b.x > gap, group = GROUPS.find((g) => g.ids.includes(to));
+    const beside = Math.abs(AT[from as keyof typeof AT][1] - AT[to as keyof typeof AT][1]) === 0.5; // it hangs on the line out of its factory
     const x = beside ? b.x + W / 2 : right ? (group ? box(group.ids).x : b.x) : b.x + W, tip = beside ? (end < y ? b.y + H : b.y) : end;
     const d = beside ? `M${out} ${y}H${x}V${tip}` : `M${out} ${y}${end === y ? "" : `H${gap}V${end}`}H${x}`, head = beside ? (end < y ? "l-4 6h8z" : "l-4 -6h8z") : right ? "l-7 -4v8z" : "l7 -4v8z";
     return `<g class="${up ? "up " : ""}${lit ? "lit" : ""}"><path d="${d}"/><path class="head" d="M${x} ${tip}${head}"/>${up ? `<text x="${(COL[4]! + W + COL[5]!) / 2}" y="${end - 6}">upgrade</text>` : ""}</g>`;
@@ -103,6 +103,7 @@ export class Tree {
   /** @param at what to begin with */
   toggle(color: string, side: Side | null, at: DefId = this.id): void {
     if (this.dialog.open) return this.dialog.close();
+    if (!Object.hasOwn(AT, at)) at = this.id; // an enemy's that has no place in it is selected
     const have = side?.have ?? null, you = side?.name === "You";
     this.side = side; this.color = color; this.tiles.clear();
     for (const id of Object.keys(AT) as DefId[]) {

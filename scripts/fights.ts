@@ -16,12 +16,13 @@ const SIZES = [2800, 3500, 4200, 5600, 7000], AT_ONCE = 10, KINDS: DefId[] = DEF
 const OFF = 0.15;
 /** When one army is dearer than the other by more than this, both prices are shown beside the result. */
 const UNEVEN = 0.05;
-/** The share of the decided fights that the first of the two is to win, from and to, and the sizes that is for when `SIZES` do not fit: a giant is dear, and an army has a whole number of them. */
+/** The share of the decided fights that the first of the two is to win, from and to, and the sizes that is for when `SIZES` do not fit: a giant is dear, and an army has a whole number of them. Draugrs are so cheap that the line of a large army is longer than the field, and its ends meet nobody. */
 const LIMITS: Record<string, [from: number, to: number, sizes?: number[]]> = { "heavy_tank:tank": [0.6, 1], "bastion:heavy_tank": [0.6, 1], "tank+sniper:heavy_tank": [0.6, 1], "tank+sniper:tank": [0, 0.45],
   "heavy_fighter:fighter": [0.6, 1], "aa_tower:heavy_fighter": [0.6, 1], "fighter:heavy_bomber": [0.6, 1], "flak:heavy_bomber": [0.6, 1],
   "tank*2+heavy_flak*1:bomber*3+fighter*1": [0.6, 1], "heavy_tank*2+heavy_flak*1:tank*4+bomber*3+fighter*1": [0.6, 1], "heavy_flak:tank": [0, 0.4],
   "tank+artillery:laser_tower+bastion": [0, 0.4], "tank*10+artillery*10+mobile_radar*1:laser_tower+bastion": [0.6, 1],
-  "fenrir:heavy_tank": [0.6, 1, [3500, 7000]], "fenrir:tank+sniper": [0, 0.4, [3500, 7000]] };
+  "fenrir:heavy_tank": [0.6, 1, [3500, 7000]], "fenrir:tank+sniper": [0, 0.4, [3500, 7000]],
+  "draugr:laser_tower": [0.6, 1, [2800, 3500]], "draugr:raider": [0.6, 1, [2800, 3500]], "draugr:tank": [0, 0.4, [2800, 3500]], "draugr:bastion": [0, 0.4, [2800, 3500]] };
 export interface Tally { won: number; lost: number; even: number; /** maps without room for a battle */ skipped: number }
 
 /** The most open stretch of land in the middle of the map, or nothing if there is none. */

@@ -1192,7 +1192,7 @@ export class Sim {
       if (this.detects(by, v)) this.tell(by, "killed", v, `destroyed enemy ${v.def.id}`);
     }
     const metal = worth(v.def) * WRECK_SHARE * v.progress;
-    if (v.def.cls !== "air" && !isCommander(v.def) && metal >= 12) {
+    if (v.def.cls !== "air" && !isCommander(v.def) && !v.def.horde && metal >= 12) {
       const id = this.nextId++;
       this.wrecks.set(id, { id, def: v.def, x: v.x, z: v.z, heading: v.heading, metal, full: metal });
     }

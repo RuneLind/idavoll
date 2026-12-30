@@ -75,8 +75,8 @@ describe("where shots start", () => {
     for (const id of armed) {
       const g = model(id).turret!, [info, move] = [g.getAttribute("info"), g.getAttribute("move")], tips = g.userData.tips as unknown[], moves = new Set<string>();
       for (let i = 0; i < info.count; i++) if (info.getW(i) === KICK) moves.add([move.getX(i) >= 0.4, Math.sign(move.getY(i)), Math.round(move.getZ(i) * 100) / 100].join());
-      if (id === "flak" || id === "heavy_flak" || id === "aa_tower") expect([id, moves.size]).toEqual([id, 0]); // rockets leave their box as it is. The lower jaw of Fenrir drops
-      else expect([id, [...moves].sort()]).toEqual([id, [...(id === "fenrir" ? [[true, 0, 1.57]] : []), ...(tips.length === 1 ? [[true, 0, UP[id] ?? 0]] : [[true, 1, 0], [true, -1, 0]])].map((m) => m.join()).sort()]);
+      if (id === "flak" || id === "heavy_flak" || id === "aa_tower") expect([id, moves.size]).toEqual([id, 0]); // rockets leave their box as it is. The lower jaw of Fenrir drops, and the axe of a Draugr strikes forwards
+      else expect([id, [...moves].sort()]).toEqual([id, [...(id === "fenrir" ? [[true, 0, 1.57]] : []), ...(tips.length === 1 ? [[id !== "draugr", 0, UP[id] ?? 0]] : [[true, 1, 0], [true, -1, 0]])].map((m) => m.join()).sort()]);
     }
   });
 

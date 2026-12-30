@@ -53,14 +53,14 @@ describe("what the script is asked for", () => {
     expect(read(["--maps", "7-7", "tank:tank+sniper", "2800"])).toEqual({ names: ["tank:tank+sniper"], sizes: [2800], from: 7, to: 7, full: false });
     expect(read(["tank:heavy_tank+artillery"]).full).toBe(true); // at 3500 metal the second is 13% too dear
     const all = read([]);
-    expect([all.names.length, all.sizes.length, all.from, all.to, all.full]).toEqual([15, 5, 1, 40, true]);
+    expect([all.names.length, all.sizes.length, all.from, all.to, all.full]).toEqual([19, 5, 1, 40, true]);
   });
 
   test("a size without a pair is fought by all the pairs it fits, so those with sizes of their own come along only at one of those", () => {
-    const names = (...args: string[]) => read(args).names, all = names(), usual = all.filter((n) => !n.startsWith("fenrir"));
-    expect(all.length - usual.length).toBe(2);
-    for (const size of ["2800", "4200", "5600"]) expect(names(size)).toEqual(usual);
-    for (const size of ["3500", "7000"]) expect(names(size)).toEqual(all);
+    const names = (...args: string[]) => read(args).names, all = names(), usual = all.filter((n) => !/^(fenrir|draugr)/.test(n)), without = (kind: string) => all.filter((n) => !n.startsWith(kind));
+    expect(all.length - usual.length).toBe(6);
+    for (const size of ["4200", "5600"]) expect(names(size)).toEqual(usual);
+    expect([names("2800"), names("3500"), names("7000")]).toEqual([without("fenrir"), all, without("draugr")]);
     expect(names("3500", "4200")).toEqual(usual);
     expect(() => read(["fenrir:heavy_tank", "4200"])).toThrow("fenrir costs 3500 at 4200 metal"); // asked for by name
   });
