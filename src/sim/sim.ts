@@ -1098,9 +1098,10 @@ export class Sim {
     const x = u.x + sin * r * 1.2, z = u.z + cos * r * 1.2;
     const y = u.y + (u.def.cls === "air" ? 0 : u.def.height * 0.8), ty = v.y + v.def.height * 0.45;
     const big = Math.min(2.2, 0.35 + w.damage / 260);
-    if (w.kind === "axe") { // at the edge of what it strikes, but never behind itself, nor in the ground when that stands higher
-      const d = dist(v.x - u.x, v.z - u.z), k = d ? Math.max(0, 1 - Math.min(v.def.radius, Math.max(0, d - r)) / d) : 0;
-      this.fx.push({ k: "muzzle", by: u.id, kind: w.kind, x: u.x + (v.x - u.x) * k, y: Math.max(v.y + 2, Math.min(y, ty)), z: u.z + (v.z - u.z) * k, big });
+    if (w.kind === "axe") { // at the edge of what it strikes, which of a building is that of its square, but never behind itself
+      const dx = u.x - v.x, dz = u.z - v.z, d = dist(dx, dz), { size, radius } = v.def, out = size ? ((size * CELL) / 2) * (d / Math.max(Math.abs(dx), Math.abs(dz))) : radius * 1.25;
+      const k = d ? Math.min(out, Math.max(0, d - r)) / d : 0, sx = v.x + dx * k, sz = v.z + dz * k;
+      this.fx.push({ k: "muzzle", by: u.id, kind: w.kind, x: sx, y: Math.max(this.height(sx, sz) + 2, Math.min(y, ty)), z: sz, big });
       return this.hurt(v, w.damage, u.owner, u);
     }
     this.fx.push({ k: "muzzle", by: u.id, kind: w.kind, x, y, z, big });
