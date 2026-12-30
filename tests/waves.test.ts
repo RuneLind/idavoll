@@ -14,7 +14,7 @@ import { lifeOf, tell } from "../src/record/story.ts";
 import { DEFS, type DefId, type OutsetName, type SizeName } from "../src/sim/defs.ts";
 import { INF } from "../src/sim/nav.ts";
 import { Sim } from "../src/sim/sim.ts";
-import { RULES, WAYS, bring, byAir, doors, isWays, metalOf, withGiants, type Ways } from "../src/sim/waves.ts";
+import { RULES, WAYS, bring, byAir, doors, isWays, metalOf, special, withGiants, type Ways } from "../src/sim/waves.ts";
 import { ahead, bestOf, counted, isMode, keep, left, mendHold, outcome, score, waves, type Hold, type Kind } from "../src/ui/waves.ts";
 import { verb } from "../src/ui/names.ts";
 
@@ -260,6 +260,17 @@ describe("the page", () => {
     for (let i = 0; i < RULES.most - 5; i++) s.spawn("raider", 1, d.x, d.z, 1); // room for five
     expect([w.coming.some(([id]) => DEFS[id].cls === "air"), says(25)[0]!.startsWith("With"), says(25)[1]!.includes("aircraft")]).toEqual([false, false, false]); expect(says(10)[0]).toStartWith("With giants: 1 Fenrir, ");
     for (let i = 0; i < 5; i++) s.spawn("raider", 1, d.x, d.z, 1); expect([says(10)[0], says(5)[0]]).toEqual(["", ""]);
+  });
+
+  test("has the right word for every wave, whatever room there is", () => {
+    const wrong: string[] = [], s = hold(), report = new LlmCommander(s, 0), seen = new Set<string>();
+    for (let n = 1; n <= 60; n++) for (let room = 0; room <= RULES.most; room++) {
+      const some = bring(n, room), of = (ids: DefId[]) => some.some(([id]) => ids.includes(id)), is = of(["bomber", "fighter"]) ? "aircraft" : of(["fenrir", "jotun"]) ? "giants" : undefined; if (special(some) !== is) wrong.push(`${n} ${room}`); seen.add(`${is}`);
+    }
+    expect([wrong, [...seen].sort()]).toEqual([[], ["aircraft", "giants", "undefined"]]);
+    for (const [n, panel, told] of [[4, "", ""], [5, "With aircraft: ", " with aircraft,"], [10, "With giants: ", ""], [20, "With giants: ", ""], [35, "With aircraft: ", " with aircraft,"]] as const) {
+      s.waves!.n = n - 1; expect([n, ahead(s)!.what.startsWith(panel || counted(bring(n))), report.report().match(/NEXT is number \d+ in -?\d+ s,(.*) from /)![1]]).toEqual([n, true, told]);
+    }
   });
 
   test("nowhere says that a wave comes by air, for more than half of such a wave walks", async () => {
