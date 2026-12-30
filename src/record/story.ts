@@ -43,7 +43,7 @@ export interface Said { tick: number; text: string; by?: string; n?: number; ove
 interface Thing { id: number; type: DefId; side: number }
 export interface Life {
   id: number; side: number; /** what it was, and what it was upgraded to since */ types: { tick: number; type: DefId }[];
-  started?: number; /** it was there, finished, when the match began */ first?: boolean; finished?: number; factory?: number;
+  started?: number; /** it was there, finished, when the match began */ first?: boolean; /** it came with this wave */ came?: { tick: number; wave: number }; finished?: number; factory?: number;
   gone?: { tick: number; how: "lost" | "fell"; x: number; z: number; built: number; by?: Thing; blast?: true };
 }
 /** How what it was in went: destroyed, or down with its commander. */
@@ -77,7 +77,7 @@ export interface Moment { fell?: number; now?: Economy; short?: Shortage["of"]; 
 export interface Story {
   info: MatchInfo & { started: string; outset?: string; types: Record<string, Partial<TypeInfo>> };
   /** of the map */ size: Size;
-  lines: Line[]; /** it has an end, and could be read to the last line */ whole: boolean; /** in ticks */ length: number; /** none: it has no end */ how?: Of<"end">["how"]; winner?: number;
+  lines: Line[]; /** it has an end, and could be read to the last line */ whole: boolean; /** in ticks */ length: number; /** none: it has no end */ how?: Of<"end">["how"]; winner?: number; /** as in `Glance` */ waves?: number;
   sides: Side[]; /** those of the first side come first */ models: Model[]; turns: Turn[]; orders: OrderRow[]; units: Map<number, Life>;
   /** in the order they went. Those that fell with their commander are not here */ losses: Life[];
   tallies: Tally[]; graphs: { times: number[]; values: number[][][]; /** the last numbers are those of the end of the match */ ended: boolean };
@@ -187,7 +187,8 @@ function graph(s: Pick<Story, "info">, lines: Line[], sides: number): Story["gra
     for (let i = 0; i < sides; i++) [fallen(i) ? 0 : ((stats[i]!.metalMade - from.made[i]!) * 10) / (tick - from.tick), fallen(i) ? 0 : energy[i]!, army[i]!, stats[i]!.metalKilled].forEach((v, m) => values[m]![i]!.push(v));
   };
   for (const l of lines) {
-    if ((l.e === "finished" || l.e === "lost" || l.e === "fell") && fights(l.type)) army[l.side]! += (l.e === "finished" ? 1 : -1) * metalOf(s, l.type);
+    if (l.e === "wave") { for (const u of l.units) if (fights(u.type)) army[l.side]! += metalOf(s, u.type); }
+    else if ((l.e === "finished" || l.e === "lost" || l.e === "fell") && fights(l.type)) army[l.side]! += (l.e === "finished" ? 1 : -1) * metalOf(s, l.type);
     else if (l.e === "over") over = l;
     else if (l.e === "economy") {
       const stats = l.sides.map((e) => e.stats);
@@ -317,6 +318,7 @@ export function tell({ lines, whole }: ReturnType<typeof readLog>): Story {
       break;
     }
     case "started": Object.assign(born(l), { started: l.tick, first: l.built >= 1 }); break;
+    case "wave": for (const u of l.units) born({ ...u, side: l.side, tick: l.tick }).came = { tick: l.tick, wave: l.n }; break;
     case "finished": Object.assign(born(l), { finished: l.tick, factory: l.factory }); break;
     case "upgraded": born(l).types.push({ tick: l.tick, type: l.type }); break;
     case "lost": case "fell": {
@@ -334,7 +336,7 @@ export function tell({ lines, whole }: ReturnType<typeof readLog>): Story {
   models.sort((a, b) => a.side - b.side);
   const tallies = count(s, lines, sides.length);
   return {
-    info, size: s.size, lines, whole, sides, models, units, turns, orders, losses, length: end?.tick ?? lines.reduce((m, l) => Math.max(m, l.tick), 0), how: end?.how, winner: end?.winner ?? over?.winner,
+    info, size: s.size, lines, whole, sides, models, units, turns, orders, losses, length: end?.tick ?? lines.reduce((m, l) => Math.max(m, l.tick), 0), how: end?.how, winner: end?.winner ?? over?.winner, ...(info.waves && { waves: lines.reduce((n, l) => (l.e === "wave" ? l.n : n), 0) }),
     tallies, graphs: graph(s, lines, sides.length), economy: means(lines, tallies),
   };
 }
@@ -461,6 +463,7 @@ export function lifeOf(s: Story, id: number): Event[] {
   s.lines.forEach((l, at) => {
     const put = (text: string, more: Partial<Event> = {}) => out.push({ at, tick: l.tick, text, ...more }), where = "x" in l && "z" in l ? ` in ${sectorOf(l.x, l.z, s.size)}` : "", name = "type" in l ? typeName(s, l.type) : "";
     if (l.e === "started" && l.id === id) put(l.built >= 1 ? `Was there from the start${where}` : `Building began${where}`);
+    else if (l.e === "wave") { const v = l.units.find((q) => q.id === id); if (v) put(`Came with wave ${l.n} in ${sectorOf(v.x, v.z, s.size)}`); }
     else if (l.e === "finished" && l.id === id) put(l.factory === undefined ? "Finished" : `Left ${unitName(s, l.factory, l.tick)}${where}`, { unit: l.factory });
     else if (l.e === "finished" && l.factory === id) put(`Made ${name} #${l.id}`, { unit: l.id });
     else if (l.e === "making" && l.factory === id) put(s.info.types[l.type]?.from ? `Began to become ${name}` : `Began to make ${name}`);

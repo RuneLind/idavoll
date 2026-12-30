@@ -14,6 +14,7 @@ import { Scene3D, TEAM, prepare } from "./render/scene.ts";
 import { BARE, OUTSETS, SIZES, TICK, USUAL, isOutset, isSize, type OutsetName, type SizeName } from "./sim/defs.ts";
 import { generateMap } from "./sim/map.ts";
 import { Sim } from "./sim/sim.ts";
+import { WAYS, doors, isWays, type Ways } from "./sim/waves.ts";
 import { Shown, clock, waitsFor } from "./ui/clock.ts";
 import { Ending } from "./ui/ending.ts";
 import { keepEsc, toggleFull } from "./ui/full.ts";
@@ -23,12 +24,14 @@ import { History } from "./ui/graphs.ts";
 import { Matches } from "./ui/matches.ts";
 import { load, save } from "./ui/saved.ts";
 import { Tree, owned } from "./ui/tree.ts";
-import { $, Hud, drawMap, el, mmss } from "./ui/hud.ts";
-import { verb, whose } from "./ui/names.ts";
+import { $, Hud, drawMap, el, gate, mmss } from "./ui/hud.ts";
+import { THE_WAVES, verb, whose } from "./ui/names.ts";
 import { folderOf, generalsIn, mend, modelsForm, nameOf, playedBy, setupOf, type Side, type Who } from "./ui/sides.ts";
 import { PERSON, StaffPanel, generalsForm } from "./ui/staff.ts";
+import { bestOf, keep, score, waves, type Kind } from "./ui/waves.ts";
 
-interface Setup { sides: [Side, Side]; seed: number; size: SizeName; outset: OutsetName; wait: boolean }
+/** `hold`: for a match against waves, with a side and a start of its own, so that nothing of the other kind changes */
+interface Setup { mode: "duel" | "waves"; sides: [Side, Side]; hold: { side: Side; ways: Ways; outset: OutsetName }; seed: number; size: SizeName; outset: OutsetName; wait: boolean }
 
 /** The code this page was made from. Bun's development server changes a page piece by piece, and then nobody knows. */
 const VERSION = import.meta.hot ? "unknown" : version();
@@ -37,9 +40,13 @@ const prefs = load<WheelPrefs & SoundPrefs & { routes: boolean }>("prefs", { rou
 const sound = new Sound(prefs);
 const shown = new Shown(document);
 const side = (who: Who): Side => ({ who, level: "normal", model: "claude-opus-5-6", effort: "low", style: "", gap: 5 });
-const setup: Setup = load("setup", { sides: [side("you"), side("llm")], seed: 7, size: USUAL, outset: BARE, wait: false } as Setup);
+const setup: Setup = load("setup", { mode: "duel", sides: [side("you"), side("llm")], hold: { side: side("you"), ways: 1, outset: "economy" }, seed: 7, size: USUAL, outset: BARE, wait: false } as Setup);
 if (!isSize(setup.size)) setup.size = USUAL; // of another version of the game
 if (!isOutset(setup.outset)) setup.outset = BARE;
+if (!isOutset(setup.hold.outset)) setup.hold.outset = "economy";
+if (!isWays(setup.hold.ways)) setup.hold.ways = 1;
+/** Is it against waves? Then only one side is chosen. */
+const holding = (s: Setup = setup) => s.mode === "waves", sidesOf = (s: Setup = setup) => (holding(s) ? [s.hold.side] : s.sides), startOf = (s: Setup = setup) => (holding(s) ? s.hold : s).outset, kindOf = (s: Setup = setup): Kind => ({ seed: s.seed, size: s.size, outset: startOf(s), ways: s.hold.ways });
 let llm: { provider: string | null; models: string[]; efforts: string[] } = { provider: null, models: [], efforts: [] };
 let served = true; // false on a static host such as GitHub Pages, where nothing can run an LLM
 let match: Match | null = null;
@@ -51,25 +58,35 @@ const models = () => (llm.provider ? llm.models : []);
 // ---------------------------------------------------------------- start screen
 
 function sidesForm(): void {
+  const hold = holding();
+  $("lede").textContent = hold ? "Hold your base against wave after wave, and see how many you can take." : "Hold the metal, build the army, destroy the enemy commander.";
+  $("mode").replaceChildren(...([["duel", "Against an opponent"], ["waves", "Hold the line"]] as const).map(([mode, textContent]) => { const b = el("button", { type: "button", textContent, className: setup.mode === mode ? "on" : "", onclick: () => { setup.mode = mode; changed(); preview(); $("mode").querySelector<HTMLElement>(".on")!.focus(); } }); b.setAttribute("aria-pressed", String(setup.mode === mode)); return b; }));
+  $<HTMLSelectElement>("outset").value = startOf();
   document.querySelectorAll<HTMLElement>(".side").forEach((box, i) => {
-    const s = setup.sides[i as 0 | 1], other = setup.sides[(1 - i) as 0 | 1];
+    const s = sidesOf()[i], other = sidesOf()[1 - i];
     const pick = (label: string, value: string, opts: [string, string][], set: (v: string) => void) => {
       const sel = el("select", {}, ...opts.map(([v, t]) => el("option", { value: v, textContent: t }))) as HTMLSelectElement;
       sel.value = value;
       sel.onchange = () => { set(sel.value); changed(); };
       return el("label", {}, label, sel);
     };
+    if (!s) { // the waves, which nobody plays
+      const best = bestOf(kindOf());
+      return box.replaceChildren(el("h2", { textContent: THE_WAVES }), pick("They come from", String(setup.hold.ways), WAYS.map((n) => [String(n), ["One corner", "Two corners", "Three corners"][n - 1]!]), (v) => { setup.hold.ways = Number(v) as Ways; preview(); }),
+        el("p", { textContent: "The first comes after three minutes, and then one every minute, each larger than the last. Waves 5, 15 and 25 come by air, and every tenth brings giants. There is no enemy base. It is over when your commander falls." }),
+        el("p", { className: "best", textContent: best === undefined ? "" : `Your best with these choices: ${waves(best)}` }));
+    }
     const kids: Node[] = [
       el("h2", { textContent: i ? "Ember" : "Fjord" }),
-      pick("Played by", s.who, [["you", "You"], ["llm", "An LLM"], ["script", "Script AI"]], (v) => { s.who = v as Who; if (v === "you" && other.who === "you") other.who = llm.provider ? "llm" : "script"; }),
+      pick("Played by", s.who, [["you", "You"], ["llm", "An LLM"], ["script", "Script AI"]], (v) => { s.who = v as Who; if (v === "you" && other?.who === "you") other.who = llm.provider ? "llm" : "script"; }),
     ];
     if (s.who === "script") kids.push(pick("Strength", s.level, [["easy", "Easy: slow, 75% income"], ["normal", "Normal: fair"], ["hard", "Hard: 135% income"]], (v) => (s.level = v as Level)));
     if (s.who === "llm") kids.push(...modelsForm(s, llm.models, pick, () => save("setup", setup), !!llm.provider));
-    const { mex, solar, factory } = OUTSETS[setup.outset];
+    const { mex, solar, factory } = OUTSETS[startOf()];
     if (s.who === "you") kids.push(el("p", { textContent: factory ? `You start with a commander, ${mex} extractors, ${solar} solar arrays and a level 2 land factory. Make builders in it, then take more metal spots.` : mex ? `You start with a commander, ${mex} extractors and ${solar} solar arrays. Build a land factory, then take more metal spots.` : "You start with a commander. Build extractors on the metal spots, solar arrays, then a land factory." }), ...generalsForm(s.generals, models(), pick, (role, model) => { s.generals = { ...s.generals, [role]: model }; }));
     box.replaceChildren(...kids);
   });
-  const uses = setup.sides.some((s) => s.who === "llm");
+  const uses = sidesOf().some((s) => s.who === "llm");
   $("llm-note").replaceChildren(...(uses ? (llm.provider ? [el("label", {}, (() => { const c = el("input", { type: "checkbox", checked: setup.wait }) as HTMLInputElement; c.onchange = () => { setup.wait = c.checked; save("setup", setup); }; return c; })(), " Stop the clock while an LLM thinks"), ` (runs on: ${llm.provider})`] : [served ? "No LLM is available. Log in to Claude Code, or set ANTHROPIC_API_KEY, and restart the server." : "An LLM can only play when you run the game on your own machine. See github.com/RuneLind/idavoll."]) : []));
   ($("start") as HTMLButtonElement).disabled = uses && !llm.provider;
 }
@@ -81,7 +98,8 @@ function preview(): void {
   drawMap(c, m, 512);
   c.fillStyle = "#e7d08c"; c.strokeStyle = "#0c1115"; c.lineWidth = 2;
   for (const s of m.spots) { c.beginPath(); c.arc(s.x * k, s.z * k, 4.5, 0, 7); c.fill(); c.stroke(); }
-  m.starts.forEach((s, i) => { c.fillStyle = TEAM[i]!; c.beginPath(); for (let a = 0; a < 6; a++) c.lineTo(s.x * k + Math.sin(a * 1.047) * 13, s.z * k + Math.cos(a * 1.047) * 13); c.closePath(); c.fill(); c.stroke(); });
+  if (holding()) for (const d of doors(m, setup.hold.ways)) gate(c, d.x * k, d.z * k, 13);
+  m.starts.slice(0, holding() ? 1 : 2).forEach((s, i) => { c.fillStyle = TEAM[i]!; c.beginPath(); for (let a = 0; a < 6; a++) c.lineTo(s.x * k + Math.sin(a * 1.047) * 13, s.z * k + Math.cos(a * 1.047) * 13); c.closePath(); c.fill(); c.stroke(); });
 }
 
 function showMenu(): void {
@@ -126,15 +144,15 @@ class Match {
     // a WebGL context cannot be handed to a new renderer, so every match gets a fresh canvas
     const old = $("world"), canvas = old.cloneNode() as HTMLCanvasElement;
     old.replaceWith(canvas);
-    const names = s.sides.map((p) => nameOf(p, models())), me = s.sides.findIndex((p) => p.who === "you"), generals = me < 0 ? [] : generalsIn(s.sides[me]!, models());
-    this.sim = new Sim(s.seed, s.sides.map((p, i) => ({ name: names[i]!, incomeMul: p.who === "script" ? levelIncome(p.level) : 1 })), s.size, s.outset);
+    const sides = sidesOf(s), hold = holding(s), names = [...sides.map((p) => nameOf(p, models())), ...(hold ? [THE_WAVES] : [])], me = sides.findIndex((p) => p.who === "you"), generals = me < 0 ? [] : generalsIn(sides[me]!, models());
+    this.sim = new Sim(s.seed, names.map((name, i) => ({ name, incomeMul: sides[i]?.who === "script" ? levelIncome(sides[i].level) : 1 })), s.size, startOf(s), hold ? s.hold.ways : undefined);
     this.history = new History(this.sim);
     this.rec = new Recorder(this.sim, {
       version: VERSION, seed: s.seed, wait: s.wait,
-      players: s.sides.map((p, i) => ({ name: names[i]!, incomeMul: this.sim.players[i]!.incomeMul, ...playedBy(p, models()) })),
+      players: this.sim.players.map(({ name, incomeMul }, i) => ({ name, incomeMul, ...(sides[i] ? playedBy(sides[i], models()) : { who: "waves" }) })),
     });
-    shelf.begin(this.rec, { seed: s.seed, size: this.sim.map.size.name, players: s.sides.map((p) => folderOf(p, models())) }, served);
-    s.sides.forEach((p, i) => {
+    shelf.begin(this.rec, { seed: s.seed, size: this.sim.map.size.name, players: [...sides.map((p) => folderOf(p, models())), ...(hold ? ["waves"] : [])] }, served);
+    sides.forEach((p, i) => {
       if (p.who === "script") this.scripts.push(new SkirmishAI(this.sim, i, p.level));
       if (p.who === "llm") this.models.push(new ModelSide(this.sim, i, setupOf(p, models(), s.wait), this.rec));
     });
@@ -196,14 +214,22 @@ class Match {
   /** The match is counted, and what its last screen says is there. */
   private finish(): void {
     const { sim } = this, w = sim.over!.winner, me = this.ctl.side;
+    if (sim.waves) return this.scored();
     $("end-title").textContent = me < 0 ? `${sim.players[w]?.name ?? "Nobody"} ${verb(sim.players[w]?.name ?? "", "wins", "win")}` : w === me ? "Victory" : "Defeat";
     $("end-text").textContent = `${whose(sim.players[1 - w]?.name ?? "Nobody")} commander fell after ${mmss(sim.time)}.`;
     const row = (t: string, f: (p: Sim["players"][number]) => number) => el("tr", {}, el("td", { textContent: t }), ...sim.players.map((p) => el("td", { textContent: Math.round(f(p)).toLocaleString("en") })));
     $("end-stats").replaceChildren(el("tr", {}, el("th"), ...sim.players.map((p) => el("th", { textContent: p.name }))), row("Units and structures built", (p) => p.stats.built), row("Lost", (p) => p.stats.lost), row("Destroyed", (p) => p.stats.killed), row("Metal gathered", (p) => p.stats.metalMade), row("Enemy metal destroyed", (p) => p.stats.metalKilled));
-    this.rec.end("over");
-    shelf.ended();
-    sound.play(me < 0 || w === me ? "won" : "lost");
+    this.counted(me < 0 || w === me);
   }
+  /** The same for a match against waves: how many were held, and what the side that held them did. */
+  private scored(): void {
+    const { sim } = this, mine = this.ctl.side >= 0, [p] = sim.players, { title, text, best } = score(sim, p!.name, mine, mine ? keep(kindOf(this.s), sim.waves!.held) : undefined);
+    $("end-title").textContent = title;
+    $("end-text").textContent = text;
+    $("end-stats").replaceChildren(...([["Units and structures built", p!.stats.built], ["Lost", p!.stats.lost], ["Enemies destroyed", p!.stats.killed], ["Metal gathered", p!.stats.metalMade], ["Enemy metal destroyed", p!.stats.metalKilled]] as const).map(([t, v]) => el("tr", {}, el("td", { textContent: t }), el("td", { textContent: Math.round(v).toLocaleString("en") }))));
+    this.counted(!mine || best);
+  }
+  private counted(won: boolean): void { this.rec.end("over"); shelf.ended(); sound.play(won ? "won" : "lost"); }
 
   resize(): void { this.scene.resize(); this.hud.resize(); }
   stop(): void { this.ending.close(); this.rec.close(); cancelAnimationFrame(this.raf); sound.reset(); this.ctl.dispose(); for (const m of this.models) m.close(); this.staff?.close(); this.panel?.close(); this.scene.dispose(); }
@@ -247,8 +273,7 @@ sizes.value = setup.size;
 sizes.onchange = () => { setup.size = sizes.value as SizeName; changed(); preview(); };
 const outsets = $<HTMLSelectElement>("outset");
 outsets.replaceChildren(...Object.entries(OUTSETS).map(([value, o]) => el("option", { value, textContent: o.called })));
-outsets.value = setup.outset;
-outsets.onchange = () => { setup.outset = outsets.value as OutsetName; changed(); };
+outsets.onchange = () => { (holding() ? setup.hold : setup).outset = outsets.value as OutsetName; changed(); };
 $("pause").onclick = () => match?.togglePause();
 $("slower").onclick = () => match?.setSpeed(-1);
 $("faster").onclick = () => match?.setSpeed(1);
@@ -275,5 +300,5 @@ addEventListener("pagehide", () => { match?.stop(); shelf.leave(); });
 try { llm = await (await fetch("/api/llm")).json(); } catch { served = false; /* opened without the server: script AI still works */ }
 void sound.prepare();
 prepare();
-for (const s of setup.sides) { mend(s, llm.models); if (s.who === "llm" && !llm.provider) s.who = "script"; }
+for (const s of [...setup.sides, setup.hold.side]) { mend(s, llm.models); if (s.who === "llm" && !llm.provider) s.who = "script"; }
 showMenu();

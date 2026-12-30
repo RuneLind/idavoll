@@ -1,6 +1,7 @@
 import { BIG } from "../ai/skirmish.ts";
 import { DEFS, DEF_IDS, OUTSETS, OVERCHARGE, STRUCTURES, oneOf, type DefId } from "../sim/defs.ts";
 import type { Sim } from "../sim/sim.ts";
+import { RULES } from "../sim/waves.ts";
 import { LETTERS, sectorOf, sectorSide } from "./places.ts";
 import type { RoleId } from "./role.ts";
 
@@ -9,6 +10,17 @@ type Tip = { all: string; orders?: true } & Partial<Record<RoleId, string | true
 const MAY_REST = "Orders stay in force between turns, so only send changes, and an empty list of orders is fine.";
 /** The advice for a general, or for "all": a model with a whole side. `mute`: one that gives no orders to units. */
 export const adviceFor = (tips: Tip[], who: RoleId | "all", mute = false): string => `ADVICE\n${tips.flatMap((t) => { const v = mute && t.orders ? undefined : t[who]; return v === undefined ? [] : [v === true ? t.all : v]; }).join(" ")}`;
+
+/** How the match ends, or in one against waves what it is about. @param win, lose what whoever is told this has to do, and must not let happen. jarl: as in `briefParts` */
+export function stakes(sim: Sim, win: string, lose: string, jarl = "commander"): string {
+  const { waves } = sim, minutes = (ticks: number) => `${ticks / 600} minute${ticks === 600 ? "" : "s"}`;
+  if (!waves) return `${win} ${lose}`;
+  return `This match is about holding out. There is no enemy base and no enemy commander, so an attack wins nothing. Waves of enemies come in from ${gates(sim)}: the first after ${minutes(RULES.first)}, and then one every ${minutes(RULES.every)}, also when the last one is not beaten. Each is worth more metal than the one before. Waves 5, 15, 25 and so on come by air, and every tenth brings giants. The match is over when the ${jarl} falls, and what counts is how many waves come before that. Each report says what the next one brings.`;
+}
+/** The sectors that waves come from. */
+export const gates = (sim: Sim): string => { const at = sim.waves!.doors.map((d) => sectorOf(d.x, d.z, sim.map.size)); return at.length > 1 ? `${at.slice(0, -1).join(", ")} and ${at.at(-1)}` : at[0]!; };
+/** What "say" is for. Nobody plays against a side that holds out. */
+export const saying = (sim: Sim): string => (sim.waves ? "optional short remark for whoever watches" : "optional short taunt or reply to the opponent");
 
 /** What any model that gives orders has to know of the game, whatever it leads. It stays the same for the whole match.
  * @param jarl, your what the unit of type commander is called, and the word before it: "your commander" of a general is whoever leads it */
@@ -44,7 +56,7 @@ export function briefParts(sim: Sim, me: number, jarl = "commander", your = "you
     }
     rows.push(s);
   }
-  const { mex, solar, factory } = OUTSETS[sim.outset], one = your === "the" ? `the ${jarl}` : jarl, opening = factory ? `Both sides begin with ${mex} mex, ${solar} solar and a land_factory_2, finished; some of the mex are far from home. Opening that follows from that: ${one} builds radar and 4 solar, then assists the land_factory_2, which takes more energy than you have without them; the first engineers build mex on more metal spots` : mex ? `Both sides begin with ${mex} mex and ${solar} solar, finished, near their ${jarl}. Opening that follows from that: ${one} builds land_factory, then more solar` : `Opening that works: ${one} builds 3 mex near home, 2 solar, land_factory, more solar`;
+  const both = sim.waves ? "The side begins" : "Both sides begin", their = sim.waves ? "the" : "their", { mex, solar, factory } = OUTSETS[sim.outset], one = your === "the" ? `the ${jarl}` : jarl, opening = factory ? `${both} with ${mex} mex, ${solar} solar and a land_factory_2, finished; some of the mex are far from home. Opening that follows from that: ${one} builds radar and 4 solar, then assists the land_factory_2, which takes more energy than you have without them; the first engineers build mex on more metal spots` : mex ? `${both} with ${mex} mex and ${solar} solar, finished, near ${their} ${jarl}. Opening that follows from that: ${one} builds land_factory, then more solar` : `Opening that works: ${one} builds 3 mex near home, 2 solar, land_factory, more solar`;
   const army = factory ? "heavy_tank and tank, with a few raiders" : "raiders and tanks";
   const home = sim.map.starts[me]!, foe = sim.map.starts[1 - me]!;
   const spots = sim.map.spots
@@ -66,7 +78,7 @@ Raiders are cheap map control and kill undefended extractors. For the same metal
    ${LETTERS}
 ${rows.join("\n")}
 (. open, ~ water, ^ cliffs, x broken ground. Ground units cannot cross water or cliffs; pathfinding is automatic.)
-Your base: ${sectorOf(home.x, home.z, size)}. Enemy base starts at: ${sectorOf(foe.x, foe.z, size)}.
+Your base: ${sectorOf(home.x, home.z, size)}. ${sim.waves ? `There is no enemy base. Waves come in from ${gates(sim)}` : `Enemy base starts at: ${sectorOf(foe.x, foe.z, size)}`}.
 Metal spots, nearest first, with distance from your base: ${spots}`,
     orders: `Each order: {"do":KIND,"who":...,"what":...,"where":...,"count":N,"type":...,"queue":true}. Leave out fields you do not need.
 Places ("where"): a sector "F7", a metal spot "m12", a unit or building "#31", or "home". M7 is a sector, m7 a metal spot.
@@ -83,8 +95,8 @@ Who: ids "#5" or "#5,#8", a squad name, a builder type like "engineer_2" (all of
       { all: "Orders stay in force between turns, so only send changes.", orders: true, economy: true, scouting: MAY_REST, war: MAY_REST },
       { all: "Queue 2-4 builds per builder and put factories on repeat, because you cannot react every second.", orders: true, economy: "Queue 2-4 builds per builder, because you cannot react every second.", war: "Put factories on repeat, because you cannot react every second." },
       { all: "Never leave builders idle or factories empty.", orders: true, economy: "Never leave builders idle.", war: "Never leave factories empty." },
-      { all: `${opening}; factory makes 2-3 engineers, then ${army}.`, economy: `${opening}.`, war: `${factory ? "Both sides begin with a finished land_factory_2. It" : "The first factory"} makes 2-3 engineers, then ${army}.` },
-      { all: "Send engineers to take metal spots away from the enemy.", economy: true },
+      { all: `${opening}; factory makes 2-3 engineers, then ${army}.`, economy: `${opening}.`, war: `${factory ? `${both} with a finished land_factory_2. It` : "The first factory"} makes 2-3 engineers, then ${army}.` },
+      sim.waves ? { all: "Send engineers to take more metal spots, the nearest first.", economy: true } : { all: "Send engineers to take metal spots away from the enemy.", economy: true },
       { all: `In test matches between scripts, upgrading a land_factory paid when it began at an income of about 28 M/s with some army standing; it costs ${up.metal} M and stops that factory for ${up.work / DEFS.land_factory.build!.power} seconds, less if assisted. Upgrading an air_factory decided nothing, and lost matches when little was in store: wait for 40 M/s, with a fifth of your metal and two fifths of your energy storage full. It costs ${wing.metal} M and ${wing.energy} E and stops that factory for ${wing.work / DEFS.air_factory.build!.power} seconds, less if assisted.`, war: true },
       { all: `One engineer_2 is enough for bastions, a fusion and a forge. Unless you want bastions sooner, it is of little use before about ${BIG.sindre} M/s.`, economy: true, war: true },
       { all: `A fusion costs ${plant.metal} M and ${plant.energy} E, and gives as much as ${Math.floor(plant.makes!.energy / DEFS.solar.makes!.energy)} solars. A fusion and then a forge cost no matches when each was begun above ${BIG.income} M/s with ${BIG.metal} M in store, or above ${BIG.flow} M/s whatever was in store. Begun with little in store, or with the forge first, they did.`, economy: true },
@@ -92,7 +104,7 @@ Who: ids "#5" or "#5,#8", a squad name, a builder type like "engineer_2" (all of
       { all: `Upgrading extractors paid from an income of about 25 M/s, one at a time and the one nearest home first, with no armed enemy near it; four at a time was no better. An extractor upgrade costs ${deep.metal} M and earns it back in about ${Math.round(deep.metal / (deep.makes!.metal - DEFS.mex.makes!.metal))} seconds.`, economy: true },
       { all: "An armed_engineer on hold saves you orders in an area where raiders keep killing your mex.", economy: true },
       { all: `Keep the ${jarl} near home.`, economy: true },
-      { all: "Scout or build a radar before you commit an army, attack in groups of 8 or more, and keep attacking when you are ahead.", war: "Know what is there before you commit an army, attack in groups of 8 or more, and keep attacking when you are ahead." },
+      sim.waves ? { all: "Build a radar at home to see a wave come, keep the army at home among towers, and have anti-air up before a wave that comes by air.", economy: "Build a radar at home to see a wave come, and towers where it comes in, with aa_tower before a wave that comes by air.", war: "Keep the army at home among the towers, and have anti-air in it before a wave that comes by air." } : { all: "Scout or build a radar before you commit an army, attack in groups of 8 or more, and keep attacking when you are ahead.", war: "Know what is there before you commit an army, attack in groups of 8 or more, and keep attacking when you are ahead." },
       { all: "At most 12 orders per turn. Answer quickly.", orders: true, economy: true, scouting: true, war: true },
     ],
   };
@@ -101,7 +113,7 @@ Who: ids "#5" or "#5,#8", a squad name, a builder type like "engineer_2" (all of
 /** The part of the prompt of a model with a whole side that stays the same for the whole match: rules, unit table, map. */
 export function buildBrief(sim: Sim, me: number, style: string): string {
   const { economy, units, map, orders, tips } = briefParts(sim, me);
-  return `You command one side in Idavoll, a real-time strategy game in the style of Supreme Commander and Beyond All Reason. The game keeps running while you think. Every few seconds you get a REPORT and answer with ORDERS. Destroy the enemy commander to win. If your commander dies you lose.
+  return `You command one side in Idavoll, a real-time strategy game in the style of Supreme Commander and Beyond All Reason. The game keeps running while you think. Every few seconds you get a REPORT and answer with ORDERS. ${stakes(sim, "Destroy the enemy commander to win.", "If your commander dies you lose.")}
 ${style ? `\nHow to play this match: ${style}\n` : ""}
 ${economy}
 
@@ -111,7 +123,7 @@ ${map}
 
 HOW TO ORDER
 Reply with one JSON object and nothing else:
-{"plan":"one sentence","notes":"memory for yourself, under 60 words","say":"optional short taunt or reply to the opponent","orders":[...]}
+{"plan":"one sentence","notes":"memory for yourself, under 60 words","say":"${saying(sim)}","orders":[...]}
 ${orders}
 
 ${adviceFor(tips, "all")}`;

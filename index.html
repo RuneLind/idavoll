@@ -13,8 +13,8 @@
 
 <main id="menu">
   <section class="setup">
-    <h1>Idavoll</h1>
-    <p class="lede">Hold the metal, build the army, destroy the enemy commander.</p>
+    <header><h1>Idavoll</h1><div id="mode" role="group" aria-label="Kind of match"></div></header>
+    <p id="lede" class="lede"></p>
     <div class="sides">
       <fieldset class="side" data-side="0"></fieldset>
       <fieldset class="side" data-side="1"></fieldset>
@@ -63,6 +63,7 @@
     <b id="time">0:00</b>
     <button id="slower" title="Slower (J)">−</button><button id="pause" title="Pause (K)">Pause</button><button id="faster" title="Faster (L)">+</button><span id="speed">1×</span>
     <button id="help" title="Controls (?)">Controls</button><button id="show-tree" title="Tech tree (U)">Tech tree</button><button id="quit">Quit</button>
+    <div id="wave" aria-label="The next wave" hidden><b id="wave-when"></b><span id="wave-left"></span><span id="wave-what"></span></div>
   </nav>
   <aside id="right"><section id="staff" class="llm staffed" aria-label="Your generals" hidden></section><div id="llms"></div><section id="graphs" class="graphs" aria-label="How each side does" hidden></section></aside>
   <div id="toasts" aria-live="polite"></div>

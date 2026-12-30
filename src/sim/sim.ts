@@ -2,6 +2,7 @@ import { BARE, CELL, DEFS, OUTSETS, OVERCHARGE, TICK, UNIT_CAP, USUAL, WRECK_SHA
 import { generateMap, heightAt, SEA, type GameMap, type MetalSpot } from "./map.ts";
 import { INF, Nav } from "./nav.ts";
 import { Rng } from "./rng.ts";
+import { HOLDS, SENT, Waves, type Ways } from "./waves.ts";
 
 export type Order =
   | { t: "move" | "attackMove" | "patrol"; x: number; z: number; /** shared goal of the group */ fx?: number; fz?: number; /** for one that has no weapon: those it goes along with, and the order each of them got */ with?: [Unit, Order][]; /** the one of them that it keeps behind */ lead?: Unit; /** the unit got there, or gave up: nobody took the order from it */ over?: true }
@@ -60,6 +61,8 @@ export type Happening =
   /** `took`: who has the order now, when that is not all that were named. `from`: which order in which answer of a model it comes from */
   | { e: "command"; player: number; cmd: Command; answer: string | null; took: number[] | null; from?: From }
   | { e: "started"; u: Unit }
+  /** a wave came, with these */
+  | { e: "wave"; n: number; units: Unit[] }
   | { e: "making"; f: Unit }
   | { e: "finished"; u: Unit; /** the factory it came out of */ f?: Unit }
   | { e: "upgraded"; u: Unit; was: UnitDef }
@@ -73,7 +76,7 @@ export type Happening =
 /** An order in an answer of a model, or one that the game gave for it by a rule of its own, with why in words. `role`: which general of the side. */
 export type From = { turn: number; order: number; role?: string } | { rule: string; role?: string };
 
-export type NewsKind = "lost" | "built" | "killed" | "attacked" | "stall" | "end";
+export type NewsKind = "lost" | "built" | "killed" | "attacked" | "stall" | "wave" | "end";
 export interface News { tick: number; kind: NewsKind; def?: DefId; x: number; z: number; text: string }
 
 export interface Player {
@@ -152,6 +155,8 @@ export class Sim {
   readonly map: GameMap;
   readonly nav: Nav;
   readonly rng: Rng;
+  /** the first side holds its base against these, and the second has nothing else. None: two sides with a base each */
+  readonly waves: Waves | null;
   tick = 0;
   units: Unit[] = [];
   byId = new Map<number, Unit>();
@@ -175,13 +180,14 @@ export class Sim {
   /** the one that stands in each ring of units that follow each other */
   private anchors = new Set<Unit>();
 
-  constructor(readonly seed: number, players: { name: string; incomeMul?: number }[], size: SizeName = USUAL, readonly outset: OutsetName = BARE) {
+  constructor(readonly seed: number, players: { name: string; incomeMul?: number }[], size: SizeName = USUAL, readonly outset: OutsetName = BARE, ways?: Ways) {
     this.map = generateMap(seed, size);
     const { world, cols } = this.map.size;
     this.world = world; this.cols = cols; this.gw = world / GRID;
     this.head = new Int32Array(this.gw ** 2);
     this.nav = new Nav(this.map.blocked);
     this.rng = new Rng(seed ^ 0x5bd1e995);
+    this.waves = ways ? new Waves(this, ways, (cmd) => { this.obey(SENT, cmd, []); }, (units) => { const { n, doors } = this.waves!; this.tell(HOLDS, "wave", doors[0]!, `Wave ${n} is here`); this.watch?.({ e: "wave", n, units }); }) : null;
     players.forEach((p, i) => {
       this.players.push({
         id: i, name: p.name, alive: true, incomeMul: p.incomeMul ?? 1,
@@ -190,6 +196,7 @@ export class Sim {
         ghosts: new Map(), news: [], count: 0,
         stats: { built: 0, lost: 0, killed: 0, metalMade: 0, metalKilled: 0 },
       });
+      if (this.waves && i === SENT) return;
       const s = this.map.starts[i]!;
       const u = this.spawn("commander", i, s.x, s.z, 1);
       u.heading = u.pheading = u.turret = u.pturret = Math.atan2(world / 2 - s.x, world / 2 - s.z);
@@ -208,7 +215,7 @@ export class Sim {
     const front = (v: number) => v + (world / 2 - v) * 0.13; // where the script puts its first one
     const put = (def: DefId, x: number, z: number, maxR?: number) => {
       const at = this.findPlacement(def, x, z, maxR, room)!;
-      for (const { id } of this.players) this.raise(def, id, id ? world - at.x : at.x, id ? world - at.z : at.z, 1);
+      for (const { id } of this.players) if (!this.waves || id !== SENT) this.raise(def, id, id ? world - at.x : at.x, id ? world - at.z : at.z, 1);
     };
     for (let i = 0; i < mex; i++) put("mex", s.x, s.z, Infinity);
     for (let i = 0; i < factory; i++) put("land_factory_2", front(s.x), front(s.z));
@@ -522,6 +529,7 @@ export class Sim {
   step(): void {
     this.tick++;
     this.nav.beginTick();
+    this.waves?.step();
     this.rebuildGrid();
     for (const u of this.units) { u.px = u.x; u.pz = u.z; u.py = u.y; u.pheading = u.heading; u.pturret = u.turret; }
     this.findRings();

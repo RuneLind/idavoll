@@ -2,6 +2,7 @@ import type { Outcome } from "../llm/commander.ts";
 import type { TurnInfo, Unread } from "../llm/schema.ts";
 import { DEFS, type UnitDef } from "../sim/defs.ts";
 import type { Happening, Sim, Unit } from "../sim/sim.ts";
+import { SENT } from "../sim/waves.ts";
 import { Trail } from "./bytes.ts";
 import { DrawingWriter, EVERY, FORMAT } from "./drawing.ts";
 import { seatKey, type Fate, type Line, type MatchInfo, type Reached, type Seat, type Settled } from "./log.ts";
@@ -39,7 +40,7 @@ export class Recorder {
   /** @param clock real time in ms */
   constructor(private sim: Sim, info: MatchInfo, private clock: () => number = () => performance.now()) {
     this.from = clock();
-    this.write({ e: "match", format: FORMAT, started: new Date().toISOString(), ...info, size: sim.map.size.name, outset: sim.outset, types: DEFS });
+    this.write({ e: "match", format: FORMAT, started: new Date().toISOString(), ...info, size: sim.map.size.name, outset: sim.outset, ...(sim.waves && { waves: { ways: sim.waves.ways } }), types: DEFS });
     for (const u of sim.units) this.write({ e: "started", ...thing(u), ...at(u), built: r3(u.progress) });
     this.pen = new DrawingWriter(sim, this.drawing);
     this.pen.sample();
@@ -67,6 +68,7 @@ export class Recorder {
         return this.write({ e: "command", side, cmd, ...(answer !== null && { refused: answer }), ...(took && { took }), ...(from && { from }) });
       }
       case "started": return this.write({ e: "started", ...thing(h.u), ...at(h.u), built: r3(h.u.progress) });
+      case "wave": return this.write({ e: "wave", n: h.n, side: SENT, units: h.units.map((u) => ({ id: u.id, type: u.def.id, ...at(u) })) });
       case "making": return this.write({ e: "making", factory: h.f.id, type: h.f.making!.def, side: h.f.owner });
       case "finished": return this.write({ e: "finished", ...thing(h.u), ...at(h.u), ...(h.f && { factory: h.f.id }) });
       case "upgraded": return this.write({ e: "upgraded", ...thing(h.u), was: h.was.id });

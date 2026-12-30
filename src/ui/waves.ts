@@ -1,0 +1,53 @@
+/** What the page says of a match in which one side holds its base against waves, and how many you have held at most. */
+import { mapTag } from "../record/log.ts";
+import { DEFS, type DefId, type OutsetName, type SizeName } from "../sim/defs.ts";
+import type { Sim } from "../sim/sim.ts";
+import { byAir, withGiants, type Ways } from "../sim/waves.ts";
+import { $, mmss } from "./hud.ts";
+import { whose } from "./names.ts";
+import { load, save } from "./saved.ts";
+
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+/** "1 wave", "9 waves" */
+export const waves = (n: number): string => many(n, "wave");
+/** "6 Valkyries, 3 Hugins" */
+export const counted = (some: readonly (readonly [DefId, number])[]): string => some.map(([id, n]) => many(n, DEFS[id].name)).join(", ");
+/** The countdown to the next wave, and below it what that one brings. When the match is over: how many were held. */
+export function ahead(sim: Sim): { when: string; what: string; soon: boolean } | null {
+  const { waves: w } = sim;
+  if (!w) return null;
+  if (sim.over) return { when: `Held ${waves(w.held)}`, what: "", soon: false };
+  const n = w.n + 1, left = Math.ceil((w.next - sim.tick) / 10), kind = byAir(n) ? "By air: " : withGiants(n) ? "With giants: " : "";
+  return { when: `Wave ${n} in ${mmss(left)}`, what: kind + counted(w.coming), soon: left <= 10 };
+}
+/** Shows it below the clock. */
+export function showAhead(sim: Sim): void {
+  const a = ahead(sim), box = $("wave"), put = (id: string, text: string) => { const e = $(id); if (e.textContent !== text) e.textContent = text; };
+  box.hidden = !a;
+  $("hud").classList.toggle("waved", !!a);
+  if (!a) return;
+  put("wave-when", a.when); put("wave-what", a.what);
+  put("wave-left", sim.waves!.left && !sim.over ? `${sim.waves!.left} still here` : "");
+  box.classList.toggle("soon", a.soon);
+}
+
+/** What makes two matches so much alike that their scores are: the land, what one begins with, and from how many corners they come. */
+export interface Kind { seed: number; size: SizeName; outset: OutsetName; ways: Ways }
+const keyOf = ({ seed, size, outset, ways }: Kind) => `${mapTag(seed, size)} ${outset} ${ways}`;
+/** The most waves you have held in such a match, or undefined before the first. */
+export const bestOf = (k: Kind): number | undefined => { const n = load<Record<string, number>>("best", {})[keyOf(k)]; return Number.isFinite(n) ? n : undefined; };
+/** Keeps a score if none was better, and gives the best from before. */
+export function keep(k: Kind, held: number): number | undefined {
+  const before = bestOf(k);
+  if (before === undefined || held > before) save("best", { ...load("best", {}), [keyOf(k)]: held });
+  return before;
+}
+/** The last screen. @param before the best there was, for whoever played it. None: nobody did, or it was the first time */
+export function score(sim: Sim, name: string, mine: boolean, before?: number): { title: string; text: string; /** it beat all before it */ best: boolean } {
+  const { n, held } = sim.waves!;
+  const text = [`${whose(mine ? "You" : name)} commander fell ${n ? `in wave ${n}` : "before the first wave"}, after ${mmss(sim.time)}.`];
+  if (mine) text.push(before === undefined ? "It was your first try at this map with this start." : held > before ? `That is your best here. It was ${before} before.` : held === before ? "That is as many as your best here." : `Your best here is ${before}.`);
+  return { title: `${mine ? "You" : name} held ${waves(held)}`, text: text.join(" "), best: mine && held > (before ?? 0) };
+}
+/** For the list of recorded matches. @param n the last wave that came. fell: did the match end with the commander? */
+export const outcome = (n: number, fell: boolean, left: boolean): string => (fell ? `Held ${waves(Math.max(0, n - 1))}` : `${left ? "Left" : "The time was up"} ${n ? `in wave ${n}` : "before the first wave"}`);

@@ -46,6 +46,9 @@ b, #speed, .n { font-variant-numeric: tabular-nums; }
 .high #foot { position: sticky; bottom: calc(-1 * var(--pad)); display: flow-root; margin-bottom: calc(-1 * var(--pad)); padding-bottom: var(--pad); background: var(--ink); }
 /* The server often has the recording a moment after the match: then these go away before they are seen. */
 #end-save, #menu-save { animation: appear .2s .4s backwards; } @keyframes appear { from { opacity: 0; } }
+.setup header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 0 16px; margin-bottom: 10px; } #menu header h1 { margin-bottom: 0; } /* beside the name it takes no height */
+#mode { display: flex; gap: 6px; } #mode button { font-size: 18px; padding: 5px 16px; border-width: 1px 1px 3px; } #mode button.on { background: #33424b; border-bottom-color: var(--volt); }
+.side .best { color: var(--volt); font-size: 18px; }
 .seed input { width: 92px; margin-left: 6px; } .seed select { margin-left: 6px; }
 .preview canvas { width: 100%; max-width: 420px; aspect-ratio: 1; border: 1px solid var(--line); display: block; }
 .keys { display: grid; grid-template-columns: max-content 1fr; gap: 5px 14px; margin: 18px 0 0; }
@@ -109,6 +112,8 @@ b, #speed, .n { font-variant-numeric: tabular-nums; }
 #clock { top: 8px; left: 10px; width: var(--clock); display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px 9px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
 #clock b { min-width: 46px; font-size: 19px; } #clock button { padding: 1px 9px; } #speed { min-width: 28px; color: var(--mute); }
 #clock button.on { background: var(--volt); color: #1a1505; }
+#wave { flex: 1 0 100%; border-top: 1px solid var(--line); margin-top: 2px; padding-top: 4px; display: grid; grid-template-columns: 1fr auto; column-gap: 10px; align-items: baseline; line-height: 1.15; }
+#wave b { color: var(--volt); font-size: 21px; } #wave.soon b { color: var(--bad); } #wave span { color: var(--mute); font-size: 15px; } #wave #wave-what { grid-column: 1 / -1; color: var(--text); font-size: 16px; }
 #mini { left: 10px; bottom: 10px; width: 210px; height: 210px; border: 1px solid var(--line2); border-radius: 3px; background: var(--ink); cursor: crosshair; touch-action: none; }
 #view { left: 10px; bottom: 228px; width: 210px; display: grid; gap: 3px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
 #view span { color: var(--mute); font-size: 15px; line-height: 1; padding: 0 2px 2px; } #view button { padding: 1px 9px; text-align: left; border-left: 4px solid var(--c, var(--line2)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #view button.on { background: #33424b; border-color: var(--volt); border-left-color: var(--c, var(--line2)); }
@@ -145,7 +150,8 @@ kbd { font: inherit; color: var(--volt); margin-right: 5px; }
 .llm form { display: flex; gap: 5px; margin-top: 8px; } .llm input[type=text] { flex: 1; min-width: 0; padding: 3px 8px; } .llm label { display: flex; gap: 6px; align-items: center; color: var(--mute); margin-top: 6px; font-size: 15px; }
 .told { margin-top: 6px; } .told summary { color: var(--mute); font-size: 15px; cursor: pointer; } .told pre { margin: 5px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 14px; line-height: 1.25; -webkit-user-select: text; user-select: text; }
 .llm small { color: var(--mute); font-size: 14px; }
-#toasts { left: 10px; top: 88px; display: grid; gap: 4px; justify-items: start; } #toasts button { background: var(--panel); border-left: 3px solid var(--bad); text-align: left; padding: 3px 12px; } #toasts button.good { border-left-color: var(--ok); }
+#toasts { left: 10px; top: 88px; display: grid; gap: 4px; justify-items: start; } #toasts button { background: var(--panel); border-left: 3px solid var(--bad); text-align: left; padding: 3px 12px; } #toasts button.good { border-left-color: var(--ok); } #toasts button.wave { border-left-color: var(--b); }
+@media not all and (pointer: coarse) { .waved:not(.tight) #toasts { top: calc(var(--below) + 10px); } } /* what the next wave brings makes the clock higher */
 dialog { background: #10171b; color: var(--text); border: 1px solid var(--line2); border-radius: 5px; padding: 22px 26px; max-width: min(860px, 94vw); max-height: 92vh; overflow: auto; } dialog::backdrop { background: rgba(5, 8, 10, .6); } dialog h2 { margin: 0 0 6px; font-size: 32px; font-weight: 600; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px; } @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
 .prefs { display: flex; gap: 12px 26px; margin: 20px 0; flex-wrap: wrap; } .prefs label { display: flex; gap: 9px; align-items: center; }

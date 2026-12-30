@@ -430,8 +430,8 @@ class UnitsView implements View {
     return s.how ? (site ? "never finished" : "stood to the end") : `${site ? "not finished" : "still standing"} at ${at(s.length)}`;
   }
   private line(u: Life): Node[] {
-    const { s } = this, { id, side, gone, finished, started } = u;
-    return [teamed(span("time", at(gone?.tick ?? finished ?? started ?? 0)), side), house(side), span("name", unitName(s, id, gone?.tick)), span(`what ${gone ? "" : "quiet"}`, !gone ? this.stood(u) : gone.how === "fell" ? "fell with its commander" : `lost to ${lostTo(s, gone, side)}${gone.built < 1 ? ", not finished" : ""}`)];
+    const { s } = this, { id, side, gone, finished, started, came } = u;
+    return [teamed(span("time", at(gone?.tick ?? finished ?? started ?? came?.tick ?? 0)), side), house(side), span("name", unitName(s, id, gone?.tick)), span(`what ${gone ? "" : "quiet"}`, !gone ? this.stood(u) : gone.how === "fell" ? "fell with its commander" : `lost to ${lostTo(s, gone, side)}${gone.built < 1 ? ", not finished" : ""}`)];
   }
   private tell(u?: Life, long = false): void {
     const { s } = this;

@@ -108,6 +108,7 @@ export function fresh(cues: Cue[], last: Map<string, number>, now: number): Cue[
 
 /** What the match news says to the player. This ignores distance and the screen. */
 export function alertFor(n: Pick<News, "kind" | "def">): SoundId | null {
+  if (n.kind === "wave") return "warning";
   const d = n.def && DEFS[n.def];
   if (!d) return null;
   if (n.kind === "built") return announced(d) ? "built" : null;

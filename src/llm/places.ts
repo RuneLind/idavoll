@@ -26,7 +26,7 @@ export const placesIn = (text: string): string => [...new Set((text.match(/\b(?:
 export function parsePlace(sim: Sim, me: number, text: string): { x: number; z: number } | null {
   const s = text.trim(), { size } = sim.map;
   if (/^home$/i.test(s)) return sim.map.starts[me]!;
-  if (/^enemy_?(start|base|home)$/i.test(s)) return sim.map.starts[1 - me]!;
+  if (/^enemy_?(start|base|home)$/i.test(s)) return sim.waves?.doors[0] ?? sim.map.starts[1 - me]!;
   const spot = spotCalled(sim, s);
   if (spot) return { x: spot.x, z: spot.z };
   const id = /^#?(\d+)$/.exec(s);

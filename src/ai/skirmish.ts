@@ -78,7 +78,7 @@ export class SkirmishAI {
     this.home = sim.map.starts[me]!;
     this.foe = sim.map.starts[1 - me]!;
     this.mid = sim.map.size.world / 2;
-    this.waveAt = 900 * LEVELS[level].wave;
+    this.waveAt = sim.waves ? Infinity : 900 * LEVELS[level].wave; // against waves there is no base to go for
   }
 
   tick(): void {

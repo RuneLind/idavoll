@@ -8,11 +8,12 @@
  */
 import { BARE, OUTSETS, SIZES, USUAL, isOutset, isSize, type DefId, type OutsetName, type Size, type SizeName, type UnitDef } from "../sim/defs.ts";
 import type { Command, From, Player } from "../sim/sim.ts";
+import { WAYS, isWays, type Ways } from "../sim/waves.ts";
 import type { Outcome } from "../llm/commander.ts";
 import type { TurnInfo } from "../llm/schema.ts";
 
 export interface Contestant {
-  name: string; who: "person" | "script" | "model";
+  name: string; /** "waves": nobody. All it has comes in waves */ who: "person" | "script" | "model" | "waves";
   /** how much its metal and energy income is multiplied by */ incomeMul: number;
   /** strength of the script */ level?: string;
   /** none for a "model": its generals have nobody over them */ model?: string; effort?: string; /** least number of game seconds from one report to the next */ gap?: number; /** how it was told to play */ style?: string;
@@ -38,7 +39,7 @@ export interface Economy {
   stats: Player["stats"];
 }
 type Entry =
-  | { e: "match"; format: number; /** when it began */ started: string; /** of the map. None: the usual one, as in logs from before there was a choice. One this game does not have is refused by `sizeOf` */ size?: string; /** what the sides had at the start. None: only their commanders */ outset?: string; types: Record<DefId, TypeInfo> } & MatchInfo
+  | { e: "match"; format: number; /** when it began */ started: string; /** of the map. None: the usual one, as in logs from before there was a choice. One this game does not have is refused by `sizeOf` */ size?: string; /** what the sides had at the start. None: only their commanders */ outset?: string; /** the first side holds its base against waves from so many corners. None: two sides with a base each */ waves?: { ways: number }; types: Record<DefId, TypeInfo> } & MatchInfo
   // orders, from anyone. `refused`: why. `took`: who has the order, when that is not all of them. `from`: the turn of a model, and the place of the order in its answer, or the rule of the game that gave it for a general. Between the commands of one answer there can be others, by a rule, a person or another model
   | { e: "command"; side: number; cmd: Command; refused?: string; took?: number[]; from?: From }
   // a model. Each counts its own turns, so several of a side can have the same number
@@ -61,8 +62,10 @@ type Entry =
   | { e: "eyes"; ms: number; /** the side, -1 for all, or -2 for both with their fog */ viewer: number }
   | { e: "paused"; ms: number; on: boolean }
   | { e: "speed"; ms: number; speed: number }
-  // units and buildings. What stands on the map: all `started`, and all `finished` with a factory, but for those `lost` or `fell`
+  // units and buildings. What stands on the map: all `started`, all in a `wave`, and all `finished` with a factory, but for those `lost` or `fell`
   | { e: "started"; x: number; z: number; /** how far it is built. 1 for what was there from the start */ built: number } & Thing
+  // a wave came, with all these. Their orders are not in the log: they follow from the match
+  | { e: "wave"; n: number; side: number; units: { id: number; type: DefId; x: number; z: number }[] }
   | { e: "making"; factory: number; type: DefId; side: number }
   | { e: "finished"; x: number; z: number; factory?: number } & Thing
   | { e: "upgraded"; was: DefId } & Thing
@@ -103,11 +106,11 @@ const ORDERS: Record<string, Is> = { order: has({ units: all(num), order }), sto
 const of = (all: Record<string, Is>, kind: string): Is | undefined => (Object.hasOwn(all, kind) ? all[kind] : undefined);
 /** What each kind of line must have. Only what the page of recorded matches needs, as the first recordings knew less of a type, and later ones can have more kinds. */
 const NEEDS: Record<string, Is> = {
-  match: has({ started: text, version: text, seed: id, size: maybe(text), outset: maybe(text), types: each(has({ name: maybe(text), metal: maybe(num) })), players: all(has({ name: text, who: oneOf("person", "script", "model"), level: maybe(text), model: maybe(text), effort: maybe(text), gap: known, style: maybe(text), generals: maybe(all(has({ role: text, name: text, model: text, effort: maybe(text) }))) }), 2) }),
+  match: has({ started: text, version: text, seed: id, size: maybe(text), outset: maybe(text), waves: maybe(has({ ways: num })), types: each(has({ name: maybe(text), metal: maybe(num) })), players: all(has({ name: text, who: oneOf("person", "script", "model", "waves"), level: maybe(text), model: maybe(text), effort: maybe(text), gap: known, style: maybe(text), generals: maybe(all(has({ role: text, name: text, model: text, effort: maybe(text) }))) }), 2) }),
   command: has({ side, cmd: (v) => has({ c: text })(v) && !!of(ORDERS, (v as { c: string }).c)?.(v), refused: maybe(text), took: maybe(all(num)), from: maybe((v) => has({ role: maybe(text) })(v) && (has({ rule: text })(v) || has({ turn: num, order: num })(v))) }),
   brief: has({ ...seat, text }), said: has({ to: side, text, role: maybe(text), by: maybe(text), n: maybe(num) }), words: has({ ...turn, tell: reached, callOff: reached }), settled: has({ side, role: text, n: num, how: text }), conversation: has({ ...turn, why: text }), report: has({ ...turn, text }), unused: has({ ...turn, why: text }), answer: has({ ...turn, ...took, text }), failed: has({ ...seat, turn: maybe(num), why: text, ...took }),
   orders: has({ ...turn, orders: all((v) => has({ got: oneOf("taken", "part", "refused", "too many", "unreadable"), why: maybe(text) })(v) && ((v as Fate).got === "unreadable" || each(plain)((v as Fate).order))) }),
-  started: has({ ...thing, ...spot, built: num }), making: has({ factory: num, type: text, side }), finished: has({ ...thing, ...spot, factory: maybe(num) }), upgraded: has(thing), calledOff: has({ factory: num, type: text, side, built: num, metal: num, energy: num }),
+  started: has({ ...thing, ...spot, built: num }), wave: has({ n: num, side, units: all(has({ id: num, type: text, ...spot })) }), making: has({ factory: num, type: text, side }), finished: has({ ...thing, ...spot, factory: maybe(num) }), upgraded: has(thing), calledOff: has({ factory: num, type: text, side, built: num, metal: num, energy: num }),
   lost: has({ ...thing, ...spot, built: num, by: maybe(has(thing)), blast: oneOf(undefined, true), making }), fell: has({ ...thing, ...spot, built: num, making }), saw: has({ ...thing, ...spot, by: side }), foundGone: has({ ...thing, by: side }),
   camera: has(spot), economy: has({ sides: all(has({ energyIn: num, stats, ...Object.fromEntries(["metal", "energy", "metalRoom", "energyRoom", "metalIn", "metalWanted", "energyWanted", "eff", "fromWrecks"].map((k) => [k, maybe(num)])) }), 2) }), over: has({ winner }), end: has({ how: oneOf("over", "left", "limit"), winner: maybe(winner), stats: all(stats, 2) }),
 };
@@ -126,6 +129,11 @@ export const notOurs = (size: string): string => `the map has the size “${size
 export function outsetOf({ outset = BARE }: { outset?: string }): OutsetName {
   if (!isOutset(outset)) throw new Error(`the sides began with “${outset.slice(0, 30)}”, which this version of the game does not have`);
   return outset;
+}
+/** From how many corners waves came, or nothing when it was side against side. Throws like `outsetOf`. */
+export function waysOf({ waves }: { waves?: { ways: number } }): Ways | undefined {
+  if (waves && !isWays(waves.ways)) throw new Error(`waves came from ${waves.ways} corners, and this version of the game has ${WAYS[0]} to ${WAYS.at(-1)}`);
+  return waves?.ways as Ways | undefined;
 }
 /** The same for whoever reads about the match, or nothing when it was only the commanders. */
 export const outsetCalled = (outset: string = BARE): string => (outset === BARE ? "" : `began with a ${isOutset(outset) ? OUTSETS[outset].called.toLowerCase() : outset.slice(0, 30)}`);

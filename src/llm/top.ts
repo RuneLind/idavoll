@@ -76,7 +76,7 @@ export class TopGeneral extends LlmDriver {
     });
     if (r.tell || r.callOff || r.lost?.tell || r.lost?.callOff) this.rec?.words(this, brain.turn, tell, callOff);
     const lost = (k: "tell" | "callOff", how: string) => { if (r.lost?.[k]) brain.warn(`${k} ${r.lost[k].map((v) => JSON.stringify(v).slice(0, 120)).join(", ")}: cannot be read, write it as ${how}`); };
-    lost("tell", howToTell(this.posts)); lost("callOff", `"callOff":${JSON.stringify([{ to: all[0]!.post.name, n: 3 }])}`);
+    lost("tell", howToTell(this.posts, !!this.sim.waves)); lost("callOff", `"callOff":${JSON.stringify([{ to: all[0]!.post.name, n: 3 }])}`);
     if (r.say) staff.write("aloud", "", r.say.slice(0, 300));
   }
   protected override failed(why: string): void {
