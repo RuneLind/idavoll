@@ -48,8 +48,10 @@ describe("what a wave brings", () => {
 
   test("when there is no room comes as fewer and heavier ones for the same metal, and when there is none for those, the cheapest stay away", () => {
     const metal = (some: [DefId, number][]) => sum(some, (id) => DEFS[id].metal);
-    for (const n of [4, 10, 15, 30]) for (const room of [0, 1, 7, 40]) expect([n, room, sum(bring(n, room)) <= room]).toEqual([n, room, true]);
-    for (const [n, room] of [[8, 100], [18, 400], [18, 1000], [22, 1000]] as const) expect([n, room, sum(bring(n, room)) > room * 0.6, sum(bring(n, room)) <= room, Math.abs(metal(bring(n, room)) - metalOf(n)) < metalOf(n) * 0.03]).toEqual([n, room, true, true, true]);
+    for (let n = 1; n <= 60; n++) for (const room of [0, 1, 7, 40, 150, 400, 999, 1000]) { // it is either what the rule says it is worth, or as many as there is room for
+      const some = bring(n, room), full = sum(some) === room, worth = Math.abs(metal(some) - metalOf(n)) <= Math.max(150, metalOf(n) * 0.12); expect([n, room, sum(some) <= room, full || worth]).toEqual([n, room, true, true]);
+    }
+    for (const [n, room] of [[8, 100], [18, 400], [18, 1000], [22, 1000], [28, 1000], [29, 1000]] as const) expect([n, room, sum(bring(n, room)) > room * 0.6, sum(bring(n, room)) <= room, Math.abs(metal(bring(n, room)) - metalOf(n)) < metalOf(n) * 0.03]).toEqual([n, room, true, true, true]);
     expect(bring(10, 1)).toEqual([["fenrir", 1]]);
     expect(bring(12, 5).every(([id]) => DEFS[id].metal >= DEFS.heavy_flak.metal)).toBe(true);
     expect(bring(4, -3)).toEqual([]);
