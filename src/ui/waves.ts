@@ -1,11 +1,12 @@
 /** What the page says of a match in which one side holds its base against waves, and how many you have held at most. */
 import { mapTag } from "../record/log.ts";
-import { DEFS, type DefId, type OutsetName, type SizeName } from "../sim/defs.ts";
+import { DEFS, isOutset, type DefId, type OutsetName, type SizeName } from "../sim/defs.ts";
 import type { Sim } from "../sim/sim.ts";
-import { byAir, withGiants, type Ways } from "../sim/waves.ts";
+import { byAir, isWays, withGiants, type Ways } from "../sim/waves.ts";
 import { $, mmss } from "./hud.ts";
 import { whose } from "./names.ts";
 import { load, save } from "./saved.ts";
+import type { Side } from "./sides.ts";
 
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** "1 wave", "9 waves" */
@@ -31,6 +32,15 @@ export function showAhead(sim: Sim): void {
   box.classList.toggle("soon", a.soon);
 }
 
+/** What was chosen for a match against waves. */
+export interface Hold { side: Side; ways: Ways; outset: OutsetName }
+export const isMode = (v: unknown): v is "duel" | "waves" => v === "duel" || v === "waves";
+/** What was chosen before, with what is missing or of another version of the game as in `usual`. */
+export function mendHold(v: unknown, usual: Hold): Hold {
+  const { side, ways, outset } = (v ?? {}) as Partial<Record<keyof Hold, unknown>>;
+  return { side: { ...usual.side, ...(side as Partial<Side> | null) }, ways: isWays(ways) ? ways : usual.ways, outset: isOutset(outset) ? outset : usual.outset };
+}
+
 /** What makes two matches so much alike that their scores are: the land, what one begins with, and from how many corners they come. */
 export interface Kind { seed: number; size: SizeName; outset: OutsetName; ways: Ways }
 const keyOf = ({ seed, size, outset, ways }: Kind) => `${mapTag(seed, size)} ${outset} ${ways}`;
@@ -42,11 +52,13 @@ export function keep(k: Kind, held: number): number | undefined {
   if (before === undefined || held > before) save("best", { ...load("best", {}), [keyOf(k)]: held });
   return before;
 }
+/** Whoever leaves a match has held what they have. */
+export function left(k: Kind, sim: Sim): void { if (sim.waves?.held && !sim.over) keep(k, sim.waves.held); }
 /** The last screen. @param before the best there was, for whoever played it. None: nobody did, or it was the first time */
 export function score(sim: Sim, name: string, mine: boolean, before?: number): { title: string; text: string; /** it beat all before it */ best: boolean } {
-  const { n, held } = sim.waves!;
+  const { n, held, ways } = sim.waves!;
   const text = [`${whose(mine ? "You" : name)} commander fell ${n ? `in wave ${n}` : "before the first wave"}, after ${mmss(sim.time)}.`];
-  if (mine) text.push(before === undefined ? "It was your first try at this map with this start." : held > before ? `That is your best here. It was ${before} before.` : held === before ? "That is as many as your best here." : `Your best here is ${before}.`);
+  if (mine) text.push(before === undefined ? `It is your first score at this map with this start and ${["one corner", "two corners", "three corners"][ways - 1]}.` : held > before ? `That is your best here. It was ${before} before.` : held === before ? "That is as many as your best here." : `Your best here is ${before}.`);
   return { title: `${mine ? "You" : name} held ${waves(held)}`, text: text.join(" "), best: mine && held > (before ?? 0) };
 }
 /** For the list of recorded matches. @param n the last wave that came. fell: did the match end with the commander? */

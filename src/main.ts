@@ -14,7 +14,7 @@ import { Scene3D, TEAM, prepare } from "./render/scene.ts";
 import { BARE, OUTSETS, SIZES, TICK, USUAL, isOutset, isSize, type OutsetName, type SizeName } from "./sim/defs.ts";
 import { generateMap } from "./sim/map.ts";
 import { Sim } from "./sim/sim.ts";
-import { WAYS, doors, isWays, type Ways } from "./sim/waves.ts";
+import { WAYS, doors, type Ways } from "./sim/waves.ts";
 import { Shown, clock, waitsFor } from "./ui/clock.ts";
 import { Ending } from "./ui/ending.ts";
 import { keepEsc, toggleFull } from "./ui/full.ts";
@@ -28,10 +28,10 @@ import { $, Hud, drawMap, el, gate, mmss } from "./ui/hud.ts";
 import { THE_WAVES, verb, whose } from "./ui/names.ts";
 import { folderOf, generalsIn, mend, modelsForm, nameOf, playedBy, setupOf, type Side, type Who } from "./ui/sides.ts";
 import { PERSON, StaffPanel, generalsForm } from "./ui/staff.ts";
-import { bestOf, keep, score, waves, type Kind } from "./ui/waves.ts";
+import { bestOf, isMode, keep, left, mendHold, score, waves, type Hold, type Kind } from "./ui/waves.ts";
 
 /** `hold`: for a match against waves, with a side and a start of its own, so that nothing of the other kind changes */
-interface Setup { mode: "duel" | "waves"; sides: [Side, Side]; hold: { side: Side; ways: Ways; outset: OutsetName }; seed: number; size: SizeName; outset: OutsetName; wait: boolean }
+interface Setup { mode: "duel" | "waves"; sides: [Side, Side]; hold: Hold; seed: number; size: SizeName; outset: OutsetName; wait: boolean }
 
 /** The code this page was made from. Bun's development server changes a page piece by piece, and then nobody knows. */
 const VERSION = import.meta.hot ? "unknown" : version();
@@ -40,11 +40,12 @@ const prefs = load<WheelPrefs & SoundPrefs & { routes: boolean }>("prefs", { rou
 const sound = new Sound(prefs);
 const shown = new Shown(document);
 const side = (who: Who): Side => ({ who, level: "normal", model: "claude-opus-5-6", effort: "low", style: "", gap: 5 });
-const setup: Setup = load("setup", { mode: "duel", sides: [side("you"), side("llm")], hold: { side: side("you"), ways: 1, outset: "economy" }, seed: 7, size: USUAL, outset: BARE, wait: false } as Setup);
+const HOLD: Hold = { side: side("you"), ways: 1, outset: "economy" };
+const setup: Setup = load("setup", { mode: "duel", sides: [side("you"), side("llm")], hold: HOLD, seed: 7, size: USUAL, outset: BARE, wait: false } as Setup);
 if (!isSize(setup.size)) setup.size = USUAL; // of another version of the game
 if (!isOutset(setup.outset)) setup.outset = BARE;
-if (!isOutset(setup.hold.outset)) setup.hold.outset = "economy";
-if (!isWays(setup.hold.ways)) setup.hold.ways = 1;
+if (!isMode(setup.mode)) setup.mode = "duel";
+setup.hold = mendHold(setup.hold, HOLD);
 /** Is it against waves? Then only one side is chosen. */
 const holding = (s: Setup = setup) => s.mode === "waves", sidesOf = (s: Setup = setup) => (holding(s) ? [s.hold.side] : s.sides), startOf = (s: Setup = setup) => (holding(s) ? s.hold : s).outset, kindOf = (s: Setup = setup): Kind => ({ seed: s.seed, size: s.size, outset: startOf(s), ways: s.hold.ways });
 let llm: { provider: string | null; models: string[]; efforts: string[] } = { provider: null, models: [], efforts: [] };
@@ -232,7 +233,7 @@ class Match {
   private counted(won: boolean): void { this.rec.end("over"); shelf.ended(); sound.play(won ? "won" : "lost"); }
 
   resize(): void { this.scene.resize(); this.hud.resize(); }
-  stop(): void { this.ending.close(); this.rec.close(); cancelAnimationFrame(this.raf); sound.reset(); this.ctl.dispose(); for (const m of this.models) m.close(); this.staff?.close(); this.panel?.close(); this.scene.dispose(); }
+  stop(): void { if (this.ctl.side >= 0) left(kindOf(this.s), this.sim); this.ending.close(); this.rec.close(); cancelAnimationFrame(this.raf); sound.reset(); this.ctl.dispose(); for (const m of this.models) m.close(); this.staff?.close(); this.panel?.close(); this.scene.dispose(); }
 }
 
 function start(): void {

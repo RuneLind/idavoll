@@ -89,7 +89,7 @@ Choose "Hold the line" at the top of the start screen, and there is no enemy bas
 
 ![Wave 11 comes in among the burning wrecks of those before it, and meets an army that waits for it](docs/images/hold-wave.jpg)
 
-The page keeps your best on each map, for each size, start and number of corners. A script that plays at the level "normal" holds about 11 waves with a small economy, and "hard" about 16.
+The page keeps your best on each map, for each size, start and number of corners, also when you quit before the end. A script that plays at the level "normal" holds about 11 waves with a small economy, and "hard" about 16.
 
 ## Tech tree
 

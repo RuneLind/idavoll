@@ -15,7 +15,7 @@ import { DEFS, type DefId, type OutsetName, type SizeName } from "../src/sim/def
 import { INF } from "../src/sim/nav.ts";
 import { Sim } from "../src/sim/sim.ts";
 import { RULES, WAYS, bring, byAir, doors, isWays, metalOf, withGiants, type Ways } from "../src/sim/waves.ts";
-import { ahead, bestOf, counted, keep, outcome, score, waves, type Kind } from "../src/ui/waves.ts";
+import { ahead, bestOf, counted, isMode, keep, left, mendHold, outcome, score, waves, type Hold, type Kind } from "../src/ui/waves.ts";
 import { verb } from "../src/ui/names.ts";
 
 const hold = (ways: Ways = 1, seed = 7, outset: OutsetName = "economy", size?: SizeName) => new Sim(seed, [{ name: "You" }, { name: "The waves" }], size, outset, ways);
@@ -229,10 +229,26 @@ describe("the page", () => {
     kept.set("idavoll.best", '{"map7 economy 1":"many"}'); expect(bestOf(kind)).toBeUndefined();
   });
 
+  test("keeps what somebody has held who leaves, but nothing of who has held none, and it is counted once", () => {
+    const s = hold(), k = { ...kind, seed: 1234 }; s.waves!.n = 1; left(k, s); expect(bestOf(k)).toBeUndefined();
+    s.waves!.n = 12; left(k, s); expect(bestOf(k)).toBe(11); s.waves!.n = 5; left(k, s); expect(bestOf(k)).toBe(11);
+    s.waves!.n = 20; s.over = { winner: 1 } as never; left(k, s); expect(bestOf(k)).toBe(11); // `score` has said what it was worth
+    left(k, new Sim(7, [{ name: "A" }, { name: "B" }])); expect(bestOf(k)).toBe(11);
+  });
+
+  test("starts with what is missing from an old or broken choice as it is for somebody new", () => {
+    const usual: Hold = { side: { who: "you", level: "normal", model: "m", effort: "low", style: "", gap: 5 }, ways: 1, outset: "economy" };
+    for (const v of [null, undefined, "x", 3, [], {}]) expect(mendHold(v, usual)).toEqual(usual);
+    expect(mendHold({ ways: 2, outset: "bare" }, usual)).toEqual({ ...usual, ways: 2, outset: "bare" });
+    expect(mendHold({ side: null, ways: 4, outset: "huge" }, usual)).toEqual(usual); expect(mendHold({ side: { who: "script", level: "hard" }, ways: 3, outset: "big" }, usual)).toEqual({ side: { ...usual.side, who: "script", level: "hard" }, ways: 3, outset: "big" });
+    expect(["duel", "waves", "zzz", undefined, null].map(isMode)).toEqual([true, true, false, false, false]);
+  });
+
   test("says at the end how many were held, and if that is the best", () => {
     const s = hold(); s.waves!.n = 10; s.tick = 7540;
-    expect(score(s, "You", true)).toEqual({ title: "You held 9 waves", text: "Your commander fell in wave 10, after 12:34. It was your first try at this map with this start.", best: true });
+    expect(score(s, "You", true)).toEqual({ title: "You held 9 waves", text: "Your commander fell in wave 10, after 12:34. It is your first score at this map with this start and one corner.", best: true });
     expect([score(s, "You", true, 7), score(s, "You", true, 9), score(s, "You", true, 12)].map((r) => [r.text.split(". ").slice(1).join(". "), r.best])).toEqual([["That is your best here. It was 7 before.", true], ["That is as many as your best here.", false], ["Your best here is 12.", false]]);
+    expect(([2, 3] as const).map((ways) => { const v = hold(ways); v.waves!.n = 3; return score(v, "You", true).text.split(". ")[1]; })).toEqual(["It is your first score at this map with this start and two corners.", "It is your first score at this map with this start and three corners."]);
     expect(score(s, "Script AI (hard)", false)).toEqual({ title: "Script AI (hard) held 9 waves", text: "Script AI (hard)'s commander fell in wave 10, after 12:34.", best: false });
     s.waves!.n = 0; expect(score(s, "You", true, 3)).toMatchObject({ title: "You held 0 waves", best: false }); expect(score(s, "You", true, 3).text).toStartWith("Your commander fell before the first wave");
   });
