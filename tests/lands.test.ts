@@ -127,11 +127,57 @@ test("the waves keep to a way in of their own when towers stand in it and anothe
   }
 });
 
-test("those on foot are sent to a place right outside their own way in and then to the base, or straight there when there is only one", () => {
+/** One wave and no other, and nobody but a commander who does not fall against it. `look` is told after every step of all on foot, each with its own way in. */
+function march(land: LandName, ways: Ways, seed: number, n: number, ticks: number, look: (u: Unit, k: number, s: Sim) => void, first: (s: Sim) => void = () => {}): void {
+  const s = hold(land, ways, seed, "bare"), w = s.waves!, boss = s.commander(0)!; first(s); w.n = n - 1; s.tick = w.next; w.step(); w.n = 1000;
+  const walk = s.units.filter((u) => u.owner === 1 && u.def.cls === "ground").map((u) => [u, s.map.roads[s.nav.cell(u.x, u.z)]!] as const);
+  for (let t = 0; t < ticks; t++) { boss.hp = boss.def.hp; s.step(); s.fx.length = 0; for (const [u, k] of walk) if (!u.dead) look(u, k, s); }
+}
+
+test("those on foot are sent to their own way in and then to the base, or straight there when there is only one, and all others straight to where they go", () => {
   for (const land of MADE) for (const [ways, all] of [[1, ["home"]], [3, ["0 home", "1 home", "2 home"]]] as const) {
-    const s = hold(land, ways), w = s.waves!, home = s.map.starts[0]!, said = new Set<string>(), out = (p: At) => s.map.passes.findIndex((q, i) => Math.abs(d2(q, p) - 150) < 1 && Math.abs(d2(q, p) + d2(p, s.map.doors[i]!) - d2(q, s.map.doors[i]!)) < 1);
-    s.tick = w.next; w.step(); for (const u of s.units) if (u.owner === 1) said.add(u.orders.map((o) => (o.t !== "attackMove" ? o.t : d2({ x: o.fx!, z: o.fz! }, home) < 1 ? "home" : String(out({ x: o.fx!, z: o.fz! })))).join(" "));
-    expect([land, ways, [...said].sort()]).toEqual([land, ways, [...all]]);
+    const s = hold(land, ways), w = s.waves!, home = s.map.starts[0]!, said = new Set<string>(), air: number[] = []; w.n = 4; s.tick = w.next; w.step();
+    for (const u of s.units) if (u.owner === 1) { if (u.def.cls === "air") air.push(u.orders.length); else said.add(u.orders.map((o) => (o.t !== "attackMove" ? o.t : d2({ x: o.fx!, z: o.fz! }, home) < 1 ? "home" : String(s.map.passes.findIndex((p) => d2(p, { x: o.fx!, z: o.fz! }) + d2(p, o) < 1)))).join(" ")); }
+    expect([land, ways, [...said].sort(), new Set(air)]).toEqual([land, ways, [...all], new Set([1])]);
+  }
+});
+
+test("one who is behind the line goes on to the base from there, whichever way it came in and whatever it fought on the way", () => {
+  for (const land of MADE) for (const by of [0, 1]) {
+    const s = hold(land, 2, 7, "bare"), w = s.waves!, home = s.map.starts[0]!, p = s.map.passes[by]!, k = 1 - 60 / d2(p, home); w.n = 2; s.tick = w.next; w.step();
+    const u = s.units.find((v) => v.owner === 1 && v.def.cls === "ground" && s.map.roads[s.nav.cell(v.x, v.z)] === 0)!; for (const v of s.units) if (v !== u && v.owner === 1) v.dead = true;
+    const own = s.map.passes[0]!, out = 1 + 200 / d2(own, home); u.x = home.x + (own.x - home.x) * out; u.z = home.z + (own.z - home.z) * out; s.step(); expect([land, by, u.orders.length]).toEqual([land, by, 2]); // still before it
+    u.x = home.x + (p.x - home.x) * k; u.z = home.z + (p.z - home.z) * k; const from = d2(u, home); let far = 0, near = Infinity;
+    if (by) s.over = { winner: 1 } as never; // they are drawn for a while after the end too
+    for (let i = 0; i < 150; i++) { u.hp = u.def.hp; s.step(); s.fx.length = 0; far = Math.max(far, d2(u, home) - from); near = Math.min(near, d2(u, home)); }
+    expect([land, by, far < 20, near < from - 100, u.orders.length]).toEqual([land, by, true, true, 1]);
+  }
+});
+
+test("nobody in a big wave stands about before a way in, or is taken as lost there", () => {
+  for (const [land, seed] of [["midgard", 1], ["utgard", 3]] as const) {
+    const at = new Map<Unit, { x: number; z: number; still: number }>(), slow = new Set<number>(), lost = new Set<number>(); let all = 0;
+    march(land, 3, seed, 20, 450, (u, _, s) => {
+      if (s.map.roads[s.nav.cell(u.x, u.z)]! < 0) return;
+      if (u.orders[0]?.t === "move") lost.add(u.id);
+      const q = at.get(u); if (!q || d2(q, u) > 20 || u.target) at.set(u, { x: u.x, z: u.z, still: 0 }); else if (++q.still > 40) slow.add(u.id);
+      all = at.size;
+    });
+    expect([land, all > 350, slow.size, lost.size]).toEqual([land, true, 0, 0]);
+  }
+}, 20_000);
+
+test("a direction still comes in when its own way in is closed with buildings, or all are, or somebody has built in the middle of it", () => {
+  const shut = (k: number, wide: number) => (s: Sim) => {
+    const p = s.map.passes[k]!, home = s.map.starts[0]!, r = d2(p, home), c = (p.x - home.x) / r, z = (p.z - home.z) / r;
+    for (const def of ["solar", "radar"] as const) for (let i = 0; i < s.map.blocked.length; i++) { // the small ones fill what the large ones leave
+      const m = s.nav.center(i), x = m.x - home.x, y = m.z - home.z, at = s.snap(def, m.x, m.z); if (x * c + y * z > 0 && Math.abs(x * c + y * z - r) < 24 && Math.abs(y * c - x * z) < wide && s.canPlace(def, at.x, at.z)) s["raise"](def, 0, at.x, at.z, 1);
+    }
+  };
+  for (const [what, first] of [["own", shut(0, 170)], ["all", (s: Sim) => { shut(0, 170)(s); shut(1, 170)(s); }], ["middle", shut(0, 30)]] as const) {
+    const to = new Map<number, boolean>(); let closed = false;
+    march("bifrost", 2, 7, 6, 900, (u, k, s) => { if (k === 0 && !to.get(u.id)) to.set(u.id, s.map.roads[s.nav.cell(u.x, u.z)]! < 0); }, (s) => { first(s); const f = s.nav.field(s.nav.cell(s.map.starts[0]!.x, s.map.starts[0]!.z)), d = s.map.doors[1]!; closed = f.dist[s.nav.cell(d.x, d.z)]! >= INF; });
+    expect([what, closed, to.size > 20, [...to.values()].every(Boolean)]).toEqual([what, what === "all", true, true]);
   }
 });
 
