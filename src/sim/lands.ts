@@ -115,7 +115,7 @@ function attemptAt(seed: number, size: Size, land: Made, ways: number, attempt: 
   return { seed, size, heights, blocked, water, land, roads, starts: [home, doors[0]!], front: on(rays[0]!, world / 2), passes, doors, spots: spots.map((p, i) => ({ id: `m${i + 1}`, ...p })) };
 }
 
-/** For each cell: which way in the road home from it goes through, or -1 when it is behind the line or there is no road. @param at the way in that a cell lies in, or -1 */
+/** For each cell one can stand on: which way in the road home from it goes through, or -1 when it is behind the line or there is no road. @param at the way in that a cell lies in, or -1 */
 function roadsHome(nav: Nav, home: number, at: (cell: number) => number): Int8Array {
   const field = nav.field(home), NEW = -2, roads = new Int8Array(field.dist.length).fill(NEW);
   for (let i = 0; i < roads.length; i++) {

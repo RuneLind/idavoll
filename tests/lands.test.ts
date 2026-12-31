@@ -10,7 +10,7 @@ import { CELL, LANDS, OPEN, isLand, type LandName, type OutsetName, type SizeNam
 import { mapOf } from "../src/sim/lands.ts";
 import { flood, generateMap, roomAt, type GameMap } from "../src/sim/map.ts";
 import { INF } from "../src/sim/nav.ts";
-import { Sim } from "../src/sim/sim.ts";
+import { Sim, type Unit } from "../src/sim/sim.ts";
 import { doors, type Ways } from "../src/sim/waves.ts";
 
 type At = { x: number; z: number };
@@ -69,6 +69,14 @@ describe.each(every)("%s on a %s map", (land, size) => {
     for (const { ways, seed, m } of all) m.doors.forEach((d, i) => expect([ways, seed, m.blocked[cell(m, d)], d2(d, m.starts[0]!) > d2(m.passes[i]!, m.starts[0]!) + 100, Math.min(d.x, d.z, m.size.world - d.x, m.size.world - d.z) >= 150]).toEqual([ways, seed, 0, true, true]));
   });
 
+  if (land === "utgard") test("has a gap in the outer ridge straight before each way in, when there are several", () => {
+    for (const { ways, seed, m } of all) if (ways > 1) m.passes.forEach((p, k) => {
+      const home = m.starts[0]!, r = d2(p, home), far = (1080 * m.size.world) / 2048, shut: number[] = [];
+      for (let d = far - 50; d <= far + 50; d += CELL) if (m.blocked[cell(m, { x: home.x + ((p.x - home.x) / r) * d, z: home.z + ((p.z - home.z) / r) * d })]) shut.push(d);
+      expect([ways, seed, k, shut]).toEqual([ways, seed, k, []]);
+    });
+  });
+
   test("gives every direction a way in of its own, for all in a big wave", () => {
     for (const [ways, seed] of (size === "large" ? [[2, 2], [3, 2], [3, 5]] : [[1, 33], [2, 3], [2, 5], [2, 11], [3, 12]]) as [Ways, number][]) expect([ways, seed, roads(land, ways, seed, size)]).toEqual([ways, seed, [0, 1, 2].slice(0, ways).map((k) => [k])]);
   });
@@ -107,6 +115,23 @@ test("waves come in at the doors of the land, and walk to the base through its w
     for (const d of s.map.doors) expect(s.nav.field(s.nav.nearestFree(home.x, home.z)).dist[s.nav.cell(d.x, d.z)]!).toBeLessThan(INF);
     while (s.tick < 4200) { const b = s.commander(0)!; b.hp = b.def.hp; s.step(); s.fx.length = 0; for (const u of s.units) if (u.owner === 1) s.map.passes.forEach((p, i) => { if (d2(p, u) < 100) seen.add(i); }); }
     expect([land, seen.size]).toEqual([land, 3]);
+  }
+});
+
+test("the waves keep to a way in of their own when towers stand in it and another is about as near", () => {
+  for (const [ways, seed] of [[2, 15], [3, 8]] as const) {
+    const s = hold("bifrost", ways, seed), ai = new SkirmishAI(s, 0, "normal"), from = new Map<number, number>(), went = s.map.doors.map(() => [0, 0, 0].slice(0, ways)); let walkers: Unit[] = [];
+    s.watch = (h) => { if (h.e === "wave") for (const u of s.units) if (u.owner === 1 && !from.has(u.id)) { from.set(u.id, s.map.doors.reduce((a, d, i) => (d2(d, u) < d2(s.map.doors[a]!, u) ? i : a), 0)); if (u.def.cls === "ground") walkers.push(u); } };
+    while (s.tick < 5000) { const b = s.commander(0)!; b.hp = b.def.hp; ai.tick(); s.step(); s.fx.length = 0; walkers = walkers.filter((u) => { const p = s.map.passes.findIndex((q) => d2(q, u) < 110); if (p >= 0) went[from.get(u.id)!]![p]!++; return p < 0 && !u.dead; }); }
+    expect([ways, seed, went.map((to, k) => to.map((n, i) => (i === k ? n > 0 : n)))]).toEqual([ways, seed, went.map((to, k) => to.map((_, i) => (i === k ? true : 0)))]);
+  }
+});
+
+test("those on foot are sent to a place right outside their own way in and then to the base, or straight there when there is only one", () => {
+  for (const land of MADE) for (const [ways, all] of [[1, ["home"]], [3, ["0 home", "1 home", "2 home"]]] as const) {
+    const s = hold(land, ways), w = s.waves!, home = s.map.starts[0]!, said = new Set<string>(), out = (p: At) => s.map.passes.findIndex((q, i) => Math.abs(d2(q, p) - 150) < 1 && Math.abs(d2(q, p) + d2(p, s.map.doors[i]!) - d2(q, s.map.doors[i]!)) < 1);
+    s.tick = w.next; w.step(); for (const u of s.units) if (u.owner === 1) said.add(u.orders.map((o) => (o.t !== "attackMove" ? o.t : d2({ x: o.fx!, z: o.fz! }, home) < 1 ? "home" : String(out({ x: o.fx!, z: o.fz! })))).join(" "));
+    expect([land, ways, [...said].sort()]).toEqual([land, ways, [...all]]);
   }
 });
 

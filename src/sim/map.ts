@@ -22,7 +22,7 @@ export interface GameMap {
   /** the ways into the base and where the waves for each come in. None on an ordinary map, where nobody planned any */
   passes: { x: number; z: number }[];
   doors: { x: number; z: number }[];
-  /** for each cell: which of the ways in the road from there to the base goes through, or -1 for none. Empty on an ordinary map */
+  /** for each cell one can stand on: which of the ways in the road from there to the base goes through, or -1 for none. Empty on an ordinary map */
   roads: Int8Array;
 }
 
