@@ -74,7 +74,7 @@ function sidesForm(): void {
     if (!s) { // the waves, which nobody plays
       const best = bestOf(kindOf());
       return box.replaceChildren(el("h2", { textContent: THE_WAVES }), pick("Your base lies", setup.hold.land, Object.entries(LANDS).map(([k, l]) => [k, `${l.called}: ${l.lies}`]), (v) => { setup.hold.land = v as LandName; preview(); }), pick("They come from", String(setup.hold.ways), WAYS.map((n) => [String(n), ["One direction", "Two directions", "Three directions"][n - 1]!]), (v) => { setup.hold.ways = Number(v) as Ways; preview(); }),
-        el("p", { textContent: "The first comes after three minutes, and then one every minute, each worth more than the last. Waves 5, 15 and 25 bring aircraft too, and every tenth brings giants. There is no enemy base. It is over when your commander falls." }),
+        el("p", { textContent: "The first comes after three minutes, and then one every minute, each worth more than the last. Waves 5, 15 and 25 bring aircraft too, and from wave 10 on the others bring giants. There is no enemy base. It is over when your commander falls." }),
         el("p", { className: "best", textContent: best === undefined ? "" : `Your best with these choices: ${waves(best)}` }));
     }
     const kids: Node[] = [

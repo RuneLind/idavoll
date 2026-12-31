@@ -91,16 +91,16 @@ Choose "Hold the line" at the top of the start screen, and there is no enemy bas
 ![The start screen with "Hold the line" chosen, and the place that the waves come from on the map](docs/images/hold-menu.jpg)
 
 - The first wave comes after three minutes, and then one every minute, also when the last one is not beaten.
-- Each wave is worth more metal than the one before: 200 in the first, about 3,000 in the fifth and about 10,000 in the tenth.
-- Half the metal of an ordinary wave is Draugrs: 3 in the first, 35 in the fourth and more than 100 in the eighth. For the same metal they beat laser towers and Ulvs, and lose to Huskarls and bastions. They leave no wrecks.
+- Each wave is worth more metal than the one before: 200 in the first, about 3,000 in the fifth and about 10,000 in the tenth. If you begin with an economy the first ones are bigger: 350 metal in the first with a small one and 1,200 with a big one. That fades out by wave 5.
+- Up to wave 9, half the metal of a wave without aircraft is Draugrs. From wave 10 on it is half of what is left after the giants. When you begin with the commander only that is 3 in the first, 35 in the fourth and more than 100 in the eighth. For the same metal they beat laser towers and Ulvs, and lose to Huskarls and bastions. They leave no wrecks.
 - At most 1,000 of them are on the map. When there is no room for a whole wave, it has fewer Draugrs and more of the heavier ones. If that is not enough, the cheapest stay away.
-- Waves 5, 15, 25 and so on bring aircraft, for almost half their metal. No Draugrs come with them. Every tenth brings giants: 1 Fenrir in wave 10 and 6 Jotuns in wave 20.
+- Waves 5, 15, 25 and so on bring aircraft, for almost half their metal. No Draugrs come with them. From wave 10 on all the others bring giants, a few more as time goes: 1 Fenrir in wave 10, the first Jotun in wave 17, and 3 Fenrirs and 1 Jotun in wave 20.
 - They come from one direction, or from two or three if you choose that. An orange triangle on the minimap shows where. On open land that is the corner farthest from you, and then the two others.
 - A panel below the clock counts down to the next wave and says what it brings, so that you have a minute to build against it. It turns red for the last ten seconds.
 - A closed ring of buildings does not keep them out: those who find no way in break one.
 - You, the script or an LLM can hold the base, and your generals can help you.
 
-![A Fenrir stands among burning buildings after wave 11 has come, and more than a hundred Draugrs follow it](docs/images/hold-wave.jpg)
+![Two Fenrirs among burning buildings after wave 17 has come, and more than a hundred Draugrs with them](docs/images/hold-wave.jpg)
 
 You also choose where your base lies. Three of the lands are made for this mode, with one way into the base for each direction that waves come from. Cliffs and water stop whoever walks, but no shots and no aircraft. Nine metal spots are behind the line, and the rest are outside, where you have to hold them.
 
@@ -113,7 +113,7 @@ You also choose where your base lies. Three of the lands are made for this mode,
 
 ![Utgard, Bifrost and Midgard from above: the base in blue, the metal spots in yellow, and an orange triangle for each place that waves come from](docs/images/hold-lands.jpg)
 
-The page keeps your best on each map, for each land, size, start and number of directions, also when you quit before the end. A script that plays at the level "normal" holds about 9 waves with a small economy on open land and about 14 on Utgard, and "hard" about 16 and 18.
+The page keeps your best on each map, for each land, size, start and number of directions, also when you quit before the end. A script that plays at the level "normal" holds about 8 waves with a small economy on open land and about 13 on Utgard, and "hard" about 16 and 18.
 
 ## Tech tree
 
