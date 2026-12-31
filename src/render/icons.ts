@@ -57,6 +57,8 @@ const draw: Record<DefId, (c: Ctx) => void> = {
   laser_tower: (c) => { square(c, 15); ink(c, 5); line(c, 0, -11, 0, 11); },
   aa_tower: (c) => { square(c, 15); ink(c, 5); line(c, 0, 10, 0, -7); line(c, -7, -1, 0, -8, 7, -1); },
   bastion: (c) => { square(c, 20); ink(c, 6); line(c, -6, -14, -6, 14); line(c, 6, -14, 6, 14); },
+  // a spear, where the bastion has two guns
+  gungnir: (c) => { square(c, 20); ink(c, 6); line(c, 0, 16, 0, -4); poly(c, [[0, -17], [8, -3], [-8, -3]]); c.fill(); },
 };
 
 export function drawIcon(c: Ctx, id: DefId): void {

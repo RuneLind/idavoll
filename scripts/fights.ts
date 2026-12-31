@@ -8,7 +8,7 @@
  * The size of the armies changes who wins, so the limits are for the sum over all five, or over the sizes a pair has of its own.
  * So does the order of the kinds, because the first stands in front: tank+sniper wins 68% against heavy_tank on maps 1-40, sniper+tank 7%.
  */
-import { DEFS, DEF_IDS, isCommander, type DefId } from "../src/sim/defs.ts";
+import { DEFS, DEF_IDS, isCommander, worth, type DefId } from "../src/sim/defs.ts";
 import { Sim } from "../src/sim/sim.ts";
 
 const SIZES = [2800, 3500, 4200, 5600, 7000], AT_ONCE = 10, KINDS: DefId[] = DEF_IDS.filter((id) => !isCommander(DEFS[id]));
@@ -42,8 +42,8 @@ function shares(army: string, metal: number): { id: DefId; metal: number }[] {
   return kinds.map(({ id, parts }) => ({ id, metal: (metal * parts) / all }));
 }
 /** The units of an army, the first kind first. */
-const muster = (army: string, metal: number): DefId[] => shares(army, metal).flatMap((k) => Array<DefId>(Math.round(k.metal / DEFS[k.id].metal)).fill(k.id));
-const price = (army: string, metal: number): number => muster(army, metal).reduce((n, id) => n + DEFS[id].metal, 0);
+const muster = (army: string, metal: number): DefId[] => shares(army, metal).flatMap((k) => Array<DefId>(Math.round(k.metal / worth(DEFS[k.id]))).fill(k.id));
+const price = (army: string, metal: number): number => muster(army, metal).reduce((n, id) => n + worth(DEFS[id]), 0);
 
 /** What both armies cost at each size where one is clearly dearer than the other. */
 export function uneven(pair: string, sizes: number[]): string {
@@ -69,7 +69,7 @@ export function fight(s: Sim, armies: string[], metal: number): [number, number]
     // aircraft fly past each other, and out of sight, so they go back and forth until one side is gone
     for (const t of ["attackMove", "patrol"] as const) s.issue(p, { c: "order", units: units.filter((id) => (s.get(id)!.def.cls === "air") === (t === "patrol")), order: { t, x: at.x - dir * 260, z: at.z } });
   });
-  const left = (p: number) => s.units.reduce((n, u) => n + (u.owner === p && !u.dead ? u.def.metal : 0), 0);
+  const left = (p: number) => s.units.reduce((n, u) => n + (u.owner === p && !u.dead ? worth(u.def) : 0), 0);
   while (s.tick < 1800 && left(0) && left(1)) { s.step(); s.fx.length = 0; }
   if (jarls.some((c) => c.dead || c.lastHit > 0)) throw new Error(`a commander was hurt in ${armies.join(" against ")}, at ${metal} metal on map ${s.seed}: this fight says nothing`);
   return [left(0), left(1)];
@@ -104,7 +104,7 @@ export function read(args: string[]): { names: string[]; sizes: number[]; from: 
   if (from > to) throw new Error(`--maps ${maps} runs backwards`);
   for (const pair of asked.names) for (const metal of sizesOf(pair, asked)) for (const army of pair.split(":")) {
     const team = muster(army, metal), cost = price(army, metal);
-    for (const { id, metal: share } of shares(army, metal)) if (!team.includes(id)) throw new Error(`${metal} metal buys no ${id} in ${army}: its share is ${Math.round(share)} and one costs ${DEFS[id].metal}`);
+    for (const { id, metal: share } of shares(army, metal)) if (!team.includes(id)) throw new Error(`${metal} metal buys no ${id} in ${army}: its share is ${Math.round(share)} and one costs ${worth(DEFS[id])}`);
     if (Math.abs(cost - metal) > metal * OFF) throw new Error(`${army} costs ${cost} at ${metal} metal, so the armies would not be of equal price. Name a size that fits`);
   }
   return asked;

@@ -27,6 +27,11 @@ describe("the test battles", () => {
     for (const pair of [["fighter", "fighter"], ["heavy_fighter", "fighter"]]) for (const seed of [5, 9]) expect([pair, fight(stage(seed).sim, pair, 2800)!.filter((metal) => !metal).length]).toEqual([pair, 1]);
   });
 
+  test("a building that was upgraded counts for all it has cost", () => {
+    expect([uneven("gungnir:bastion", [3300]), uneven("gungnir:bastion", [2200])]).toEqual(["", expect.stringContaining("2200 against 2400")]); // 3 against 7, and 2 against 5
+    expect(fight(stage(5).sim, ["gungnir", "solar"], 1100)![0]).toBe(1100);
+  });
+
   test("a commander that is hurt all the same stops it", () => {
     const { sim, jarls } = stage(9), step = sim.step.bind(sim);
     sim.step = () => { step(); if (sim.tick === 5) (sim as unknown as { hurt(v: Unit, dmg: number, by: number): void }).hurt(jarls[1]!, 1, 0); };

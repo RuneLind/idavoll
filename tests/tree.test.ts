@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { BIG_WORKS, DEFS, DEF_IDS as ALL, type DefId } from "../src/sim/defs.ts";
 import { Sim } from "../src/sim/sim.ts";
 import type { Side, Tree } from "../src/ui/tree.ts";
@@ -64,7 +65,7 @@ describe("the dialog", () => {
     return { box, t, tiles, tile, point, about, lit, button, svg: () => box.querySelector(".lines")!.innerHTML };
   };
   /** Left, top, right and bottom of what has a place of its own. */
-  const edges = (e: El, w = 84, h = 60) => { const n = (k: string) => Number(new RegExp(`${k}:([\\d.]+)px`).exec(e.style as unknown as string)?.[1]), x = n("left"), y = n("top"); return [x, y, x + (n("width") || w), y + (n("height") || h)] as const; };
+  const edges = (e: El, w = tree.W, h = tree.H) => { const n = (k: string) => Number(new RegExp(`${k}:([\\d.]+)px`).exec(e.style as unknown as string)?.[1]), x = n("left"), y = n("top"); return [x, y, x + (n("width") || w), y + (n("height") || h)] as const; };
 
   test("each thing has a tile in the column of its level, and none lies on another", () => {
     const { box, tiles, tile } = open(), all = tiles().map((b) => [b.kids[1] as string, edges(b)] as const);
@@ -73,6 +74,17 @@ describe("the dialog", () => {
     const columns = box.querySelectorAll(".level").map((e) => [e.textContent, edges(e)] as const);
     expect(columns.map(([name]) => name)).toEqual(["Level 1", "Level 2", "Level 3"]);
     for (const id of DEF_IDS) if (id !== "commander") { const [x, , r] = edges(tile(id)); expect([id, columns.filter(([, c]) => x >= c[0] && r <= c[2]).map(([name]) => name)]).toEqual([id, [`Level ${DEFS[id].level}`]]); }
+  });
+
+  test("the chart fits on an iPad held sideways, 1180 pixels wide, without scrolling", () => {
+    const { box } = open(), css = readFileSync(new URL("../src/ui/style.css", import.meta.url), "utf8"), [wide, share, pad] = /#tree \{ width: (\d+)px; max-width: (\d+)vw;.*?padding: \d+px (\d+)px/.exec(css)!.slice(1).map(Number) as [number, number, number];
+    const room = Math.min(wide, (1180 * share) / 100) - 2 * pad - 2; expect(Number(/width:(\d+)px/.exec(box.querySelector(".chart")!.style as unknown as string)![1])).toBeLessThanOrEqual(room);
+    expect(Number(/\.chart button \{ width: (\d+)px/.exec(css)![1])).toBe(tree.W); // the lines are drawn for tiles of this width
+  });
+
+  test("the word on a line touches neither the edge of a group nor a tile", () => {
+    const { box, tiles, svg } = open(), HALF = 18.5, HIGH = 10, words = [...svg().matchAll(/<text x="([\d.]+)" y="([\d.]+)">upgrade</g)].map(([, x, y]) => [Number(x), Number(y)] as const); expect(words.length).toBe(6); // about 37 wide, in letters of 13 pixels
+    for (const [x, y] of words) for (const e of [...box.querySelectorAll(".group"), ...tiles()]) { const [l, t, r, b] = edges(e); expect([x, y, e.textContent, x - HALF < r + 2 && x + HALF > l - 2 && y - HIGH < b && y > t]).toEqual([x, y, e.textContent, false]); }
   });
 
   test("what nobody can make has no tile, and with one of those selected the dialog shows what was looked at last", () => {
@@ -85,8 +97,8 @@ describe("the dialog", () => {
     const got = [...svg().matchAll(/<path d="M([\d.]+) ([\d.]+)([^"]*)"/g)].map(([, x, y, rest]) => { let [px, py] = [Number(x), Number(y)]; const turns = [[px, py]]; for (const [, k, v] of rest!.matchAll(/([HV])([\d.]+)/g)) { if (k === "H") px = Number(v); else py = Number(v); turns.push([px, py]); } return turns as [number, number][]; });
     const touches = (t: readonly number[], [x, y]: [number, number], by = 0.5) => x >= t[0]! - by && x <= t[2]! + by && y >= t[1]! - by && y <= t[3]! + by;
     expect([got.length, svg().match(/class="up /g)!.length, svg().match(/>upgrade</g)!.length]).toEqual([DEF_IDS.length - 1, ...Array(2).fill(DEF_IDS.filter((id) => DEFS[id].from).length)]);
-    // the word stands just over the line into each upgrade, beside it
-    const words = [...svg().matchAll(/<text x="[\d.]+" y="([\d.]+)">upgrade</g)].map((t) => Number(t[1])).sort(), upgrades = DEF_IDS.filter((id) => DEFS[id].from).map((id) => (edges(tile(id))[1] + edges(tile(id))[3]) / 2 - 6);
+    // the word stands just over the line into each upgrade, beside it, or beside a line down to what is under what it was
+    const words = [...svg().matchAll(/<text x="[\d.]+" y="([\d.]+)">upgrade</g)].map((t) => Number(t[1])).sort(), upgrades = DEF_IDS.filter((id) => DEFS[id].from).map((id) => { const [x, y, , d] = edges(tile(id)); return edges(tile(DEFS[id].from!))[0] === x ? y - 5 : (y + d) / 2 - 6; });
     expect(words).toEqual(upgrades.sort());
     const want = DEF_IDS.filter((id) => id !== "commander").map((id) => [tree.wayTo(id).at(-2)!, id] as const);
     for (const [from, to] of want) {
@@ -118,7 +130,7 @@ describe("the dialog", () => {
     expect([about().includes("You have 4."), box.textContent.includes("how many you have. What is pale takes something you do not have yet.")]).toEqual([true, true]);
     expect(tiles().map((b) => [b.kids[1], (b.kids[2] as El).textContent]).filter(([, n]) => n)).toEqual([[DEFS.commander.name, "1"], [DEFS.land_factory.name, "1"], [DEFS.engineer.name, "4"]]);
     const far = tiles().filter((b) => b.className.includes("far")).map((b) => b.kids[1]);
-    expect(far.sort()).toEqual((["bomber", "fighter", "air_factory_2", "heavy_bomber", "heavy_fighter", "heavy_tank", "sniper", "engineer_2", "armed_engineer", "heavy_flak", "mex_2", "radar_2", "bastion", "fusion", "forge", "jotun", "fenrir"] as const).map((id) => DEFS[id].name).sort());
+    expect(far.sort()).toEqual((["bomber", "fighter", "air_factory_2", "heavy_bomber", "heavy_fighter", "heavy_tank", "sniper", "engineer_2", "armed_engineer", "heavy_flak", "mex_2", "radar_2", "bastion", "gungnir", "fusion", "forge", "jotun", "fenrir"] as const).map((id) => DEFS[id].name).sort());
     expect(says("bastion")).toContain(`First: ${DEFS.land_factory_2.name}, then ${DEFS.engineer_2.name}. With those it costs`);
     expect(says("fighter")).toContain(`First: ${DEFS.air_factory.name}. With that it costs`);
     for (const id of ["land_factory_2", "air_factory", "tank"] as const) expect([id, says(id).includes("Nothing has to come first.")]).toEqual([id, true]);

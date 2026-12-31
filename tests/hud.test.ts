@@ -111,6 +111,11 @@ test("the panel says that a radar goes on scanning during its upgrade", async ()
   expect([title.includes("goes on scanning"), title.includes("mining"), title.includes("makes nothing"), title.includes(DEFS.radar_2.role)]).toEqual([true, false, false, true]);
 });
 
+test("the panel says that a bastion goes on shooting during its upgrade", async () => {
+  const { s } = setup(), h = await panel(s, [s.spawn("bastion", 0, 600, 600, 1)]), { title } = h.button("Upgrade");
+  expect([title.includes("goes on shooting"), title.includes("mining"), title.includes("scanning"), title.includes(DEFS.gungnir.role)]).toEqual([true, false, false, true]);
+});
+
 test("the panel upgrades extractors without taking them for factories", async () => {
   const { s, f } = setup(), m = s.spawn("mex", 0, 600, 600, 1), n = s.spawn("mex", 0, 700, 600, 1), h = await panel(s, [m]), says = () => { h.draw(); return $("info").textContent; }, build = () => $("build").children.map((b) => b.textContent), up = () => h.button("Upgrade");
   const one = DEFS.mex, two = DEFS.mex_2, idle = `${one.name}${one.role}${one.hp} of ${one.hp} hit points`;

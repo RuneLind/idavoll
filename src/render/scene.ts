@@ -445,13 +445,13 @@ export class Scene3D {
       if (md.from) this.part(md.id, "extra")!.put(o.matrix, col, pr, flash, 0, solid(md.id, "extra", pr), y);
       else { o.position.set(x, y + floor, z + 6); o.rotation.set(0, 0, 0); o.updateMatrix(); this.part(md.id, "body")!.put(o.matrix, col, pr, 0, 0, solid(md.id, "body", pr)); }
       if (model(md.id).legs) this.drawLegs(null, md, o.matrix, alpha, y + floor, col, pr, 0);
-      const mt = md.from ? null : this.part(md.id, "turret"); // a radar keeps its own dish while it is upgraded
+      const mt = md.from ? null : this.part(md.id, "turret"); // a radar keeps its own dish while it is upgraded, and a bastion the guns it still shoots with
       if (mt) { seat(this.m2, model(md.id)).premultiply(o.matrix); mt.put(this.m2, col, pr, 0, 0, solid(md.id, "turret", pr)); }
       if (building(this.sim, u) && this.cam.dist < 700) for (const s of [-1, 1]) {
         const a = this.time * 3 + s;
         const [tx, ty, tz] = md.from ? seam(md.id, pr, s * (18 + Math.sin(a * 0.7) * 14), Math.sin(a * 0.4) * 34) : [Math.sin(a * 1.7) * md.radius * 0.6, 6 + pr * md.height, 6 + Math.cos(a * 1.3) * md.radius * 0.6];
-        // under the cranes of a factory, or from the two lamps behind an extractor or a radar
-        this.beams.put(x + s * d.radius * 0.6, y + (d.build ? 20 : 7), z + (d.build ? Math.sin(a) * 16 : -9.6), x + tx, y + ty, z + tz, 0.5, NANO, 0.55);
+        // under the cranes of a factory, from the two lamps behind an extractor or a radar, or from those on the stores of a bastion
+        this.beams.put(x + s * d.radius * (d.weapon ? 0.75 : 0.6), y + (d.build ? 20 : d.weapon ? 10.6 : 7), z + (d.build ? Math.sin(a) * 16 : d.weapon ? -16.5 : -9.6), x + tx, y + ty, z + tz, 0.5, NANO, 0.55);
       }
     }
     if (u.hp < d.hp * 0.45 && p >= 1 && Math.random() < 0.09 && this.cam.dist < 900) this.fx.add(x, y + d.height * 0.7, z, (Math.random() - 0.5) * 4, 9, (Math.random() - 0.5) * 4, 1.4, d.radius * 0.3, d.radius * 0.9, -1, 0.04, 0.04, 0.045, 0);

@@ -166,6 +166,18 @@ test("a radar has one dish all through its upgrade, which goes on turning, and w
   expect(top(m.extra!).max.y).toBeLessThan(m.ty! + top(m.turret!).min.y);
 });
 
+test("a bastion keeps its two guns until its upgrade is done, and the beams start at its lamps, outside the mound", () => {
+  const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), b = sim.commander(0)!, at = sim.findPlacement("bastion", b.x + 90, b.z)!, f = sim.spawn("bastion", 0, at.x, at.z, 1), cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles(), seen: string[] = [], from: Vector3[] = [];
+  cam.w = 1440; cam.h = 860; cam.jump(f.x, f.z, 200);
+  const part = (id: string, name: string) => ({ put: () => { if (/bastion|gungnir/.test(id)) seen.push(`${id} ${name}`); } }), beams = { begin: () => {}, end: () => {}, flash: () => {}, put: (x: number, y: number, z: number) => from.push(new Vector3(x - f.x, y - f.y, z - f.z)) };
+  const scene = staged({ sim, cam, fx, traces: new Traces(sim, fx), ...hands(), part, beams }), look = () => { seen.length = from.length = 0; draw(scene, -1); return [...seen]; };
+  expect([look(), from.length]).toEqual([["bastion body", "bastion turret"], 0]);
+  f.making = { def: "gungnir", progress: 0.5 }; expect(look()).toEqual(["bastion body", "bastion turret", "gungnir extra"]);
+  const { body } = model("bastion"), lamps = pieces(body, (i) => body.getAttribute("info").getY(i) > 0).map((c) => c.box.getCenter(new Vector3()));
+  expect(from.length).toBe(2); for (const p of from) expect(Math.min(...lamps.map((l) => l.distanceTo(p)))).toBeLessThan(1.5);
+  f.making = null; f.def = DEFS.gungnir; expect(look()).toEqual(["gungnir body", "gungnir turret"]);
+});
+
 test("an extractor goes on pumping while its upgrade rises around it, and what is added stands clear of the drill", () => {
   const sim = new Sim(7, [{ name: "a" }, { name: "b" }]), b = sim.commander(0)!, at = [...sim.map.spots].sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z))[0]!, f = sim.spawn("mex", 0, at.x, at.z, 1), cam = new StrategicCamera((x, z) => sim.height(x, z), sim.map.size), fx = new Particles();
   cam.w = 1440; cam.h = 860; cam.jump(f.x, f.z, 200);

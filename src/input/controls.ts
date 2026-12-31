@@ -34,16 +34,17 @@ export const foreman = (sel: Unit[], me: number): Unit | undefined => sel.reduce
 export const builderMenu = (d: UnitDef): Choice[] => d.build!.options.map((def) => ({ def, key: GRID_KEYS[STRUCTURES.indexOf(def)]! }));
 /** The player's own factories. One still being built takes orders too, and begins on them once it stands. */
 export const factories = (sel: Unit[], me: number): Unit[] => sel.filter((u) => u.owner === me && u.def.build && u.def.cls === "building");
-/** All that takes what the keys and the panel put in a queue: those, and whatever else is finished and can be upgraded. Extractors come before radars, so that the key is theirs. */
-export const makers = (sel: Unit[], me: number): Unit[] => [...factories(sel, me), ...sel.filter((u) => u.owner === me && u.def.grows && u.progress >= 1).sort((a, b) => +!!a.def.radar - +!!b.def.radar)];
+/** All that takes what the keys and the panel put in a queue: those, and whatever else is finished and can be upgraded. Extractors come before radars, and those before bastions, so that the key is theirs. */
+export const makers = (sel: Unit[], me: number): Unit[] => [...factories(sel, me), ...sel.filter((u) => u.owner === me && u.def.grows && u.progress >= 1).sort((a, b) => rank(a) - rank(b))];
+const rank = ({ def }: Unit): number => (def.weapon ? 2 : def.radar ? 1 : 0);
 /** The upgrades of those that can walk. They stand beside what a builder can start, and there is only the Jarl's. */
 export const walkerMenu = (sel: Unit[], me: number): Choice[] => [...new Set(sel.flatMap((u) => (u.owner === me && u.def.cls !== "building" ? offers(u.def) : [])))].map((def) => ({ def, key: WALKER_KEY }));
-/** The choices of the factory with the highest level, the first of them if there are more, or of the extractors, else the radars, if there is no factory. One still being built counts only if none is finished. Whatever else can be upgraded comes last. */
+/** The choices of the factory with the highest level, the first of them if there are more, or of the extractors, else the radars, else the bastions, if there is no factory. One still being built counts only if none is finished. Whatever else can be upgraded comes last. */
 export function factoryMenu(sel: Unit[], me: number): { maker: Unit; choices: Choice[] } | null {
   const all = makers(sel, me);
   if (!all.length) return null;
   const works = all.filter((u) => u.def.build), stand = works.filter((u) => u.progress >= 1);
-  const maker = (stand.length ? stand : works.length ? works : all).reduce((a, b) => (b.def.level > a.def.level ? b : a)), own = offers(maker.def);
+  const maker = (stand.length ? stand : works.length ? works : all.slice(0, 1)).reduce((a, b) => (b.def.level > a.def.level ? b : a)), own = offers(maker.def);
   const more = new Set(all.flatMap((u) => offers(u.def).filter((d) => DEFS[d].from && !own.includes(d))));
   // where an upgrade takes its key, what comes after that place has none. On Z it would be another unit once the factory is upgraded
   const keys = own.some((d) => DEFS[d].from) ? FACTORY_KEYS.slice(0, FACTORY_KEYS.indexOf(UPGRADE_KEY)) : FACTORY_KEYS;

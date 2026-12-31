@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { SkirmishAI, levelIncome, type Level } from "../src/ai/skirmish.ts";
-import { BIG_WORKS, CELL, DEFS, DEF_IDS, SIZES, TICK, UNIT_CAP, WRECK_SHARE, starts, type DefId } from "../src/sim/defs.ts";
+import { BIG_WORKS, CELL, DEFS, DEF_IDS, SIZES, TICK, UNIT_CAP, WRECK_SHARE, starts, worth, type DefId } from "../src/sim/defs.ts";
 import { generateMap, heightAt } from "../src/sim/map.ts";
 import { Nav } from "../src/sim/nav.ts";
-import { MAX_ORDERS, Sim, angleDiff, type Command, type Order, type Unit } from "../src/sim/sim.ts";
+import { MAX_ORDERS, Sim, angleDiff, gap, type Command, type Order, type Unit } from "../src/sim/sim.ts";
 
 const { world: WORLD, cols: COLS } = SIZES.normal;
 /** On the normal map. Seeds, places and times in the tests were chosen there: a fight in open land, a lake to walk around, a match where the script gets to a Forge. */
@@ -314,7 +314,7 @@ describe("economy and building", () => {
 
     test("told to upgrade again, it answers in proper English, whatever it is", () => {
       const s = new Sim(7, [{ name: "a" }, { name: "b" }]), told = DEF_IDS.filter((id) => DEFS[id].from).map((id) => s.issue(0, { c: "produce", factory: s.spawn(id, 0, 1024, 1024, 1).id, def: id, count: 1 }));
-      expect(told.sort()).toEqual(["already a commander_2", "already a land_factory_2", "already a mex_2", "already a radar_2", "already an air_factory_2"]);
+      expect(told.sort()).toEqual(["already a commander_2", "already a gungnir", "already a land_factory_2", "already a mex_2", "already a radar_2", "already an air_factory_2"]);
     });
 
     test("an enemy who remembers it does not take its spot for free, whichever of the two he saw", () => {
@@ -478,6 +478,44 @@ describe("war", () => {
     expect(ticks * TICK).toBeCloseTo(up.work / radar.grows!.power, 0);
     run(s, 4); expect(found()).toEqual([true, true, false]);
     expect([near, far].map((u) => s.sees(0, u))).toEqual([false, false]);
+  });
+
+  describe("a Gungnir", () => {
+    const { bastion, gungnir, artillery } = DEFS;
+    /** A gun of side 0 on flat enough land, and what stands so far from it, which cannot move or shoot back. */
+    const range = (id: DefId, radar: boolean) => {
+      const s = duel(), b = boss(s), way = b.x < 1024 ? 1 : -1, at = free(s, b.x + 200 * way, b.z), u = s.spawn(id, 0, at.x, at.z, 1);
+      if (radar) s.spawn("radar", 0, b.x, b.z, 1);
+      const foe = (off: number) => { const v = s.spawn("silo", 1, at.x + off * way, at.z, 1); v.hp = 1e6; return v; }, hit = (v: Unit) => v.hp < 1e6;
+      return { s, u, foe, hit };
+    };
+    test("costs 1,100 metal with the bastion it was, and reaches further than artillery", () => {
+      expect(gungnir.weapon).toMatchObject({ range: 430, minRange: 110, damage: 420, reload: 4.2, splash: 46, hits: "ground" }); // as they were tried
+      expect([worth(gungnir), gungnir.weapon!.range > artillery.weapon!.range, artillery.weapon!.range > bastion.weapon!.range]).toEqual([1100, true, true]);
+    });
+    test("is as the README says", async () => {
+      const text = (await Bun.file(new URL("../README.md", import.meta.url)).text()).split("### The Gungnir")[1]!.split("\n## ")[0]!, w = gungnir.weapon!;
+      for (const says of [`reaches ${w.range},`, `costs ${gungnir.metal} metal and ${gungnir.energy.toLocaleString("en")} energy and takes ${gungnir.work / bastion.grows!.power} seconds by itself, or ${gungnir.work / (bastion.grows!.power + DEFS.engineer_2.build!.power)} with a Sindre`, `closer than ${w.minRange}.`, `It sees ${gungnir.vision}, a little further than a bastion.`]) expect(text).toContain(says);
+      expect(gungnir.vision - bastion.vision).toBeWithin(1, 60); expect(Math.floor(w.reload)).toBe(4);
+    });
+    test("hits what is out of the reach of artillery, when a radar or a unit shows it", () => {
+      const off = (artillery.weapon!.range + gungnir.weapon!.range) / 2;
+      for (const [id, by, hits] of [["gungnir", "radar", true], ["gungnir", "engineer", true], ["gungnir", "nothing", false], ["bastion", "radar", false]] as const) {
+        const { s, foe, hit } = range(id, by === "radar"), v = foe(off); if (by === "engineer") s.spawn(by, 0, v.x, v.z + 60, 1);
+        run(s, 200); expect([id, by, hit(v)]).toEqual([id, by, hits]);
+      }
+    });
+    test("does not shoot at what is close, and a bastion does", () => {
+      for (const [id, hits] of [["gungnir", false], ["bastion", true]] as const) { const { s, foe, hit } = range(id, true), v = foe(gungnir.weapon!.minRange! - 30); run(s, 200); expect([id, hit(v)]).toEqual([id, hits]); }
+    });
+    test("is a bastion that goes on shooting until the upgrade is done, 50 s by itself", () => {
+      const { s, u, foe } = range("bastion", true), v = foe(bastion.weapon!.range - 40), p = s.players[0]!;
+      expect(s.issue(0, { c: "produce", factory: u.id, def: "gungnir", count: 1 })).toBeNull();
+      let ticks = 0, shots = 0, hp = v.hp, last = 0;
+      for (; u.def !== gungnir && ticks < 2000; ticks++) { Object.assign(p, { metal: 900, energy: 900 }); s.step(); if (v.hp < hp) { shots++; hp = v.hp; last = ticks; } }
+      expect([ticks * TICK, shots > 10, ticks - last < 60]).toEqual([expect.closeTo(50, 0), true, true]);
+      expect([u.hp, u.queue, u.making]).toEqual([gungnir.hp, [], null]);
+    });
   });
 
   test("radar shows a contact without giving sight, and seen buildings are remembered", () => {
@@ -1688,12 +1726,13 @@ describe("the script's upgrades", () => {
     });
 
     /** What the base of `t` begins at the next look, with that income and store. */
-    const rich = (who: DefId[], stands: DefId[], metal = 701, incM = 46, room = true, wreckM = 0) => {
+    const rich = (who: DefId[], stands: DefId[], metal = 701, incM = 46, room = true, wreckM = 0, known?: DefId) => {
       const t = crewed(); for (const u of t.us) if (u !== t.b) u.dead = true;
       t.f.queue = [{ def: "tank" } as never];
       const us = who.map((id) => t.put(id)); for (const id of stands) t.s.spawn(id, 0, t.b.x, t.b.z, 1);
       t.b.orders = [{ t: "move", x: 1024, z: 1024 }]; // he is busy
       Object.assign(t.p, { metal, incM, wreckM });
+      if (known) t.p.ghosts.set(9999, { id: 9999, def: DEFS[known], owner: 1, x: t.b.x + (t.b.x < 1024 ? 400 : -400), z: t.b.z });
       const real = t.s.findPlacement.bind(t.s); if (!room) t.s.findPlacement = (id, x, z, max = 340, ...rest) => (max === 600 ? real(id, x, z, max, ...rest) : null);
       t.look(); return us.flatMap((u) => u.orders.map((o) => (o.t === "build" ? o.def : o.t)));
     };
@@ -1707,6 +1746,26 @@ describe("the script's upgrades", () => {
       expect(rich(["engineer_2", "engineer_2"], ["fusion"], 1000, 69)[1]).not.toBe("fusion");
       expect(rich(["engineer_2", "engineer_2"], [])[1]).not.toBe("fusion"); // one is planned already
       for (const [metal, incM] of [[700, 46], [1000, 45]] as const) for (const stands of [[], ["fusion"]] as const) expect([metal, incM, rich(["engineer_2"], [...stands], metal, incM).filter((id) => id === "fusion" || id === "forge")]).toEqual([metal, incM, []]);
+    });
+    test("wherever a Gungnir stands that it knows of, a fusion plant or a Forge that it starts lies 10 or more outside its reach, a Forge with its great size too", () => {
+      const near: string[] = [], began = { fusion: 0, forge: 0 };
+      for (const id of ["fusion", "forge"] as const) for (let away = 400; away <= 560; away += 8) for (const side of [-1, 1]) {
+        const t = crewed(), g = { x: t.b.x + (t.b.x < 1024 ? away : -away), z: t.b.z + side * 40 }; for (const u of t.us) if (u !== t.b) u.dead = true;
+        t.f.queue = [{ def: "tank" } as never]; t.b.orders = [{ t: "move", x: 1024, z: 1024 }]; const e = t.put("engineer_2"); if (id === "forge") t.s.spawn("fusion", 0, t.b.x, t.b.z, 1);
+        Object.assign(t.p, { metal: 701, incM: 46, wreckM: 0 }); t.p.ghosts.set(9999, { id: 9999, def: DEFS.gungnir, owner: 1, ...g }); t.look();
+        const o = e.orders[0]; if (o?.t !== "build" || o.def !== id) continue;
+        began[id]++; const left = gap(g, { x: o.x, z: o.z, def: DEFS[id] } as Unit) - DEFS.gungnir.weapon!.range; if (left < 10) near.push(`${id} ${left.toFixed(1)} from its reach, tower ${away} away`);
+      }
+      expect([near, began.fusion > 5, began.forge > 5]).toEqual([[], true, true]);
+    });
+    test("it knows that a Gungnir reaches further than other towers, and starts nothing and takes no metal where one can hit", () => {
+      expect([undefined, "bastion", "gungnir"].map((id) => rich(["engineer_2"], [], 701, 46, true, 0, id as DefId | undefined).includes("fusion"))).toEqual([true, true, false]);
+      const spot = (id?: DefId, at?: { x: number; z: number }) => {
+        const s = duel(), b = boss(s), e = s.spawn("engineer", 0, b.x, b.z + 30, 1), ai = new SkirmishAI(s, 0, "normal"); b.orders = [{ t: "move", x: 1024, z: 1024 }]; s["updateFog"]();
+        if (id && at) s.players[0]!.ghosts.set(9999, { id: 9999, def: DEFS[id], owner: 1, x: at.x + 400, z: at.z });
+        ai.tick(); const o = e.orders[0]!; return o.t === "build" && o.def === "mex" ? { x: o.x, z: o.z } : null;
+      };
+      const first = spot()!; expect([spot("bastion", first), spot("gungnir", first)]).toEqual([first, expect.not.objectContaining(first)]);
     });
     test("with a very large income it does not wait for the store to fill", () => {
       for (const [stands, want] of [[[], "fusion"], [["fusion"], "forge"]] as [DefId[], DefId][]) for (const [incM, begins] of [[91, true], [90, false]] as const) expect([want, incM, rich(["engineer_2"], stands, 100, incM).includes(want)]).toEqual([want, incM, begins]);

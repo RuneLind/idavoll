@@ -20,6 +20,8 @@ const DEEPEN = { eff: 0.85, near: 330 };
  * `early`: metal per second that is enough for an air factory once a bomber has been seen. `ticks`: how long an aircraft counts after it was last seen. `spare`: the share of fighters when none are needed.
  */
 const AIR = { income: 40, first: 2, metal: 0.2, energy: 0.4, early: 20, ticks: 300, spare: 0.1 };
+/** How far from an enemy tower the middle of `what` has to be: 330 is enough for all but a Gungnir. A shot reaches the body, see `gap`. */
+const clearOf = (tower: UnitDef, what: UnitDef) => Math.max(330, (tower.weapon?.range ?? 0) + what.radius * 0.7 + 10);
 /** How many Fafnirs it wants, which is also how many go together, what a unit of distance takes off the worth of a target, and how far from the first target the second may be. */
 const RAID = { size: 2, far: 0.5, next: 330 };
 /** How near a Berserk has to be for a gun of the attack to follow it. */
@@ -109,9 +111,9 @@ export class SkirmishAI {
     // helping a factory never ends by itself
     const idle = ready.filter((u) => u.def.build && u.def.cls !== "building" && (!u.orders.length || (u.orders[0]!.t === "repair" && sim.tick >= (this.helpUntil.get(u.id) ?? 0))));
     const planned = (id: DefId) => ready.reduce((s, u) => s + u.orders.filter((o) => o.t === "build" && o.def === id && !o.site).length, 0);
-    const danger = (at: { x: number; z: number }) => foes.some((f) => f.def.weapon && f.def.cls !== "air" && d2(f, at) < 260) || [...p.ghosts.values()].some((g) => g.def.weapon && d2(g, at) < 330);
+    const danger = (at: { x: number; z: number }, what: UnitDef) => foes.some((f) => f.def.weapon && f.def.cls !== "air" && d2(f, at) < 260) || [...p.ghosts.values()].some((g) => g.def.weapon && d2(g, at) < clearOf(g.def, what));
     /** The same beside what only a Sindre can start, where only what can hurt it counts, as `danger` below has it. Aircraft are soon somewhere else, so those it can tell do not. */
-    const unsafe = (at: { x: number; z: number }) => this.danger((f, d) => d?.cls !== "air" && d2(f, at) < (d?.cls === "building" ? 330 : 260), foes, [...p.ghosts.values()]);
+    const unsafe = (at: { x: number; z: number }, what: UnitDef) => this.danger((f, d) => d?.cls !== "air" && d2(f, at) < (d?.cls === "building" ? clearOf(d, what) : 260), foes, [...p.ghosts.values()]);
     const upgrading = ready.filter((u) => u.def.build && u.making && DEFS[u.making.def].from);
     const plant = ready.some((u) => u.def.id === "fusion"), rich = p.incM > BIG.income && (p.metal > BIG.metal || p.incM > BIG.flow);
     for (const b of idle) {
@@ -119,14 +121,14 @@ export class SkirmishAI {
       const boss = isCommander(b.def) || b.def.id === "engineer_2"; // these two take no far metal spots
       const order = (id: DefId, x: number, z: number, room?: number) => {
         const at = sim.findPlacement(id, x, z, room);
-        return !!at && !(BIG_WORKS.includes(id) && unsafe(at)) && sim.issue(me, { c: "order", units: [b.id], order: { t: "build", def: id, x: at.x, z: at.z } }) === null;
+        return !!at && !(BIG_WORKS.includes(id) && unsafe(at, DEFS[id])) && sim.issue(me, { c: "order", units: [b.id], order: { t: "build", def: id, x: at.x, z: at.z } }) === null;
       };
       const nearHome = (id: DefId, room?: number) => order(id, this.home.x + this.rng.range(-70, 70), this.home.z + this.rng.range(-70, 70), room);
       /** A plant or a Forge, if fewer than `most` stand or have a Sindre: one that was left goes before a new one. Left ones do not count, or one beside an enemy would keep it from beginning another. */
       const big = (id: DefId, most: number) => {
         const on = ready.flatMap((u) => u.orders.filter((o) => o.t === "build" && o.def === id)) as { x: number; z: number }[];
         if (!rich || !starts(b.def, id) || ready.filter((u) => u.def.id === id).length + on.length >= most) return false;
-        const left = mine.filter((u) => u.def.id === id && u.progress < 1 && this.sent.get(u.id) !== b.id && !on.some((o) => d2(o, u) < 2) && !unsafe(u)).sort((a, c) => c.progress - a.progress)[0];
+        const left = mine.filter((u) => u.def.id === id && u.progress < 1 && this.sent.get(u.id) !== b.id && !on.some((o) => d2(o, u) < 2) && !unsafe(u, u.def)).sort((a, c) => c.progress - a.progress)[0];
         if (!left) return nearHome(id, BIG.room);
         this.sent.set(left.id, b.id);
         return sim.issue(me, { c: "order", units: [b.id], order: { t: "build", def: id, x: left.x, z: left.z } }) === null;
@@ -134,7 +136,7 @@ export class SkirmishAI {
       const spot = () => {
         const taken = new Set(ready.flatMap((u) => u.orders.flatMap((o) => (o.t === "build" && o.def === "mex" ? [`${o.x},${o.z}`] : []))));
         const free = sim.map.spots
-          .filter((s) => sim.spotOwner(s.id) === undefined && !taken.has(`${s.x},${s.z}`) && !danger(s))
+          .filter((s) => sim.spotOwner(s.id) === undefined && !taken.has(`${s.x},${s.z}`) && !danger(s, DEFS.mex))
           .filter((s) => d2(s, this.home) < (boss ? 330 : Infinity) && d2(s, this.foe) > 300)
           .sort((a, c) => d2(a, b) + d2(a, this.home) * 0.5 - d2(c, b) - d2(c, this.home) * 0.5)[0];
         return !!free && sim.issue(me, { c: "order", units: [b.id], order: { t: "build", def: "mex", x: free.x, z: free.z } }) === null;
@@ -170,7 +172,7 @@ export class SkirmishAI {
       if (p.metal > p.capM * 0.8 && has("silo") < 3 && nearHome("silo")) continue;
       if (starts(b.def, "bastion") && p.incM > 15 && has("bastion") < 1 + p.incM / 25 && p.metal > 400 && order("bastion", this.home.x + (this.mid - this.home.x) * 0.24, this.home.z + (this.mid - this.home.z) * 0.24)) continue;
       if (p.energy > p.capE * 0.9 && p.incE > p.useE + 100 && has("fabricator") < 10 && nearHome("fabricator")) continue;
-      const wreck = [...sim.wrecks.values()].filter((w) => sim.sees(me, { owner: -1, x: w.x, z: w.z }) && d2(w, b) < 420 && !danger(w)).sort((a, c) => d2(a, b) - d2(c, b))[0];
+      const wreck = [...sim.wrecks.values()].filter((w) => sim.sees(me, { owner: -1, x: w.x, z: w.z }) && d2(w, b) < 420 && !danger(w, b.def)).sort((a, c) => d2(a, b) - d2(c, b))[0];
       if (!boss && wreck && sim.issue(me, { c: "order", units: [b.id], order: { t: "reclaim", target: wreck.id } }) === null) continue;
       this.help(b, ready);
     }

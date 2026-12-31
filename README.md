@@ -37,7 +37,7 @@ On the start screen you choose the map by its number, and how large it is. Large
 
 "Begin with" says what both sides have when the match starts: only the commander, or a small or a big economy too, already built. The small one is 3 extractors and 4 solar arrays, so that you can begin with a land factory. The big one is 6 extractors, 12 solar arrays and a level 2 land factory, so that you can make heavy units at once. Some of its extractors are far from home, on the nearest metal spots there are.
 
-You start with one commander, the Jarl. It builds extractors on the metal spots, solar arrays for energy, and then factories. A finished land factory or air factory can be upgraded where it stands, and then makes heavier units, a finished extractor can be upgraded to mine twice the metal, and a finished radar to reach much further. The Jarl can be upgraded too: select it and press I. It goes on with its work meanwhile, and has almost twice the hit points when it is done. Builders you send to it help with what it is building, and with the upgrade while it builds nothing. The level 2 land factory also makes a heavy builder, the Sindre. Only a Sindre can start a Forge, and only a Sindre or an upgraded Jarl a bastion or a fusion plant. Another builder from there, the Andvari, has a gun. Press H and click, and it holds the area around that place: it builds an extractor on every free metal spot, repairs them, puts up new ones for those that are destroyed, and shoots down those of the enemy to take the spot. It stays away from spots that an enemy tower you know of can hit. A factory takes orders while it is still being built, and begins on them once it stands. Everything you build draws metal and energy little by little while it is being built, so running out slows all of it down. Destroy the enemy's Jarl to win. Lose yours and the match is over.
+You start with one commander, the Jarl. It builds extractors on the metal spots, solar arrays for energy, and then factories. A finished land factory or air factory can be upgraded where it stands, and then makes heavier units, a finished extractor can be upgraded to mine twice the metal, a finished radar to reach much further, and a finished bastion to become [a Gungnir](#the-gungnir). The Jarl can be upgraded too: select it and press I. It goes on with its work meanwhile, and has almost twice the hit points when it is done. Builders you send to it help with what it is building, and with the upgrade while it builds nothing. The level 2 land factory also makes a heavy builder, the Sindre. Only a Sindre can start a Forge, and only a Sindre or an upgraded Jarl a bastion or a fusion plant. Another builder from there, the Andvari, has a gun. Press H and click, and it holds the area around that place: it builds an extractor on every free metal spot, repairs them, puts up new ones for those that are destroyed, and shoots down those of the enemy to take the spot. It stays away from spots that an enemy tower you know of can hit. A factory takes orders while it is still being built, and begins on them once it stands. Everything you build draws metal and energy little by little while it is being built, so running out slows all of it down. Destroy the enemy's Jarl to win. Lose yours and the match is over.
 
 ![A base with solar arrays, extractors, two land factories and an air factory, while builders put up more](docs/images/base.jpg)
 
@@ -56,7 +56,7 @@ One zoom goes all the way from a single tank to the whole map, where units turn 
 | **Ratatosk** | very fast scout that sees far and hardly fights |
 | **Ulv** | fast raider that hunts extractors and builders |
 | **Huskarl** | battle tank, the front line |
-| **Mjolnir** | artillery that outranges every tower, but is fragile and cannot hit what is close |
+| **Mjolnir** | artillery that outranges every tower but a Gungnir, but is fragile and cannot hit what is close |
 | **Skjold** | mobile anti-air |
 | **Vor** | radar on wheels that goes with an army. It shows what is around as dots, so that Mjolnirs can shoot at what nobody sees. It has no weapon, and keeps behind those it is sent with |
 | **Berserk** | heavy tank, slow and tough, that breaks a line of Huskarls |
@@ -73,6 +73,16 @@ One zoom goes all the way from a single tank to the whole map, where units turn 
 | **Draugr** | a dead warrior with an axe, that nobody can make. It only comes in [waves](#hold-the-line), by the hundred |
 
 Land, units and sounds are all made in code. The game has no image, model or sound files.
+
+### The Gungnir
+
+![A Gungnir beside a bastion that is being upgraded to one](docs/images/gungnir.jpg)
+
+Select a finished bastion and press D, and it becomes a Gungnir: one long gun that reaches 430, further than a Mjolnir. It is the only tower that can hit artillery before that can hit the base. The upgrade costs 620 metal and 6,000 energy and takes 50 seconds by itself, or 20 with a Sindre to help, and the bastion goes on shooting meanwhile.
+
+- It sees 260, a little further than a bastion. To hit what is further away, it needs a radar, or units that see the target.
+- It fires every fourth second, and cannot hit what is closer than 110. Keep bastions or laser towers around it.
+- It hits only the ground.
 
 ## Hold the line
 
@@ -208,7 +218,7 @@ Up to three Claude models can each lead a part of your side and take orders in p
 
 | General | Leads |
 | --- | --- |
-| Njord, quartermaster | the builders, the extractors, the radars, and the Jarl near home |
+| Njord, quartermaster | the builders, the extractors, the radars, the bastions, and the Jarl near home |
 | Bragi, scout master | the scouts |
 | Tyr, marshal | the fighting units and the factories |
 

@@ -11,7 +11,7 @@ const ids = Object.keys(DEFS) as DefId[];
 const armed = ids.filter((id) => DEFS[id].weapon && model(id).turret);
 type Shot = Extract<Fx, { k: "muzzle" }>;
 /** How steeply these point up. The others shoot straight ahead. */
-const UP: Partial<Record<DefId, number>> = { artillery: 0.5, flak: 0.6, heavy_flak: 0.6, aa_tower: 0.7 };
+const UP: Partial<Record<DefId, number>> = { artillery: 0.5, flak: 0.6, heavy_flak: 0.6, aa_tower: 0.7, gungnir: 0.32 };
 /** Seen along the guns: x to the left, y up, z to where they shoot. */
 const along = (id: DefId, x: number, y: number, z: number) => { const s = Math.sin(UP[id] ?? 0), c = Math.cos(UP[id] ?? 0); return { x, y: y * c - z * s, z: y * s + z * c }; };
 
