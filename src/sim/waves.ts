@@ -17,7 +17,7 @@ export const HOLDS = 0, SENT = 1;
 
 /** When they come, in ticks, and what one is worth in metal: `base` times its number to the power of `grows`, and `late` times more for each after number `from`. `most`: units of theirs on the map at once. */
 export const RULES = { first: 1800, every: 600, base: 200, grows: 1.7, from: 15, late: 1.1, most: 1000 } as const;
-/** Whoever begins with an economy earns 1.5 to 3 times as much before the first wave, so that one is worth this much more, in metal. It is a quarter less for each wave after it, and nothing from number 5 on: if it lasts longer, a script that plays at normal holds far fewer waves. */
+/** Whoever begins with an economy earns 1.5 to 3 times as much before the first wave, so that one is worth this much more, in metal. It is a quarter less for each wave after it, and nothing from number 5 on: if it is larger with a small economy or lasts longer, a script that plays at normal holds fewer waves. */
 export const MORE: Record<OutsetName, number> = { bare: 0, economy: 150, big: 1000 };
 /** Shares of the metal of a wave: for giants, half of it for Jotuns when that is enough for one; for Draugrs, of what is left after those, and how much less of them at a time when there are too many; and for what hits aircraft, from which wave on and until which one the light one does. */
 const GIANTS = 0.35, HORDE = 0.5, LESS = 0.05, ANTI_AIR = { share: 0.15, from: 3, light: 10 };
