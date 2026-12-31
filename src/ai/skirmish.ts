@@ -20,6 +20,8 @@ const DEEPEN = { eff: 0.85, near: 330 };
  * `early`: metal per second that is enough for an air factory once a bomber has been seen. `ticks`: how long an aircraft counts after it was last seen. `spare`: the share of fighters when none are needed.
  */
 const AIR = { income: 40, first: 2, metal: 0.2, energy: 0.4, early: 20, ticks: 300, spare: 0.1 };
+/** How far from an enemy tower the script stays: out of the reach of all but a Gungnir, and further from that. */
+const clearOf = (tower: UnitDef) => Math.max(330, (tower.weapon?.range ?? 0) + 30);
 /** How many Fafnirs it wants, which is also how many go together, what a unit of distance takes off the worth of a target, and how far from the first target the second may be. */
 const RAID = { size: 2, far: 0.5, next: 330 };
 /** How near a Berserk has to be for a gun of the attack to follow it. */
@@ -109,9 +111,9 @@ export class SkirmishAI {
     // helping a factory never ends by itself
     const idle = ready.filter((u) => u.def.build && u.def.cls !== "building" && (!u.orders.length || (u.orders[0]!.t === "repair" && sim.tick >= (this.helpUntil.get(u.id) ?? 0))));
     const planned = (id: DefId) => ready.reduce((s, u) => s + u.orders.filter((o) => o.t === "build" && o.def === id && !o.site).length, 0);
-    const danger = (at: { x: number; z: number }) => foes.some((f) => f.def.weapon && f.def.cls !== "air" && d2(f, at) < 260) || [...p.ghosts.values()].some((g) => g.def.weapon && d2(g, at) < 330);
+    const danger = (at: { x: number; z: number }) => foes.some((f) => f.def.weapon && f.def.cls !== "air" && d2(f, at) < 260) || [...p.ghosts.values()].some((g) => g.def.weapon && d2(g, at) < clearOf(g.def));
     /** The same beside what only a Sindre can start, where only what can hurt it counts, as `danger` below has it. Aircraft are soon somewhere else, so those it can tell do not. */
-    const unsafe = (at: { x: number; z: number }) => this.danger((f, d) => d?.cls !== "air" && d2(f, at) < (d?.cls === "building" ? 330 : 260), foes, [...p.ghosts.values()]);
+    const unsafe = (at: { x: number; z: number }) => this.danger((f, d) => d?.cls !== "air" && d2(f, at) < (d?.cls === "building" ? clearOf(d) : 260), foes, [...p.ghosts.values()]);
     const upgrading = ready.filter((u) => u.def.build && u.making && DEFS[u.making.def].from);
     const plant = ready.some((u) => u.def.id === "fusion"), rich = p.incM > BIG.income && (p.metal > BIG.metal || p.incM > BIG.flow);
     for (const b of idle) {

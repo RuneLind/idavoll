@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { BIG_WORKS, DEFS, DEF_IDS as ALL, type DefId } from "../src/sim/defs.ts";
 import { Sim } from "../src/sim/sim.ts";
 import type { Side, Tree } from "../src/ui/tree.ts";
@@ -64,7 +65,7 @@ describe("the dialog", () => {
     return { box, t, tiles, tile, point, about, lit, button, svg: () => box.querySelector(".lines")!.innerHTML };
   };
   /** Left, top, right and bottom of what has a place of its own. */
-  const edges = (e: El, w = 84, h = 60) => { const n = (k: string) => Number(new RegExp(`${k}:([\\d.]+)px`).exec(e.style as unknown as string)?.[1]), x = n("left"), y = n("top"); return [x, y, x + (n("width") || w), y + (n("height") || h)] as const; };
+  const edges = (e: El, w = tree.W, h = tree.H) => { const n = (k: string) => Number(new RegExp(`${k}:([\\d.]+)px`).exec(e.style as unknown as string)?.[1]), x = n("left"), y = n("top"); return [x, y, x + (n("width") || w), y + (n("height") || h)] as const; };
 
   test("each thing has a tile in the column of its level, and none lies on another", () => {
     const { box, tiles, tile } = open(), all = tiles().map((b) => [b.kids[1] as string, edges(b)] as const);
@@ -73,6 +74,12 @@ describe("the dialog", () => {
     const columns = box.querySelectorAll(".level").map((e) => [e.textContent, edges(e)] as const);
     expect(columns.map(([name]) => name)).toEqual(["Level 1", "Level 2", "Level 3"]);
     for (const id of DEF_IDS) if (id !== "commander") { const [x, , r] = edges(tile(id)); expect([id, columns.filter(([, c]) => x >= c[0] && r <= c[2]).map(([name]) => name)]).toEqual([id, [`Level ${DEFS[id].level}`]]); }
+  });
+
+  test("the chart fits on an iPad held sideways, 1180 pixels wide, without scrolling", () => {
+    const { box } = open(), css = readFileSync(new URL("../src/ui/style.css", import.meta.url), "utf8"), [wide, share, pad] = /#tree \{ width: (\d+)px; max-width: (\d+)vw;.*?padding: \d+px (\d+)px/.exec(css)!.slice(1).map(Number) as [number, number, number];
+    const room = Math.min(wide, (1180 * share) / 100) - 2 * pad - 2; expect(Number(/width:(\d+)px/.exec(box.querySelector(".chart")!.style as unknown as string)![1])).toBeLessThanOrEqual(room);
+    expect(Number(/\.chart button \{ width: (\d+)px/.exec(css)![1])).toBe(tree.W); // the lines are drawn for tiles of this width
   });
 
   test("what nobody can make has no tile, and with one of those selected the dialog shows what was looked at last", () => {

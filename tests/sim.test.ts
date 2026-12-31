@@ -1717,12 +1717,13 @@ describe("the script's upgrades", () => {
     });
 
     /** What the base of `t` begins at the next look, with that income and store. */
-    const rich = (who: DefId[], stands: DefId[], metal = 701, incM = 46, room = true, wreckM = 0) => {
+    const rich = (who: DefId[], stands: DefId[], metal = 701, incM = 46, room = true, wreckM = 0, known?: DefId) => {
       const t = crewed(); for (const u of t.us) if (u !== t.b) u.dead = true;
       t.f.queue = [{ def: "tank" } as never];
       const us = who.map((id) => t.put(id)); for (const id of stands) t.s.spawn(id, 0, t.b.x, t.b.z, 1);
       t.b.orders = [{ t: "move", x: 1024, z: 1024 }]; // he is busy
       Object.assign(t.p, { metal, incM, wreckM });
+      if (known) t.p.ghosts.set(9999, { id: 9999, def: DEFS[known], owner: 1, x: t.b.x + (t.b.x < 1024 ? 400 : -400), z: t.b.z });
       const real = t.s.findPlacement.bind(t.s); if (!room) t.s.findPlacement = (id, x, z, max = 340, ...rest) => (max === 600 ? real(id, x, z, max, ...rest) : null);
       t.look(); return us.flatMap((u) => u.orders.map((o) => (o.t === "build" ? o.def : o.t)));
     };
@@ -1736,6 +1737,15 @@ describe("the script's upgrades", () => {
       expect(rich(["engineer_2", "engineer_2"], ["fusion"], 1000, 69)[1]).not.toBe("fusion");
       expect(rich(["engineer_2", "engineer_2"], [])[1]).not.toBe("fusion"); // one is planned already
       for (const [metal, incM] of [[700, 46], [1000, 45]] as const) for (const stands of [[], ["fusion"]] as const) expect([metal, incM, rich(["engineer_2"], [...stands], metal, incM).filter((id) => id === "fusion" || id === "forge")]).toEqual([metal, incM, []]);
+    });
+    test("it knows that a Gungnir reaches further than other towers, and starts nothing and takes no metal where one can hit", () => {
+      expect([undefined, "bastion", "gungnir"].map((id) => rich(["engineer_2"], [], 701, 46, true, 0, id as DefId | undefined).includes("fusion"))).toEqual([true, true, false]);
+      const spot = (id?: DefId, at?: { x: number; z: number }) => {
+        const s = duel(), b = boss(s), e = s.spawn("engineer", 0, b.x, b.z + 30, 1), ai = new SkirmishAI(s, 0, "normal"); b.orders = [{ t: "move", x: 1024, z: 1024 }]; s["updateFog"]();
+        if (id && at) s.players[0]!.ghosts.set(9999, { id: 9999, def: DEFS[id], owner: 1, x: at.x + 400, z: at.z });
+        ai.tick(); const o = e.orders[0]!; return o.t === "build" && o.def === "mex" ? { x: o.x, z: o.z } : null;
+      };
+      const first = spot()!; expect([spot("bastion", first), spot("gungnir", first)]).toEqual([first, expect.not.objectContaining(first)]);
     });
     test("with a very large income it does not wait for the store to fill", () => {
       for (const [stands, want] of [[[], "fusion"], [["fusion"], "forge"]] as [DefId[], DefId][]) for (const [incM, begins] of [[91, true], [90, false]] as const) expect([want, incM, rich(["engineer_2"], stands, 100, incM).includes(want)]).toEqual([want, incM, begins]);

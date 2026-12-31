@@ -453,7 +453,7 @@ export const buildings: Partial<Record<DefId, Plan>> = {
       // a wider ring under the turret
       k.lathe([[14.9, 9.4], [16.9, 9.2], [17.1, 12.4], [16.3, 13], [14.9, 12.8]], 0, 0, 0, DARK, { seg: 24 }).lathe([[17.12, 10.1], [17.6, 10.2], [17.6, 11.6], [17.12, 11.7]], 0, 0, 0, WHITE, { ...TEAM, seg: 24 });
       k.around(4, (_, i) => {
-        // the blade of a spear on three sides, set in the slab. In front it would hide the spark of an axe
+        // the blade of a spear on three sides, set in the slab. In front it would hide the two bars
         k.box(6.4, 3.2, 4, 0, 3.8, 20.8, DARK, { bevel: 0.35 }); if (i) k.prism([[18.6, 5], [22.4, 5], [23, 8.6], [21.6, 14], [20.2, 19], [19.2, 14], [18.2, 8.6]], 1.6, 0, 0, 0, STEEL, { bevel: 0.4 }).prism([[19.6, 6], [21.6, 6], [21.8, 8.8], [20.3, 15], [19.3, 8.8]], 2, 0, 0, 0, WHITE, { ...TEAM, bevel: 0.16 }).box(3, 1, 3, 0, 5.7, 20.8, BRASS, { ...M, bevel: 0.2 });
         k.both((b) => b.pipe([[2.4, 4.6, 20], [3.4, 7.4, 18.4], [3.6, 10.4, 17]], 0.42, RUST, { lod: 1 }));
         // the two bars of level 2, in front

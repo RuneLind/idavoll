@@ -39,8 +39,8 @@ export function ahead(id: DefId, have: Have | null): DefId[] {
   return wayTo(id, from.has(id) ? from : FROM).slice(1);
 }
 
-const W = 84, H = 60;
-const COL = [0, 124, 224, 324, 424, 564, 664, 764, 864, 1004, 1104], ROW = [44, 137, 215, 295, 369, 449];
+export const W = 78, H = 60;
+const COL = [0, 112, 204, 296, 388, 512, 604, 696, 788, 912, 1004], ROW = [44, 137, 215, 295, 369, 449];
 /** What only comes in waves has no place here. */
 type Placed = Exclude<DefId, "draugr">;
 /** Where each thing stands: a column and a row, or half way between two rows. The way to the Forge is one straight line. */
