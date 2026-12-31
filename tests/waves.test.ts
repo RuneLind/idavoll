@@ -36,18 +36,19 @@ describe("what a wave brings", () => {
     expect([metalOf(1), Math.round(metalOf(10)), Math.round(metalOf(16) / metalOf(15) / (16 / 15) ** RULES.grows * 100)]).toEqual([200, 10024, 110]);
   });
 
-  test("is bigger at first for whoever begins with an economy, as much as the rule says, and the same from number 11 on", () => {
-    for (const [outset, more] of [["economy", 250], ["big", 1000]] as const) {
-      expect([metalOf(1, outset), metalOf(6, outset) - metalOf(6), metalOf(10, outset) - metalOf(10)].map(Math.round)).toEqual([200 + more, more / 2, more / 10]);
+  test("is bigger at first for whoever begins with an economy, as much as the rule says, and the same from number 5 on", () => {
+    for (const [outset, more] of [["economy", 150], ["big", 1000]] as const) {
+      expect([1, 2, 3, 4, 5].map((n) => Math.round(10 * (metalOf(n, outset) - metalOf(n))) / 10)).toEqual([more, more * 0.75, more / 2, more / 4, 0]);
       for (let n = 1; n <= 40; n++) {
         const metal = sum(bring(n, Infinity, outset), (id) => DEFS[id].metal), worth = metalOf(n, outset);
         expect([n, Math.abs(metal - worth) <= Math.max(150, worth * 0.12), worth > metalOf(n - 1, outset) || n === 1]).toEqual([n, true, true]);
-        if (n > 10) expect([n, bring(n, 1000, outset)]).toEqual([n, bring(n)]);
+        if (n > 4) expect([n, bring(n, 1000, outset)]).toEqual([n, bring(n)]);
       }
       const s = run(hold(1, 7, outset), 1801); expect(s.waves!.n).toBe(1); // what comes is what the rule says, and so is what the panel said before
       expect(sum(theirs(s).map((u) => [u.def.id, 1]), (id) => DEFS[id].metal)).toBe(sum(bring(1, 1000, outset), (id) => DEFS[id].metal)); expect(s.waves!.coming).toEqual(bring(2, 1000 - s.waves!.left, outset));
     }
     expect(bring(3, 1000, "bare")).toEqual(bring(3));
+    const metal = (outset: OutsetName) => sum(bring(2, 15, outset), (id) => DEFS[id].metal); expect([metalOf(2, "big") - metal("big") < 150, metal("big") - metal("bare") > 500]).toEqual([true, true]); // when there is little room too
   });
 
   test("brings giants from number 10 on, and never many more than the last one that walked", () => {

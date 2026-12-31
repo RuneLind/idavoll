@@ -17,8 +17,8 @@ export const HOLDS = 0, SENT = 1;
 
 /** When they come, in ticks, and what one is worth in metal: `base` times its number to the power of `grows`, and `late` times more for each after number `from`. `most`: units of theirs on the map at once. */
 export const RULES = { first: 1800, every: 600, base: 200, grows: 1.7, from: 15, late: 1.1, most: 1000 } as const;
-/** Whoever begins with an economy earns 1.5 to 3 times as much before the first wave, so that one is worth this much more, in metal. It is a tenth less for each wave after it, and nothing from number 11 on. */
-export const MORE: Record<OutsetName, number> = { bare: 0, economy: 250, big: 1000 };
+/** Whoever begins with an economy earns 1.5 to 3 times as much before the first wave, so that one is worth this much more, in metal. It is a quarter less for each wave after it, and nothing from number 5 on: if it lasts longer, a script that plays at normal holds far fewer waves. */
+export const MORE: Record<OutsetName, number> = { bare: 0, economy: 150, big: 1000 };
 /** Shares of the metal of a wave: for giants, half of it for Jotuns when that is enough for one; for Draugrs, of what is left after those, and how much less of them at a time when there are too many; and for what hits aircraft, from which wave on and until which one the light one does. */
 const GIANTS = 0.35, HORDE = 0.5, LESS = 0.05, ANTI_AIR = { share: 0.15, from: 3, light: 10 };
 /** How many get an order together, how many aircraft go for one building, and the ticks between two looks for those who stand idle. */
@@ -34,7 +34,7 @@ type Some = [DefId, number][];
 type How = { queue?: boolean; slots?: [] };
 const d2 = (a: At, b: At) => Math.hypot(a.x - b.x, a.z - b.z);
 
-export const metalOf = (n: number, outset: OutsetName = BARE): number => RULES.base * n ** RULES.grows * RULES.late ** Math.max(0, n - RULES.from) + (MORE[outset] * Math.max(0, 11 - n)) / 10;
+export const metalOf = (n: number, outset: OutsetName = BARE): number => RULES.base * n ** RULES.grows * RULES.late ** Math.max(0, n - RULES.from) + (MORE[outset] * Math.max(0, 5 - n)) / 4;
 /** Which waves bring aircraft, for about half their metal, and which bring giants. */
 export const byAir = (n: number): boolean => n % 10 === 5, withGiants = (n: number): boolean => n >= 10 && !byAir(n);
 const mix = (n: number): [DefId, number][] =>
@@ -61,7 +61,7 @@ function pick(n: number, whole: number, horde: number): Some {
   let left = whole;
   const add = (id: DefId, count: number) => { if (count > 0) out.push([id, count]); };
   if (withGiants(n)) {
-    const { jotun, fenrir } = DEFS, big = Math.floor((whole * GIANTS) / 2 / jotun.metal), small = Math.max(1, Math.floor((whole * GIANTS - big * jotun.metal) / fenrir.metal));
+    const { jotun, fenrir } = DEFS, big = Math.floor((whole * GIANTS) / 2 / jotun.metal), small = Math.floor((whole * GIANTS - big * jotun.metal) / fenrir.metal);
     add("jotun", big); add("fenrir", small); left -= big * jotun.metal + small * fenrir.metal;
   }
   if (!byAir(n)) { const count = Math.round((left * horde) / DEFS.draugr.metal); add("draugr", count); left -= count * DEFS.draugr.metal; }
