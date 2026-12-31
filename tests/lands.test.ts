@@ -18,8 +18,15 @@ const MADE = (Object.keys(LANDS) as LandName[]).filter((l) => l !== OPEN), SIZE 
 const every = MADE.flatMap((land) => SIZE.map((size) => [land, size] as const));
 const hold = (land?: LandName, ways: Ways = 1, seed = 7, outset: OutsetName = "economy", size?: SizeName) => new Sim(seed, [{ name: "You" }, { name: "The waves" }], size, outset, ways, land);
 const d2 = (a: At, b: At) => Math.hypot(a.x - b.x, a.z - b.z), cell = (m: GameMap, p: At) => Math.floor(p.z / CELL) * m.size.cols + Math.floor(p.x / CELL);
-/** Where one gets to from home when nobody can pass within `r` of these. */
-function around(m: GameMap, shut: At[], r = 135): Uint8Array { const n = m.size.cols, no = m.blocked.slice(); for (let i = 0; i < no.length; i++) if (shut.some((p) => d2(p, { x: ((i % n) + 0.5) * CELL, z: (Math.floor(i / n) + 0.5) * CELL }) < r)) no[i] = 1; return flood(n, no, m.starts[0]!); }
+/** Where one gets to from home when nobody can pass through these ways in. Each is shut straight across, from cliff to cliff and no deeper, so that a gap right beside it still counts as one. */
+function around(m: GameMap, shut: At[]): Uint8Array {
+  const n = m.size.cols, no = m.blocked.slice(), home = m.starts[0]!;
+  for (const p of shut) {
+    const r = d2(p, home), c = (p.x - home.x) / r, s = (p.z - home.z) / r;
+    for (let i = 0; i < no.length; i++) { const x = ((i % n) + 0.5) * CELL - home.x, z = (Math.floor(i / n) + 0.5) * CELL - home.z; if (Math.abs(x * c + z * s - r) < 24 && Math.abs(z * c - x * s) < 130) no[i] = 1; }
+  }
+  return flood(n, no, home);
+}
 
 /** For each direction: the ways in that the roads home go through, from where those in a big wave begin. -1: they begin behind the line, -2: none begin at the door. */
 function roads(land: LandName, ways: Ways, seed: number, size: SizeName, n = 21): number[][] {
@@ -36,7 +43,9 @@ function roads(land: LandName, ways: Ways, seed: number, size: SizeName, n = 21)
 }
 
 describe.each(every)("%s on a %s map", (land, size) => {
-  const all = WAYS.flatMap((ways) => [7, 42, 118 + ways].map((seed) => ({ ways, seed, m: mapOf(seed, size, land, ways) })));
+  // On the last ones the first map tried has a gap right beside the way in, or too little metal behind the line.
+  const hard: [Ways, number][] = land !== "midgard" ? [] : size === "large" ? [[1, 71], [2, 6]] : [[3, 3], [2, 81]];
+  const all = [...WAYS.flatMap((ways) => [7, 42, 118 + ways].map((seed): [Ways, number] => [ways, seed])), ...hard].map(([ways, seed]) => ({ ways, seed, m: mapOf(seed, size, land, ways) }));
 
   test("has as many ways in as there are directions, and no other", () => {
     for (const { ways, seed, m } of all) {
@@ -106,6 +115,14 @@ test("the script puts its towers behind every way in, when it has metal over for
     const s = hold(land, 2), ai = new SkirmishAI(s, 0, "normal"), home = s.map.starts[0]!; while (s.tick < 4500 && !s.over) { const b = s.commander(0)!; b.hp = b.def.hp; ai.tick(); s.step(); s.fx.length = 0; }
     const towers = s.units.filter((u) => u.owner === 0 && u.def.weapon && u.def.weapon.hits !== "air" && u.def.cls === "building");
     for (const p of s.map.passes) expect([land, towers.some((u) => d2(u, p) < 260 && d2(u, home) < d2(p, home))]).toEqual([land, true]);
+  }
+});
+
+test("with metal in store the script has two laser towers for every way in, however little it earns, and its bastions stand there too", () => {
+  for (const land of MADE) for (const [def, earns, least] of [["laser_tower", 4, 2], ["bastion", 40, 1]] as const) {
+    const s = hold(land, 2, 7, "big"), ai = new SkirmishAI(s, 0, "normal"), home = s.map.starts[0]!, p = s.players[0]!, at = new Map<string, At>(); for (const k of [-1, 0, 1]) s.spawn("engineer_2", 0, home.x + 80 * k, home.z - 90, 1);
+    while (s.tick < 1200) { p.metal = p.energy = 900; p.incM = earns; ai.tick(); s.step(); s.fx.length = 0; for (const u of s.units) if (u.owner === 0) for (const o of u.orders) if (o.t === "build" && o.def === def) at.set(`${o.x},${o.z}`, o); }
+    for (const w of s.map.passes) expect([land, def, [...at.values()].filter((o) => d2(o, w) < 260 && d2(o, home) < d2(w, home)).length >= least]).toEqual([land, def, true]);
   }
 });
 
