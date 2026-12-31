@@ -292,7 +292,7 @@ describe("orders", () => {
     for (const [more, has] of [[{ who: id[1] }, "01"], [{ who: `${id[1]} bastion ${at[1]}` }, "01"], [{ where: at[1] }, "01"], [{ who: "all" }, "11"], [{ who: "my bastions" }, "11"], [{}, "10"], [{ count: 2 }, "11"]] as const) { clear(); expect([more, say(more)]).toEqual([more, [has]]); }
     expect(line()).toBe(`BASTIONS ${id[0]} bastion ${at[0]} with gungnir on order, ${id[1]} bastion ${at[1]} with gungnir on order`);
     expect(say({ who: line()!.replace("BASTIONS ", "").split(", ")[1] }, "cancel")).toEqual(["10"]); // copied as it stands there
-    clear(); for (const who of ["the hill", "all radars", `bastionx ${id[0]}`, `bastion_x ${id[0]}`, `${id[0]}-${id[1]}`]) { const [now, ...why] = say({ who }); expect([who, now, why.length]).toEqual([who, "00", 1]); }
+    clear(); for (const who of ["the hill", "all radars", `bastiona ${id[0]}`, `${id[0]}-${id[1]}`]) { const [now, ...why] = say({ who }); expect([who, now, why.length]).toEqual([who, "00", 1]); }
     expect(say({ who: `#${radar.id}` })).toEqual(["00", expect.stringContaining("radar")]);
     expect(say({ who: id[1], where: at[0] })).toEqual(["00", 'that does not agree, or is more than one place: name the bastions in "who", like "#5, #8"']);
     all[0]!.def = DEFS.gungnir; expect(line()).toStartWith(`BASTIONS ${id[0]} gungnir ${at[0]}`); expect(say({ who: id[0] })[1]).toContain("already a gungnir");

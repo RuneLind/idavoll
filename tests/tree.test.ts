@@ -82,6 +82,11 @@ describe("the dialog", () => {
     expect(Number(/\.chart button \{ width: (\d+)px/.exec(css)![1])).toBe(tree.W); // the lines are drawn for tiles of this width
   });
 
+  test("the word on a line touches neither the edge of a group nor a tile", () => {
+    const { box, tiles, svg } = open(), HALF = 18.5, HIGH = 10, words = [...svg().matchAll(/<text x="([\d.]+)" y="([\d.]+)">upgrade</g)].map(([, x, y]) => [Number(x), Number(y)] as const); expect(words.length).toBe(6); // about 37 wide, in letters of 13 pixels
+    for (const [x, y] of words) for (const e of [...box.querySelectorAll(".group"), ...tiles()]) { const [l, t, r, b] = edges(e); expect([x, y, e.textContent, x - HALF < r + 2 && x + HALF > l - 2 && y - HIGH < b && y > t]).toEqual([x, y, e.textContent, false]); }
+  });
+
   test("what nobody can make has no tile, and with one of those selected the dialog shows what was looked at last", () => {
     expect([ALL.filter((id) => DEFS[id].horde), tree.makersOf("draugr")]).toEqual([["draugr"], []]);
     const { box, t, about } = open(null, "tank"); box.close(); t.toggle("#3fa9dc", null, "draugr"); expect([box.open, about().startsWith(DEFS.tank.name)]).toEqual([true, true]);

@@ -3,7 +3,7 @@ import { SkirmishAI, levelIncome, type Level } from "../src/ai/skirmish.ts";
 import { BIG_WORKS, CELL, DEFS, DEF_IDS, SIZES, TICK, UNIT_CAP, WRECK_SHARE, starts, worth, type DefId } from "../src/sim/defs.ts";
 import { generateMap, heightAt } from "../src/sim/map.ts";
 import { Nav } from "../src/sim/nav.ts";
-import { MAX_ORDERS, Sim, angleDiff, type Command, type Order, type Unit } from "../src/sim/sim.ts";
+import { MAX_ORDERS, Sim, angleDiff, gap, type Command, type Order, type Unit } from "../src/sim/sim.ts";
 
 const { world: WORLD, cols: COLS } = SIZES.normal;
 /** On the normal map. Seeds, places and times in the tests were chosen there: a fight in open land, a lake to walk around, a match where the script gets to a Forge. */
@@ -1743,6 +1743,17 @@ describe("the script's upgrades", () => {
       expect(rich(["engineer_2", "engineer_2"], ["fusion"], 1000, 69)[1]).not.toBe("fusion");
       expect(rich(["engineer_2", "engineer_2"], [])[1]).not.toBe("fusion"); // one is planned already
       for (const [metal, incM] of [[700, 46], [1000, 45]] as const) for (const stands of [[], ["fusion"]] as const) expect([metal, incM, rich(["engineer_2"], [...stands], metal, incM).filter((id) => id === "fusion" || id === "forge")]).toEqual([metal, incM, []]);
+    });
+    test("wherever a Gungnir stands that it knows of, what it starts lies 10 or more outside its reach, a Forge with its great size too", () => {
+      const near: string[] = [], began = { fusion: 0, forge: 0 };
+      for (const id of ["fusion", "forge"] as const) for (let away = 400; away <= 560; away += 8) for (const side of [-1, 1]) {
+        const t = crewed(), g = { x: t.b.x + (t.b.x < 1024 ? away : -away), z: t.b.z + side * 40 }; for (const u of t.us) if (u !== t.b) u.dead = true;
+        t.f.queue = [{ def: "tank" } as never]; t.b.orders = [{ t: "move", x: 1024, z: 1024 }]; const e = t.put("engineer_2"); if (id === "forge") t.s.spawn("fusion", 0, t.b.x, t.b.z, 1);
+        Object.assign(t.p, { metal: 701, incM: 46, wreckM: 0 }); t.p.ghosts.set(9999, { id: 9999, def: DEFS.gungnir, owner: 1, ...g }); t.look();
+        const o = e.orders[0]; if (o?.t !== "build" || o.def !== id) continue;
+        began[id]++; const left = gap(g, { x: o.x, z: o.z, def: DEFS[id] } as Unit) - DEFS.gungnir.weapon!.range; if (left < 10) near.push(`${id} ${left.toFixed(1)} from its reach, tower ${away} away`);
+      }
+      expect([near, began.fusion > 5, began.forge > 5]).toEqual([[], true, true]);
     });
     test("it knows that a Gungnir reaches further than other towers, and starts nothing and takes no metal where one can hit", () => {
       expect([undefined, "bastion", "gungnir"].map((id) => rich(["engineer_2"], [], 701, 46, true, 0, id as DefId | undefined).includes("fusion"))).toEqual([true, true, false]);

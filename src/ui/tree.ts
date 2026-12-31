@@ -40,7 +40,7 @@ export function ahead(id: DefId, have: Have | null): DefId[] {
 }
 
 export const W = 78, H = 60;
-const COL = [0, 112, 204, 296, 388, 512, 604, 696, 788, 912, 1004], ROW = [44, 137, 215, 295, 369, 449];
+const COL = [0, 112, 204, 296, 388, 518, 610, 702, 794, 918, 1010], ROW = [44, 137, 215, 295, 369, 449];
 /** What only comes in waves has no place here. */
 type Placed = Exclude<DefId, "draugr">;
 /** Where each thing stands: a column and a row, or half way between two rows. The way to the Forge is one straight line. */
@@ -57,6 +57,8 @@ const cell = (id: DefId) => AT[id as Placed], spot = (id: DefId) => { const [c, 
 const GROUPS: { name: string; ids: DefId[] }[] = [{ name: "Economy", ids: ["solar", "silo", "fabricator", "mex"] }, { name: "Defence and radar", ids: ["laser_tower", "aa_tower", "radar"] }];
 const box = (ids: DefId[]) => { const a = spot(ids[0]!), b = spot(ids.at(-1)!); return { x: a.x - 8, y: a.y - 19, w: b.x + W - a.x + 16, h: H + 25 }; };
 
+/** The middle of the room between the groups and level 2, where the word on an upgrade stands. */
+const WORD = (box(GROUPS[0]!.ids).x + box(GROUPS[0]!.ids).w + COL[5]!) / 2;
 /** The lines as SVG, with those of `way` lit up and on top. */
 function lines(way: DefId[]): string {
   const all = [...FROM].flatMap(([to, from]) => (from ? [{ from, to, up: !!DEFS[to].from, lit: way.includes(from) && way.includes(to) }] : []));
@@ -66,7 +68,7 @@ function lines(way: DefId[]): string {
     const beside = Math.abs(cell(from)[1] - cell(to)[1]) === 0.5, below = a.x === b.x; // it hangs on the line out of its factory, or straight under what it was
     const x = beside || below ? b.x + W / 2 : right ? (group ? box(group.ids).x : b.x) : b.x + W, tip = beside || below ? (end < y ? b.y + H : b.y) : end;
     const d = below ? `M${x} ${a.y + H}V${tip}` : beside ? `M${out} ${y}H${x}V${tip}` : `M${out} ${y}${end === y ? "" : `H${gap}V${end}`}H${x}`, head = beside || below ? (end < y ? "l-4 6h8z" : "l-4 -6h8z") : right ? "l-7 -4v8z" : "l7 -4v8z";
-    return `<g class="${up ? "up " : ""}${lit ? "lit" : ""}"><path d="${d}"/><path class="head" d="M${x} ${tip}${head}"/>${up ? `<text x="${below ? x + 28 : (COL[4]! + W + COL[5]!) / 2}" y="${below ? tip - 5 : end - 6}">upgrade</text>` : ""}</g>`;
+    return `<g class="${up ? "up " : ""}${lit ? "lit" : ""}"><path d="${d}"/><path class="head" d="M${x} ${tip}${head}"/>${up ? `<text x="${below ? x + 28 : WORD}" y="${below ? tip - 5 : end - 6}">upgrade</text>` : ""}</g>`;
   }).join("")}</svg>`;
 }
 
