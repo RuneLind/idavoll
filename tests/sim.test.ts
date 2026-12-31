@@ -492,6 +492,11 @@ describe("war", () => {
     test("costs 1,100 metal with the bastion it was, and reaches further than artillery", () => {
       expect([worth(gungnir), gungnir.weapon!.range > artillery.weapon!.range, artillery.weapon!.range > bastion.weapon!.range]).toEqual([1100, true, true]);
     });
+    test("is as the README says", async () => {
+      const text = (await Bun.file(new URL("../README.md", import.meta.url)).text()).split("### The Gungnir")[1]!.split("\n## ")[0]!, w = gungnir.weapon!;
+      for (const says of [`reaches ${w.range},`, `costs ${gungnir.metal} metal and ${gungnir.energy.toLocaleString("en")} energy and takes ${gungnir.work / bastion.grows!.power} seconds by itself, or ${gungnir.work / (bastion.grows!.power + DEFS.engineer_2.build!.power)} with a Sindre`, `closer than ${w.minRange}.`, `It sees ${gungnir.vision}, a little further than a bastion.`]) expect(text).toContain(says);
+      expect(gungnir.vision - bastion.vision).toBeWithin(1, 60); expect(Math.floor(w.reload)).toBe(4);
+    });
     test("hits what is out of the reach of artillery, but only with a radar to show it", () => {
       const off = (artillery.weapon!.range + gungnir.weapon!.range) / 2;
       for (const [id, radar, hits] of [["gungnir", true, true], ["gungnir", false, false], ["bastion", true, false]] as const) { const { s, foe, hit } = range(id, radar), v = foe(off); run(s, 200); expect([id, radar, hit(v)]).toEqual([id, radar, hits]); }

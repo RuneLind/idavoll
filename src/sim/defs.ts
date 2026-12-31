@@ -160,7 +160,7 @@ const spec: Record<DefId, Spec> = {
     weapon: { kind: "shell", range: 130, damage: 95, reload: 1.6, speed: 230, splash: 14, hits: "ground" },
   },
   artillery: {
-    name: "Mjolnir", role: "long range, outranges every tower but a gungnir, fragile, cannot hit close targets",
+    name: "Mjolnir", role: "long range, outranges every tower but the Gungnir, fragile, cannot hit close targets",
     cls: "ground", metal: 230, energy: 2200, work: 200, hp: 340, radius: 7, height: 10, speed: 29, turn: 2, vision: 160,
     weapon: { kind: "arty", range: 330, minRange: 70, damage: 170, reload: 4.6, speed: 150, splash: 38, hits: "ground" },
   },
@@ -317,7 +317,7 @@ const spec: Record<DefId, Spec> = {
   },
   // with the bastion it costs 1100 metal. It sees 260, so without a radar it shoots no further than a bastion
   gungnir: {
-    name: "Gungnir", role: "long gun that reaches artillery no other tower can. Needs a radar to see that far, and cannot hit close targets",
+    name: "Gungnir", role: "long gun that hits artillery while no other tower can reach it. Needs a radar, or units that see the target, and cannot hit close ones",
     cls: "building", level: 2, from: "bastion", metal: 620, energy: 6000, work: 500, hp: 4200, radius: 22, height: 30, size: 3, vision: 260,
     weapon: { kind: "arty", range: 430, minRange: 110, damage: 420, reload: 4.2, speed: 190, splash: 46, hits: "ground" },
   },

@@ -80,7 +80,7 @@ Land, units and sounds are all made in code. The game has no image, model or sou
 
 Select a finished bastion and press D, and it becomes a Gungnir: one long gun that reaches 430, further than a Mjolnir. It is the only tower that can hit artillery before that can hit the base. The upgrade costs 620 metal and 6,000 energy and takes 50 seconds by itself, or 20 with a Sindre to help, and the bastion goes on shooting meanwhile.
 
-- It sees no further than a bastion does. Without a radar that shows it what is out there, the long range is of no use.
+- It sees 260, a little further than a bastion. To hit what is further away, it needs a radar, or units that see the target.
 - It fires every fourth second, and cannot hit what is closer than 110. Keep bastions or laser towers around it.
 - It hits only the ground.
 
