@@ -315,7 +315,7 @@ const spec: Record<DefId, Spec> = {
     weapon: { kind: "shell", range: 280, damage: 270, reload: 2.1, speed: 300, splash: 24, hits: "ground" },
     grows: { to: "gungnir", power: 10 },
   },
-  // with the bastion it costs 1100 metal. It sees 260, so without a radar it shoots no further than a bastion
+  // with the bastion it costs 1100 metal. It sees 260: what is further away has to be shown to it, by a radar or by units
   gungnir: {
     name: "Gungnir", role: "long gun that hits artillery while no other tower can reach it. Needs a radar or a spotter to shoot further than it sees, and cannot hit close targets",
     cls: "building", level: 2, from: "bastion", metal: 620, energy: 6000, work: 500, hp: 4200, radius: 22, height: 30, size: 3, vision: 260,

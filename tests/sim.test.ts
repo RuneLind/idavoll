@@ -498,9 +498,12 @@ describe("war", () => {
       for (const says of [`reaches ${w.range},`, `costs ${gungnir.metal} metal and ${gungnir.energy.toLocaleString("en")} energy and takes ${gungnir.work / bastion.grows!.power} seconds by itself, or ${gungnir.work / (bastion.grows!.power + DEFS.engineer_2.build!.power)} with a Sindre`, `closer than ${w.minRange}.`, `It sees ${gungnir.vision}, a little further than a bastion.`]) expect(text).toContain(says);
       expect(gungnir.vision - bastion.vision).toBeWithin(1, 60); expect(Math.floor(w.reload)).toBe(4);
     });
-    test("hits what is out of the reach of artillery, but only with a radar to show it", () => {
+    test("hits what is out of the reach of artillery, when a radar or a unit shows it", () => {
       const off = (artillery.weapon!.range + gungnir.weapon!.range) / 2;
-      for (const [id, radar, hits] of [["gungnir", true, true], ["gungnir", false, false], ["bastion", true, false]] as const) { const { s, foe, hit } = range(id, radar), v = foe(off); run(s, 200); expect([id, radar, hit(v)]).toEqual([id, radar, hits]); }
+      for (const [id, by, hits] of [["gungnir", "radar", true], ["gungnir", "engineer", true], ["gungnir", "nothing", false], ["bastion", "radar", false]] as const) {
+        const { s, foe, hit } = range(id, by === "radar"), v = foe(off); if (by === "engineer") s.spawn(by, 0, v.x, v.z + 60, 1);
+        run(s, 200); expect([id, by, hit(v)]).toEqual([id, by, hits]);
+      }
     });
     test("does not shoot at what is close, and a bastion does", () => {
       for (const [id, hits] of [["gungnir", false], ["bastion", true]] as const) { const { s, foe, hit } = range(id, true), v = foe(gungnir.weapon!.minRange! - 30); run(s, 200); expect([id, hit(v)]).toEqual([id, hits]); }
@@ -1744,7 +1747,7 @@ describe("the script's upgrades", () => {
       expect(rich(["engineer_2", "engineer_2"], [])[1]).not.toBe("fusion"); // one is planned already
       for (const [metal, incM] of [[700, 46], [1000, 45]] as const) for (const stands of [[], ["fusion"]] as const) expect([metal, incM, rich(["engineer_2"], [...stands], metal, incM).filter((id) => id === "fusion" || id === "forge")]).toEqual([metal, incM, []]);
     });
-    test("wherever a Gungnir stands that it knows of, what it starts lies 10 or more outside its reach, a Forge with its great size too", () => {
+    test("wherever a Gungnir stands that it knows of, a fusion plant or a Forge that it starts lies 10 or more outside its reach, a Forge with its great size too", () => {
       const near: string[] = [], began = { fusion: 0, forge: 0 };
       for (const id of ["fusion", "forge"] as const) for (let away = 400; away <= 560; away += 8) for (const side of [-1, 1]) {
         const t = crewed(), g = { x: t.b.x + (t.b.x < 1024 ? away : -away), z: t.b.z + side * 40 }; for (const u of t.us) if (u !== t.b) u.dead = true;
