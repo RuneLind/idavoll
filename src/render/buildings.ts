@@ -4,8 +4,8 @@ import { AMBER, BRASS, CONC, DARK, HULL, IRON, LAMP, M, MP, OCHRE, OLIVE, PALE, 
 import type { Plan } from "./units.ts";
 
 const FORE: Opt = { rx: Math.PI / 2 };
-/** A barrel: how far it jumps back, and on which side it is. */
-const kick = (a: number, b = 0): Opt => ({ move: { kind: KICK, a, b } });
+/** A barrel: how far it jumps back, on which side it is, and how steep. */
+const kick = (a: number, b = 0, c = 0): Opt => ({ move: { kind: KICK, a, b, c } });
 const eight = (r: number, cut = 0.42): [number, number][] => { const c = r * cut; return [[c, r], [r, c], [r, -c], [c, -r], [-c, -r], [-r, -c], [-r, c], [-c, r]]; };
 
 /** The ground a building stands on: slabs of concrete with cut corners, not all at the same height, on a dark bed. `h` is where it ends. */
@@ -421,6 +421,48 @@ export const buildings: Partial<Record<DefId, Plan>> = {
         for (let i = 0; i < 4; i++) b.lathe([[0, 0], [0.42, 0], [0.42, 1.5], [0.3, 1.5], [0.3, 1], [0, 1]], 6.6, 7 - i * 0.05, 3.4 - i * 1.15, IRON, { ...SP, rx: 0.7, ry: 0.9 });
       });
       k.prism([[6, 1.6], [9.6, 2.4], [10, 4], [9.4, 5.8], [6, 6.6]], 10, 0, 0, 0, DARK, { bevel: 0.35 }).box(3, 1.4, 2.6, 0, 9.4, 2, DARK, M).box(2, 0.7, 0.2, 0, 9.4, 3.36, "#9fe0ff", { ...SP, glow: 1.2 }).box(10, 4, 1.2, 0, 4.4, -12.2, IRON, { ...M, skin: GRILLE }); vent(k, 5, 3, 0, 8.95, -9.4, { rx: 0.4 }); aerial(k, 5, 8, -8.6, 9); aerial(k, -5, 8, -9, 6);
+    },
+  },
+
+  /** The old one with more on it. While it is upgraded it keeps the turret with two guns, and shoots with it. */
+  gungnir: {
+    ty: 13.6,
+    body: (k) => { buildings.bastion!.body(k); k.seed = 0; buildings.gungnir!.extra!(k); },
+    turret: (k) => {
+      const up = 0.32, gun = kick(4.2, 0, up);
+      k.lathe([[0, -0.3], [10.4, -0.3], [10.4, 0.7], [9.4, 1.2], [0, 1.2]], 0, 0, -1, IRON, { skin: PLAIN }).lathe([[10.42, -0.1], [10.8, 0], [10.8, 0.6], [10.42, 0.7]], 0, 0, -1, BRASS, { skin: PLAIN, lod: 1 });
+      // a low house, with the weights behind that hold up so long a gun
+      k.prism([[-10.6, 1], [4.6, 1], [7.4, 2.4], [5, 4.6], [-9.4, 5], [-11.4, 3.4]], 14, 0, 0, 0, HULL, { lean: [-0.2, 0], bevel: 0.45 }).box(9.4, 4.6, 3.6, 0, 4.6, -11.2, DARK, { bevel: 0.4 }); for (const x of [-3, 0, 3]) k.box(2.3, 5, 1.6, x, 4.8, -13, BRASS, { ...M, bevel: 0.25 });
+      k.both((b, s) => {
+        // a tall cheek on each side, that carries it
+        b.prism([[-7.4, 2.4], [5.4, 2.4], [6.6, 4], [4.4, 9.4], [1.4, 11], [-2, 10.6], [-7.4, 6.6]], 2.6, 4.9, 0, 0, HULL, { lean: [-0.06, 0], bevel: 0.4 }).prism([[-5.6, 4], [3.8, 4], [2.6, 8.2], [0.8, 9.2], [-1.6, 8.8], [-5.6, 6.2]], 0.5, 6.4, 0, 0, WHITE, { ...TEAM, bevel: 0.14 }).axle(1.9, 1, 6.9, 7, 0.6, IRON, { skin: PLAIN }).axle(1.1, 1.3, 7.1, 7, 0.6, BRASS, MP);
+        bolts(b, [[6.5, 4.8, -4.4], [6.5, 4.8, 2.6]], 0.3, { rz: -Math.PI / 2 }); crate(b, 2.2, 1.8, 4.6, 6.2, 4.4, -8.4, OLIVE, 0);
+        if (s > 0) { ladder(b, 7.6, 1, 6, -5.6, Math.PI / 2, 1.2); b.box(1.8, 1.4, 2.4, 4.8, 11.6, -0.4, DARK, M).box(1.2, 0.6, 0.2, 4.8, 11.7, 0.9, "#9fe0ff", { ...SP, glow: 1.2 }); } else aerial(b, 4.8, 10.6, -1.6, 9);
+      });
+      k.at(0, 7, 0.6, () => {
+        // the cradle, with a press on each side of the gun
+        k.box(5.4, 5, 8.4, 0, 0, -3.4, IRON, { bevel: 0.4 }).box(3.2, 0.5, 6, 0, 2.7, -3.6, WHITE, { ...TEAM, bevel: 0.12 }).box(3.4, 3.4, 2.4, 0, 0, -8.6, STEEL, { ...M, bevel: 0.3, ...gun }); k.both((b) => { b.tube(0.62, 12, 2, 1.7, 5, STEEL, MP).tube(0.95, 6, 2, 1.7, 2.6, DARK, MP).tube(0.5, 9, 1.7, -1.7, 4, DARK, SP); });
+        k.lathe([[0, 0], [2.3, 0], [2.3, 7], [1.75, 7.8], [1.6, 17], [1.3, 17.6], [1.15, 30], [0, 30]], 0, 0, 1, IRON, { ...FORE, ...gun, skin: PLAIN }); for (const z of [9.6, 13, 16.4]) k.ring(1.72, 0.28, 0, 0, z, BRASS, { ...FORE, ...gun, lod: 1 }); k.lathe([[1.2, 0], [1.62, 0.2], [1.62, 3.4], [1.2, 3.6]], 0, 0, 20.4, WHITE, { ...TEAM, ...FORE, ...gun });
+        // the head of a spear, with the end of the gun between its edges
+        k.lathe([[0, 0], [1.9, 0], [2.1, 0.8], [1.5, 1.8], [1.35, 9.6], [0.8, 9.7], [0.8, 8.4], [0, 8.4]], 0, 0, 29.6, IRON, { ...FORE, ...gun, skin: PLAIN }).ring(1.85, 0.34, 0, 0, 30.2, BRASS, { ...FORE, ...gun, lod: 1 });
+        k.both((b) => { b.prism([[31, 0.9], [33.2, 3.9], [35, 3.5], [39, 1.5], [39, 0.9]], 0.8, 0, 0, 0, STEEL, { ...M, ...gun, rz: -Math.PI / 2, bevel: 0.2 }).prism([[31.8, 0.9], [33.4, 2.9], [34.8, 2.6], [37.4, 1.4], [37.4, 0.9]], 1.1, 0, 0, 0, WHITE, { ...TEAM, ...gun, rz: -Math.PI / 2, bevel: 0.1 }).box(0.3, 0.3, 9, 1.62, 0, 15, WHITE, { ...shine(1.5), ...gun }); });
+        k.muzzle(0, 0, 39.4);
+      }, { rx: -up });
+    },
+    extra: (k) => {
+      // a wider ring under the turret
+      k.lathe([[14.9, 9.4], [16.9, 9.2], [17.1, 12.4], [16.3, 13], [14.9, 12.8]], 0, 0, 0, DARK, { seg: 24 }).lathe([[17.12, 10.1], [17.6, 10.2], [17.6, 11.6], [17.12, 11.7]], 0, 0, 0, WHITE, { ...TEAM, seg: 24 });
+      k.around(4, (_, i) => {
+        // the blade of a spear on three sides, set in the slab. In front it would hide the spark of an axe
+        k.box(6.4, 3.2, 4, 0, 3.8, 20.8, DARK, { bevel: 0.35 }); if (i) k.prism([[18.6, 5], [22.4, 5], [23, 8.6], [21.6, 14], [20.2, 19], [19.2, 14], [18.2, 8.6]], 1.6, 0, 0, 0, STEEL, { bevel: 0.4 }).prism([[19.6, 6], [21.6, 6], [21.8, 8.8], [20.3, 15], [19.3, 8.8]], 2, 0, 0, 0, WHITE, { ...TEAM, bevel: 0.16 }).box(3, 1, 3, 0, 5.7, 20.8, BRASS, { ...M, bevel: 0.2 });
+        k.both((b) => b.pipe([[2.4, 4.6, 20], [3.4, 7.4, 18.4], [3.6, 10.4, 17]], 0.42, RUST, { lod: 1 }));
+        // the two bars of level 2, in front
+        if (!i) k.both((b) => b.box(2.5, 1.1, 0.4, 1.6, 3.8, 22.9, WHITE, shine(1.7)));
+      });
+      k.both((b) => {
+        // its long shells, standing ready behind it
+        b.box(6.6, 0.8, 3.6, 7.4, 2.8, -20.4, IRON, M); for (const x of [5.4, 7.4, 9.4]) b.lathe([[0, 0], [0.8, 0], [0.8, 4.4], [0.6, 5.6], [0, 7.2]], x, 3.2, -20.4, x === 7.4 ? OLIVE : BRASS, { skin: PLAIN, lod: 1 });
+      });
     },
   },
 };

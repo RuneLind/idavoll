@@ -172,7 +172,13 @@ describe("what each leads", () => {
     const c = camp(), { jarl } = c.mine, radar = c.sim.spawn("radar", 0, jarl.x + 120, jarl.z - 80, 1), upgrade = { orders: [{ do: "produce", who: `#${radar.id}`, what: "radar_2" }] };
     c.models.war.next.push(upgrade); await c.on(2); expect([radar.making, radar.queue]).toEqual([null, []]);
     c.models.economy.next.push(upgrade); c.staff.tell("economy", "a better radar"); await c.on(3); expect(radar.making?.def ?? radar.queue[0]?.def).toBe("radar_2"); expect([radar, c.sim.spawn("radar_2", 0, jarl.x - 120, jarl.z - 80, 1)].map((u) => c.staff.whose(u))).toEqual(["Njord", "Njord"]);
-    const brief = c.models.economy.system; expect(brief).toContain("a radar (240 M and 2800 E, to see 1000 instead of 620) when there is energy to spare"); expect(c.models.war.system).toContain("who leads the builders, the extractors, the radars and the Jarl near home");
+    const brief = c.models.economy.system; expect(brief).toContain("a radar (240 M and 2800 E, to see 1000 instead of 620) when there is energy to spare"); expect(c.models.war.system).toContain("who leads the builders, the extractors, the radars, the bastions and the Jarl near home");
+  });
+  test("Njord has a bastion upgraded, and nobody else can", async () => {
+    const c = camp(), { jarl } = c.mine, guns = c.sim.spawn("bastion", 0, jarl.x + 120, jarl.z - 80, 1), upgrade = { orders: [{ do: "produce", who: `#${guns.id}`, what: "gungnir" }] };
+    c.models.war.next.push(upgrade); await c.on(2); expect([guns.making, guns.queue]).toEqual([null, []]);
+    c.models.economy.next.push(upgrade); c.staff.tell("economy", "a longer gun"); await c.on(3); expect(guns.making?.def ?? guns.queue[0]?.def).toBe("gungnir"); expect(c.staff.whose(guns)).toBe("Njord");
+    expect(c.models.economy.system).toContain("make a bastion a gungnir (620 M and 6000 E) when artillery shells the base and a radar is there");
   });
   test("a brief never calls the Jarl a commander where that could be whoever leads the general", () => {
     const part = (text: string) => text.slice(text.indexOf("HOW TO ORDER")), type = /\bcommanders?\b/g;

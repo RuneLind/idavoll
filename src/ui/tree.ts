@@ -40,16 +40,16 @@ export function ahead(id: DefId, have: Have | null): DefId[] {
 }
 
 const W = 84, H = 60;
-const COL = [0, 124, 224, 324, 424, 564, 664, 764, 904, 1004], ROW = [44, 137, 215, 295, 369, 449];
+const COL = [0, 124, 224, 324, 424, 564, 664, 764, 864, 1004, 1104], ROW = [44, 137, 215, 295, 369, 449];
 /** What only comes in waves has no place here. */
 type Placed = Exclude<DefId, "draugr">;
 /** Where each thing stands: a column and a row, or half way between two rows. The way to the Forge is one straight line. */
 const AT: Record<Placed, [col: number, row: number]> = {
   commander: [0, 2.5], commander_2: [5, 3.5],
-  solar: [1, 0], silo: [2, 0], fabricator: [3, 0], mex: [4, 0], mex_2: [5, 0], fusion: [7, 0],
-  laser_tower: [1, 1], aa_tower: [2, 1], radar: [3, 1], radar_2: [5, 1], bastion: [7, 1],
+  solar: [1, 0], silo: [2, 0], fabricator: [3, 0], mex: [4, 0], mex_2: [5, 0], fusion: [8, 0],
+  laser_tower: [1, 1], aa_tower: [2, 1], radar: [3, 1], radar_2: [5, 1], bastion: [8, 1], gungnir: [8, 2],
   land_factory: [1, 2.5], engineer: [2, 2], scout: [3, 2], raider: [4, 2], tank: [2, 3], artillery: [3, 3], flak: [4, 3], mobile_radar: [2, 4],
-  land_factory_2: [5, 2.5], heavy_tank: [6, 2], sniper: [6, 3], heavy_flak: [6, 1], engineer_2: [7, 2.5], armed_engineer: [7, 3.5], forge: [8, 2.5], jotun: [9, 2], fenrir: [9, 3],
+  land_factory_2: [5, 2.5], heavy_tank: [6, 2], sniper: [6, 3], heavy_flak: [6, 1], engineer_2: [7, 2.5], armed_engineer: [7, 3.5], forge: [9, 2.5], jotun: [10, 2], fenrir: [10, 3],
   air_factory: [1, 4.5], fighter: [3, 4], bomber: [3, 5], air_factory_2: [5, 4.5], heavy_fighter: [6, 4], heavy_bomber: [6, 5],
 };
 const cell = (id: DefId) => AT[id as Placed], spot = (id: DefId) => { const [c, r] = cell(id); return { x: COL[c]!, y: (ROW[Math.floor(r)]! + ROW[Math.ceil(r)]!) / 2 }; };
@@ -60,13 +60,13 @@ const box = (ids: DefId[]) => { const a = spot(ids[0]!), b = spot(ids.at(-1)!); 
 /** The lines as SVG, with those of `way` lit up and on top. */
 function lines(way: DefId[]): string {
   const all = [...FROM].flatMap(([to, from]) => (from ? [{ from, to, up: !!DEFS[to].from, lit: way.includes(from) && way.includes(to) }] : []));
-  // an upgrade is dashed, and lies under the lines to the units
+  // an upgrade is dashed, and lies under the lines to the units. The word stands between level 1 and 2, or beside a line straight down
   return `<svg width="100%" height="100%" aria-hidden="true">${all.sort((a, b) => +a.lit - +b.lit || +b.up - +a.up).map(({ from, to, up, lit }) => {
     const a = spot(from), b = spot(to), y = a.y + H / 2, end = b.y + H / 2, out = a.x + W, gap = (out + COL[cell(from)[0] + 1]!) / 2, right = b.x > gap, group = GROUPS.find((g) => g.ids.includes(to));
-    const beside = Math.abs(cell(from)[1] - cell(to)[1]) === 0.5; // it hangs on the line out of its factory
-    const x = beside ? b.x + W / 2 : right ? (group ? box(group.ids).x : b.x) : b.x + W, tip = beside ? (end < y ? b.y + H : b.y) : end;
-    const d = beside ? `M${out} ${y}H${x}V${tip}` : `M${out} ${y}${end === y ? "" : `H${gap}V${end}`}H${x}`, head = beside ? (end < y ? "l-4 6h8z" : "l-4 -6h8z") : right ? "l-7 -4v8z" : "l7 -4v8z";
-    return `<g class="${up ? "up " : ""}${lit ? "lit" : ""}"><path d="${d}"/><path class="head" d="M${x} ${tip}${head}"/>${up ? `<text x="${(COL[4]! + W + COL[5]!) / 2}" y="${end - 6}">upgrade</text>` : ""}</g>`;
+    const beside = Math.abs(cell(from)[1] - cell(to)[1]) === 0.5, below = a.x === b.x; // it hangs on the line out of its factory, or straight under what it was
+    const x = beside || below ? b.x + W / 2 : right ? (group ? box(group.ids).x : b.x) : b.x + W, tip = beside || below ? (end < y ? b.y + H : b.y) : end;
+    const d = below ? `M${x} ${a.y + H}V${tip}` : beside ? `M${out} ${y}H${x}V${tip}` : `M${out} ${y}${end === y ? "" : `H${gap}V${end}`}H${x}`, head = beside || below ? (end < y ? "l-4 6h8z" : "l-4 -6h8z") : right ? "l-7 -4v8z" : "l7 -4v8z";
+    return `<g class="${up ? "up " : ""}${lit ? "lit" : ""}"><path d="${d}"/><path class="head" d="M${x} ${tip}${head}"/>${up ? `<text x="${below ? x + 28 : (COL[4]! + W + COL[5]!) / 2}" y="${below ? tip - 5 : end - 6}">upgrade</text>` : ""}</g>`;
   }).join("")}</svg>`;
 }
 
@@ -113,7 +113,7 @@ export class Tree {
       const tile = el("button", { type: "button", className: have && !n && !can(id, have) && !grown(id, have) ? "far" : "", style: `left:${x}px;top:${y}px`, onclick: point, onfocus: show, onpointermove: (e: PointerEvent) => { if (e.movementX || e.movementY) point(); } }, el("img", { src: iconUrl(id, color), alt: "" }), DEFS[id].name, el("b", { textContent: n ? String(n) : "" }));
       this.tiles.set(id, tile);
     }
-    const levels = [[1, 4], [5, 7], [8, 9]].map(([a, b], i) => el("div", { className: "level", style: `left:${COL[a!]! - 14}px;width:${COL[b!]! + W + 28 - COL[a!]!}px` }, `Level ${i + 1}`));
+    const levels = [[1, 4], [5, 8], [9, 10]].map(([a, b], i) => el("div", { className: "level", style: `left:${COL[a!]! - 14}px;width:${COL[b!]! + W + 28 - COL[a!]!}px` }, `Level ${i + 1}`));
     const groups = GROUPS.map(({ name, ids }) => { const { x, y, w, h } = box(ids); return el("div", { className: "group", style: `left:${x}px;top:${y}px;width:${w}px;height:${h}px` }, name); });
     const names = ([["Land", "land_factory"], ["Air", "air_factory"]] as const).map(([name, id]) => { const { x, y } = spot(id); return el("div", { className: "band", style: `left:${x}px;top:${y - 18}px` }, name); });
     this.dialog.replaceChildren(

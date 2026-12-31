@@ -140,7 +140,7 @@ describe("report", () => {
     expect(a).toContain("only as much as your storage has room for: usually most of the energy of an extractor's upgrade, and less than half of a factory's."); // what a cancelled upgrade gives back
     expect(a).toContain('who="#5,m17"'); expect(a).toContain("For the commander, its own id. Without who, count is how many take an upgrade, nearest home first.");
     expect(a).toContain('A finished mex becomes a mex_2 with {"do":"produce","who":"#31","what":"mex_2"}.');
-    expect(a).toContain("The line EXTRACTORS in the report has both. A radar goes on scanning during its upgrade; the line RADARS has the ids and sectors."); expect(a).toContain('For radars, who="#5,#8" or "all", or where="F7" for one in that sector.'); expect(a).not.toContain("no id for it"); expect(a).toContain('A finished radar becomes a radar_2'); expect(a).toContain("It costs 700 M and 6000 E and stops that factory for 45 seconds, less if assisted."); expect(a).toContain("Upgrading extractors paid from an income of about 25 M/s,"); expect(a).toContain("an extractor goes on mining"); expect(a).toContain("An extractor upgrade costs 260 M and earns it back in about 87 seconds."); expect(a).not.toContain("mex makes:"); expect(a).not.toContain("mex_2 makes:");
+    expect(a).toContain("The line EXTRACTORS in the report has both. A radar goes on scanning during its upgrade; the line RADARS has the ids and sectors."); expect(a).toContain("A bastion goes on shooting, and the line BASTIONS has the same."); expect(a).toContain("Artillery outranges every tower but gungnir"); expect(a).toContain('For radars and bastions, who="#5,#8" or "all", or where="F7" for one in that sector.'); expect(a).not.toContain("no id for it"); expect(a).toContain('A finished radar becomes a radar_2'); expect(a).toContain("It costs 700 M and 6000 E and stops that factory for 45 seconds, less if assisted."); expect(a).toContain("Upgrading extractors paid from an income of about 25 M/s,"); expect(a).toContain("an extractor goes on mining"); expect(a).toContain("An extractor upgrade costs 260 M and earns it back in about 87 seconds."); expect(a).not.toContain("mex makes:"); expect(a).not.toContain("mex_2 makes:");
   });
 });
 
@@ -282,6 +282,20 @@ describe("orders", () => {
     const b = s.commander(0)!;
     c.report(); c.execute({ plan: "", orders: [{ do: "build", who: `#${b.id}`, what: "mex", where: "m1" }, { do: "build", who: `#${b.id}`, what: "mex_2", where: "m9" }] });
     expect(c.failed.map((m) => m.slice(m.indexOf(": ") + 2))).toEqual(["m1 already has your extractor", "mex_2 is an upgrade: tell a mex to produce it"]);
+  });
+
+  test("a bastion is upgraded by its id, its sector or as one of all, and the report says which have it", () => {
+    const s = duel(), c = new LlmCommander(s, 0), home = s.map.starts[0]!, k = home.x < 1024 ? 1 : -1, m = home.z < 1024 ? 1 : -1, all = [150, 450].map((d) => s.spawn("bastion", 0, home.x + d * k, home.z + d * m, 1)), radar = s.spawn("radar", 0, home.x + 150 * k, home.z, 1);
+    const at = all.map((u) => sectorOf(u.x, u.z, s.map.size)), id = all.map((u) => `#${u.id}`), line = () => c.report().split("\n").find((l) => l.startsWith("BASTIONS"));
+    expect(line()).toBe(`BASTIONS ${id[0]} bastion ${at[0]}, ${id[1]} bastion ${at[1]}`); expect(new LlmCommander(duel(), 0).report()).not.toContain("BASTIONS");
+    const say = (more: object, o = "produce") => { c.report(); c.execute(parseReply(JSON.stringify({ plan: "", orders: [{ do: o, what: "gungnir", ...more }] }))); return [all.map((u) => u.queue.length).join(""), ...c.failed.map((f) => f.slice(f.indexOf(": ") + 2))]; }, clear = () => all.forEach((u) => { u.queue = []; });
+    for (const [more, has] of [[{ who: id[1] }, "01"], [{ who: `${id[1]} bastion ${at[1]}` }, "01"], [{ where: at[1] }, "01"], [{ who: "all" }, "11"], [{ who: "my bastions" }, "11"], [{}, "10"], [{ count: 2 }, "11"]] as const) { clear(); expect([more, say(more)]).toEqual([more, [has]]); }
+    expect(line()).toBe(`BASTIONS ${id[0]} bastion ${at[0]} with gungnir on order, ${id[1]} bastion ${at[1]} with gungnir on order`);
+    expect(say({ who: line()!.replace("BASTIONS ", "").split(", ")[1] }, "cancel")).toEqual(["10"]); // copied as it stands there
+    clear(); for (const who of ["the hill", "all radars", `${id[0]}-${id[1]}`]) { const [now, ...why] = say({ who }); expect([who, now, why.length]).toEqual([who, "00", 1]); }
+    expect(say({ who: `#${radar.id}` })).toEqual(["00", expect.stringContaining("radar")]);
+    expect(say({ who: id[1], where: at[0] })).toEqual(["00", 'that does not agree, or is more than one place: name the bastions in "who", like "#5, #8"']);
+    all[0]!.def = DEFS.gungnir; expect(line()).toStartWith(`BASTIONS ${id[0]} gungnir ${at[0]}`); expect(say({ who: id[0] })[1]).toContain("already a gungnir");
   });
 
   describe("upgrades of radars", () => {

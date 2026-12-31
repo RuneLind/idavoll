@@ -201,6 +201,11 @@ test("one press of the upgrade key goes to every extractor selected, and with fa
   const radar = s.spawn("radar", 0, e.x, e.z + 60, 1), far = (key: string) => ({ def: "radar_2" as const, key });
   expect([menu(radar), menu(radar, a), menu(a, radar)]).toEqual([[far("d")], [up("d"), far("")], [up("d"), far("")]]);
   h.c.select([radar, a, b].map((u) => u.id)); press("d"); expect([queues(), radar.queue]).toEqual([both, []]);
+  // and a bastion comes after both
+  const guns = s.spawn("bastion", 0, e.x, e.z + 120, 1), long = (key: string) => ({ def: "gungnir" as const, key });
+  expect([menu(guns), menu(guns, radar), menu(guns, radar, a), menu(guns, a), menu(guns, land)]).toEqual([[long("d")], [far("d"), long("")], [up("d"), far(""), long("")], [up("d"), long("")], [...menu(land)!, long("")]]);
+  h.c.select([guns, radar].map((u) => u.id)); press("d"); expect([guns.queue, radar.queue.splice(0)]).toEqual([[], [{ def: "radar_2", n: 1 }]]);
+  h.c.select([guns.id]); press("d"); expect(guns.queue).toEqual([{ def: "gungnir", n: 1 }]);
   // nor does a click on the ground set a rally point for one
   h.c.select([a.id]); h.click({ x: 900, z: 900 }); expect(a.rally).toBeNull();
   h.c.dispose();
@@ -613,7 +618,7 @@ describe("what the cursor gives away", () => {
 
   test("a remembered building that has been destroyed out of sight", async () => {
     const kinds = (Object.keys(DEFS) as DefId[]).filter((id) => DEFS[id].cls === "building");
-    expect(kinds.length).toBe(16);
+    expect(kinds.length).toBe(17);
     for (const id of kinds) for (const older of [false, true]) {
       const { s, e } = setup(), h = await hands(s, [e]), me = s.players[0]!, p = s.map.spots.filter((q) => !me.explored[s.nav.cell(q.x, q.z)]).at(-1)!, at = wasOnce(DEFS[id], "mex") ? p : s.findPlacement(id, p.x + 90, p.z)!, spot = { x: at.x, z: at.z };
       const wreck = (x: number, z: number) => { const n = s["nextId"]++; s.wrecks.set(n, { id: n, def: DEFS.tank, x, z, heading: 0, metal: 50, full: 50 }); return n; }, hover = () => { const plain = h.over(spot); h.c.setMode("reclaim"); const reclaim = h.over(spot); h.c.setMode(null); return { plain, reclaim }; };
@@ -1267,7 +1272,7 @@ test("H tells an Andvari to hold the area around the click, Shift adds one more,
 test("the help says for the upgrade key what can be upgraded", async () => {
   const page = await Bun.file(new URL("../index.html", import.meta.url)).text(), line = (key: string) => new RegExp(`<dt>${key}</dt><dd>(.*?)</dd>`).exec(page)![1]!;
   const grow = (Object.keys(DEFS) as DefId[]).filter((id) => DEFS[id].grows && DEFS[id].cls === "building"), walk = (Object.keys(DEFS) as DefId[]).filter((id) => DEFS[id].grows && !grow.includes(id));
-  expect(grow.map((id) => [id, line("D").includes(DEFS[id].name.toLowerCase())])).toEqual([["mex", true], ["radar", true]]);
+  expect(grow.map((id) => [id, line("D").includes(DEFS[id].name.toLowerCase())])).toEqual([["mex", true], ["radar", true], ["bastion", true]]);
   expect([walk, line("I").includes(DEFS.commander_2.name)]).toEqual([["commander"], true]);
 });
 

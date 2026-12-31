@@ -24,12 +24,12 @@ describe("the brief of a top general", () => {
       for (const r of ROLES) expect([r.id, b.includes(`- ${r.name}, ${r.title}, leads ${r.area}.`)]).toEqual([r.id, ids.includes(r.id)]);
       expect(twice(b)).toEqual([]); expect(b).not.toMatch(PERSONAL); expect(b).toContain("How to play this match: rush"); expect(b).toContain("An order has at most 40 words"); expect(b).not.toContain("your commander"); expect(b.length).toBeLessThan(40_000);
     }
-    expect(top("economy", "war")).toContain("You lead the scouts yourself"); expect(top("scouting")).toContain("You lead the builders, the extractors, the radars and the Jarl, and the fighting units and the factories yourself");
+    expect(top("economy", "war")).toContain("You lead the scouts yourself"); expect(top("scouting")).toContain("You lead the builders, the extractors, the radars, the bastions and the Jarl, and the fighting units and the factories yourself");
   });
   test("says what each of them reads, how a question ends, and that only Njord has to keep the Jarl near home", () => {
     for (const ids of [ALL, ["economy", "war"], ["scouting"], ["economy"]] as RoleId[][]) {
       const b = top(...ids); expect(b).toContain(" Each gets a full report on what it leads and a short one on all the rest, and acts at once and on its own between your words"); expect(b).toContain("so give it once. A question is over when it is answered, so write an order without a question mark.");
-      expect([ids, b.split("the radars and the Jarl near home").length - 1]).toEqual([ids, ids.includes("economy") ? 1 : 0]);
+      expect([ids, b.split("the bastions and the Jarl near home").length - 1]).toEqual([ids, ids.includes("economy") ? 1 : 0]);
     }
   });
   test("with three generals it leaves out how to order units, and the advice for that", () => {

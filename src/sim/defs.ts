@@ -53,7 +53,7 @@ export type DefId =
   | "fighter" | "bomber" | "heavy_fighter" | "heavy_bomber"
   | "mex" | "mex_2" | "solar" | "fusion" | "fabricator" | "silo" | "radar" | "radar_2"
   | "land_factory" | "land_factory_2" | "air_factory" | "air_factory_2" | "forge"
-  | "laser_tower" | "aa_tower" | "bastion";
+  | "laser_tower" | "aa_tower" | "bastion" | "gungnir";
 
 /** A laser and an axe hurt at once. The others send something on its way. */
 export type WeaponKind = "laser" | "axe" | "shell" | "arty" | "missile" | "bomb";
@@ -160,7 +160,7 @@ const spec: Record<DefId, Spec> = {
     weapon: { kind: "shell", range: 130, damage: 95, reload: 1.6, speed: 230, splash: 14, hits: "ground" },
   },
   artillery: {
-    name: "Mjolnir", role: "long range, outranges every tower, fragile, cannot hit close targets",
+    name: "Mjolnir", role: "long range, outranges every tower but a gungnir, fragile, cannot hit close targets",
     cls: "ground", metal: 230, energy: 2200, work: 200, hp: 340, radius: 7, height: 10, speed: 29, turn: 2, vision: 160,
     weapon: { kind: "arty", range: 330, minRange: 70, damage: 170, reload: 4.6, speed: 150, splash: 38, hits: "ground" },
   },
@@ -313,6 +313,13 @@ const spec: Record<DefId, Spec> = {
     name: "Bastion", role: "heavy cannon that stops tank pushes, outranged by artillery",
     cls: "building", level: 2, metal: 480, energy: 4500, work: 380, hp: 3600, radius: 22, height: 26, size: 3, vision: 220,
     weapon: { kind: "shell", range: 280, damage: 270, reload: 2.1, speed: 300, splash: 24, hits: "ground" },
+    grows: { to: "gungnir", power: 10 },
+  },
+  // with the bastion it costs 1100 metal. It sees 260, so without a radar it shoots no further than a bastion
+  gungnir: {
+    name: "Gungnir", role: "long gun that reaches artillery no other tower can. Needs a radar to see that far, and cannot hit close targets",
+    cls: "building", level: 2, from: "bastion", metal: 620, energy: 6000, work: 500, hp: 4200, radius: 22, height: 30, size: 3, vision: 260,
+    weapon: { kind: "arty", range: 430, minRange: 110, damage: 420, reload: 4.2, speed: 190, splash: 46, hits: "ground" },
   },
 };
 
