@@ -22,6 +22,8 @@ export interface GameMap {
   /** the ways into the base and where the waves for each come in. None on an ordinary map, where nobody planned any */
   passes: { x: number; z: number }[];
   doors: { x: number; z: number }[];
+  /** for each cell: which of the ways in the road from there to the base goes through, or -1 for none. Empty on an ordinary map */
+  roads: Int8Array;
 }
 
 export const smooth = (a: number, b: number, v: number) => {
@@ -140,7 +142,7 @@ function tryMap(seed: number, size: Size, attempt: number): GameMap | null {
   for (const v of reach) open += v;
   if (open < cols * cols * 0.42) return null;
 
-  return { seed, size, heights, blocked, water, starts, land: OPEN, front: { x: world / 2, z: world / 2 }, passes: [], doors: [], spots: good.map((p, i) => ({ id: `m${i + 1}`, ...p })) };
+  return { seed, size, heights, blocked, water, starts, land: OPEN, front: { x: world / 2, z: world / 2 }, passes: [], doors: [], roads: new Int8Array(0), spots: good.map((p, i) => ({ id: `m${i + 1}`, ...p })) };
 }
 
 export function passability(size: Size, heights: Float32Array) {

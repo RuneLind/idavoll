@@ -88,7 +88,7 @@ export class Waves {
   /** the last one that came */
   n = 0;
   readonly doors: At[];
-  /** the cells around each of these, the nearest on foot first: there they stand when they come */
+  /** the cells around each of these, the nearest on foot first: there they stand when they come. On a land with ways in only those with a road through their own, so nobody begins behind the line either */
   private rooms: number[][];
   /** where those on foot were at the last look for the lost */
   was = new Map<number, At>();
@@ -97,7 +97,7 @@ export class Waves {
   constructor(private sim: Sim, readonly ways: Ways, private order: (cmd: Command) => void, private came: (us: Unit[]) => void) {
     const { map } = sim;
     this.doors = doors(map, ways);
-    this.rooms = this.doors.map((d) => { const far = steps(map, cellOf(map, d)); return [...far.keys()].filter((c) => far[c]! >= 0).sort((a, b) => far[a]! - far[b]! || a - b); });
+    this.rooms = this.doors.map((d, k) => { const far = steps(map, cellOf(map, d)); return [...far.keys()].filter((c) => far[c]! >= 0 && (map.roads[c] ?? k) === k).sort((a, b) => far[a]! - far[b]! || a - b); });
   }
 
   /** A wave is held when the next one comes and the commander still lives. */

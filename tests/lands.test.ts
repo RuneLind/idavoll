@@ -21,6 +21,20 @@ const d2 = (a: At, b: At) => Math.hypot(a.x - b.x, a.z - b.z), cell = (m: GameMa
 /** Where one gets to from home when nobody can pass within `r` of these. */
 function around(m: GameMap, shut: At[], r = 135): Uint8Array { const n = m.size.cols, no = m.blocked.slice(); for (let i = 0; i < no.length; i++) if (shut.some((p) => d2(p, { x: ((i % n) + 0.5) * CELL, z: (Math.floor(i / n) + 0.5) * CELL }) < r)) no[i] = 1; return flood(n, no, m.starts[0]!); }
 
+/** For each direction: the ways in that the roads home go through, from where those in a big wave begin. -1: they begin behind the line, -2: none begin at the door. */
+function roads(land: LandName, ways: Ways, seed: number, size: SizeName, n = 21): number[][] {
+  const s = hold(land, ways, seed, "bare", size), { map, nav } = s, w = s.waves!, home = map.starts[0]!, inside = around(map, map.passes), f = nav.field(nav.nearestFree(home.x, home.z)), used = map.doors.map(() => new Set([-2]));
+  w.n = n; s.tick = w.next; w.step();
+  const sent = s.units.filter((u) => u.owner === 1), share = used.flatMap((_, k) => Array<number>(Math.ceil((sent.length - k) / ways)).fill(k)); // one direction after the other
+  sent.forEach((u, i) => {
+    let c = nav.cell(u.x, u.z), way = -1; if (c === cell(map, map.doors[share[i]!]!)) used[share[i]!]!.delete(-2);
+    if (inside[c]) { used[share[i]!]!.add(-1); return; }
+    for (let next = nav.down(f, c); next !== c; next = nav.down(f, c)) { c = next; const at = nav.center(c), p = map.passes.findIndex((q) => d2(q, at) < 125); if (p >= 0) way = p; }
+    used[share[i]!]!.add(way);
+  });
+  return used.map((u) => [...u].sort());
+}
+
 describe.each(every)("%s on a %s map", (land, size) => {
   const all = WAYS.flatMap((ways) => [7, 42, 118 + ways].map((seed) => ({ ways, seed, m: mapOf(seed, size, land, ways) })));
 
@@ -44,6 +58,10 @@ describe.each(every)("%s on a %s map", (land, size) => {
 
   test("lets waves begin far from the base, on free ground inside the map", () => {
     for (const { ways, seed, m } of all) m.doors.forEach((d, i) => expect([ways, seed, m.blocked[cell(m, d)], d2(d, m.starts[0]!) > d2(m.passes[i]!, m.starts[0]!) + 100, Math.min(d.x, d.z, m.size.world - d.x, m.size.world - d.z) >= 150]).toEqual([ways, seed, 0, true, true]));
+  });
+
+  test("gives every direction a way in of its own, for all in a big wave", () => {
+    for (const [ways, seed] of (size === "large" ? [[2, 2], [3, 2], [3, 5]] : [[1, 33], [2, 3], [2, 5], [2, 11], [3, 12]]) as [Ways, number][]) expect([ways, seed, roads(land, ways, seed, size)]).toEqual([ways, seed, [0, 1, 2].slice(0, ways).map((k) => [k])]);
   });
 
   test("is the same each time, and another one for another number", () => {

@@ -102,7 +102,7 @@ Choose "Hold the line" at the top of the start screen, and there is no enemy bas
 
 ![A Fenrir stands among burning buildings after wave 11 has come, and more than a hundred Draugrs follow it](docs/images/hold-wave.jpg)
 
-You also choose where your base lies. Three of the lands are made for this mode, with as many ways into the base as there are directions that waves come from. Cliffs and water stop whoever walks, but no shots and no aircraft. Nine metal spots are behind the line, and the rest are outside, where you have to hold them.
+You also choose where your base lies. Three of the lands are made for this mode, with one way into the base for each direction that waves come from. Cliffs and water stop whoever walks, but no shots and no aircraft. Nine metal spots are behind the line, and the rest are outside, where you have to hold them.
 
 | | Your base lies | |
 |---|---|---|
