@@ -77,7 +77,7 @@ export interface Moment { fell?: number; now?: Economy; short?: Shortage["of"]; 
 export interface Story {
   info: MatchInfo & { started: string; outset?: string; types: Record<string, Partial<TypeInfo>> };
   /** of the map */ size: Size;
-  lines: Line[]; /** it has an end, and could be read to the last line */ whole: boolean; /** in ticks */ length: number; /** none: it has no end */ how?: Of<"end">["how"]; winner?: number; /** as in `Glance` */ waves?: number;
+  lines: Line[]; /** it has an end, and could be read to the last line */ whole: boolean; /** in ticks */ length: number; /** none: it has no end */ how?: Of<"end">["how"]; winner?: number; /** both as in `Glance` */ waves?: number; land?: string;
   sides: Side[]; /** those of the first side come first */ models: Model[]; turns: Turn[]; orders: OrderRow[]; units: Map<number, Life>;
   /** in the order they went. Those that fell with their commander are not here */ losses: Life[];
   tallies: Tally[]; graphs: { times: number[]; values: number[][][]; /** the last numbers are those of the end of the match */ ended: boolean };
@@ -336,7 +336,7 @@ export function tell({ lines, whole }: ReturnType<typeof readLog>): Story {
   models.sort((a, b) => a.side - b.side);
   const tallies = count(s, lines, sides.length);
   return {
-    info, size: s.size, lines, whole, sides, models, units, turns, orders, losses, length: end?.tick ?? lines.reduce((m, l) => Math.max(m, l.tick), 0), how: end?.how, winner: end?.winner ?? over?.winner, ...(info.waves && { waves: lines.reduce((n, l) => (l.e === "wave" ? l.n : n), 0) }),
+    info, size: s.size, lines, whole, sides, models, units, turns, orders, losses, length: end?.tick ?? lines.reduce((m, l) => Math.max(m, l.tick), 0), how: end?.how, winner: end?.winner ?? over?.winner, ...(info.waves && { land: info.waves.land, waves: lines.reduce((n, l) => (l.e === "wave" ? l.n : n), 0) }),
     tallies, graphs: graph(s, lines, sides.length), economy: means(lines, tallies),
   };
 }

@@ -8,7 +8,7 @@ import type { GameMap } from "./map.ts";
 import { INF, type Nav } from "./nav.ts";
 import { gap, type Command, type Sim, type Unit } from "./sim.ts";
 
-/** From how many corners they come. */
+/** From how many directions they come. On an ordinary map those are corners. */
 export const WAYS = [1, 2, 3] as const;
 export type Ways = (typeof WAYS)[number];
 export const isWays = (n: unknown): n is Ways => (WAYS as readonly unknown[]).includes(n);
@@ -23,9 +23,13 @@ const GIANTS = 0.6, HORDE = 0.5, LESS = 0.05, ANTI_AIR = { share: 0.15, from: 3,
 const GROUP = 60, SQUAD = 8, LOOK = 50;
 /** Ticks between two looks for those who are lost, and how far one has to get in that time not to be. */
 const LONG = 200, NOWHERE = 100;
+/** How near the middle of its own way in one has been sent far enough: a little more than half as wide as that is. If all had to get to the middle a big wave would jam there. */
+const THERE = 110;
 
 type At = { x: number; z: number };
 type Some = [DefId, number][];
+/** `queue`: after what they have been told before. `slots`, when empty: all to the same place, and not each to one of its own beside it. */
+type How = { queue?: boolean; slots?: [] };
 const d2 = (a: At, b: At) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export const metalOf = (n: number): number => RULES.base * n ** RULES.grows * RULES.late ** Math.max(0, n - RULES.from);
@@ -73,8 +77,9 @@ function steps({ size: { cols }, blocked }: GameMap, from: number): Int32Array {
 const cellOf = ({ size: { cols } }: GameMap, p: At) => Math.floor(p.z / CELL) * cols + Math.floor(p.x / CELL);
 const middle = ({ size: { cols } }: GameMap, c: number): At => ({ x: ((c % cols) + 0.5) * CELL, z: (Math.floor(c / cols) + 0.5) * CELL });
 
-/** Where they come from: the corner farthest from the base, then the two beside it. Each is the nearest place to that corner from which one can walk to the base. */
+/** Where they come from. A land made for them says so itself. On an ordinary map it is the corner farthest from the base, then the two beside it. Each is the nearest place to that corner from which one can walk to the base. */
 export function doors(map: GameMap, ways: Ways): At[] {
+  if (map.doors.length) return map.doors.slice(0, ways);
   const { world } = map.size, home = map.starts[HOLDS]!, walk = steps(map, cellOf(map, home));
   return [map.starts[SENT]!, { x: world - home.x, z: home.z }, { x: home.x, z: world - home.z }].slice(0, ways).map((corner) => {
     let best = map.starts[SENT]!, least = Infinity;
@@ -87,7 +92,7 @@ export class Waves {
   /** the last one that came */
   n = 0;
   readonly doors: At[];
-  /** the cells around each of these, the nearest on foot first: there they stand when they come */
+  /** the cells around each of these, the nearest on foot first: there they stand when they come. On a land with ways in only those with a road through their own, so nobody begins behind the line either */
   private rooms: number[][];
   /** where those on foot were at the last look for the lost */
   was = new Map<number, At>();
@@ -96,7 +101,7 @@ export class Waves {
   constructor(private sim: Sim, readonly ways: Ways, private order: (cmd: Command) => void, private came: (us: Unit[]) => void) {
     const { map } = sim;
     this.doors = doors(map, ways);
-    this.rooms = this.doors.map((d) => { const far = steps(map, cellOf(map, d)); return [...far.keys()].filter((c) => far[c]! >= 0).sort((a, b) => far[a]! - far[b]! || a - b); });
+    this.rooms = this.doors.map((d, k) => { const far = steps(map, cellOf(map, d)); return [...far.keys()].filter((c) => far[c]! >= 0 && (map.roads[c] ?? k) === k).sort((a, b) => far[a]! - far[b]! || a - b); });
   }
 
   /** A wave is held when the next one comes and the commander still lives. */
@@ -112,6 +117,7 @@ export class Waves {
   /** Call once in every step, before anything moves. */
   step(): void {
     const { sim } = this;
+    this.within();
     if (sim.over) return;
     if (sim.tick >= this.next) this.send();
     else if (sim.tick % LOOK === 0) this.look();
@@ -129,7 +135,9 @@ export class Waves {
         u.heading = u.pheading = u.turret = u.pturret = Math.atan2(home.x - x, home.z - z);
         us.push(u);
       }
-      this.attack(us.filter((u) => u.def.cls === "ground"), home);
+      const walk = us.filter((u) => u.def.cls === "ground"), way = doors.length > 1 ? sim.map.passes[k] : undefined;
+      if (way) this.tell(walk, way, "attackMove", { slots: [] }); // all to the middle: beside it can be a cliff
+      this.attack(walk, home, { queue: !!way });
       // Aircraft do not all go for the commander, or a wave of bombers would end most matches. The buildings farthest out come first.
       const air = us.filter((u) => u.def.cls === "air"), goals = air.length ? this.goals().filter((g) => g.def.cls === "building").sort((a, b) => d2(b, home) - d2(a, home)) : [];
       for (let j = 0; j < air.length; j += SQUAD) this.attack(air.slice(j, j + SQUAD), goals[(j / SQUAD) % Math.max(1, goals.length)] ?? home);
@@ -138,10 +146,23 @@ export class Waves {
     this.came(sent);
   }
 
+  /**
+   * With several directions those on foot are sent to the middle of their own way in first. By another one the base can be only
+   * a little farther, and then a few towers in their own would send them all there. Whoever is near it is done with that,
+   * and so is whoever is behind the line, by whichever way: else one who fights its way in would go back when its target falls.
+   */
+  private within(): void {
+    const { sim } = this, { roads } = sim.map;
+    for (const u of sim.units) {
+      const [o, then] = u.owner === SENT ? u.orders : [];
+      if (then && o?.t === "attackMove" && (roads[sim.nav.cell(u.x, u.z)]! < 0 || d2(u, { x: o.fx!, z: o.fz! }) < THERE)) u.orders.shift();
+    }
+  }
+
   /** What they go for when nothing else is to be done. */
   private goals(): Unit[] { return this.sim.units.filter((u) => u.owner === HOLDS && !u.dead && (u.def.cls === "building" || isCommander(u.def))); }
-  private attack(us: Unit[], at: At): void { this.tell(us, at, "attackMove"); }
-  private tell(us: Unit[], { x, z }: At, t: "attackMove" | "move"): void { for (let i = 0; i < us.length; i += GROUP) this.order({ c: "order", units: us.slice(i, i + GROUP).map((u) => u.id), order: { t, x, z } }); }
+  private attack(us: Unit[], at: At, how: How = {}): void { this.tell(us, at, "attackMove", how); }
+  private tell(us: Unit[], { x, z }: At, t: "attackMove" | "move", how: How = {}): void { for (let i = 0; i < us.length; i += GROUP) this.order({ c: "order", units: us.slice(i, i + GROUP).map((u) => u.id), order: { t, x, z }, ...how }); }
   /** Is there no way on foot? What stands on a building's place walks to the nearest one that is free. */
   private noWay({ x, z }: At, to: At): boolean {
     const { nav } = this.sim, here = nav.cell(x, z), there = nav.nearestFree(to.x, to.z);

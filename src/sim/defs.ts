@@ -48,6 +48,18 @@ export type OutsetName = keyof typeof OUTSETS;
 export const BARE: OutsetName = "bare";
 export const isOutset = (name: unknown): name is OutsetName => typeof name === "string" && Object.hasOwn(OUTSETS, name);
 
+/** What the land is like around a base that is held against waves: see `lands.ts`. `called`: its name in the menu. `lies`: where the base is, for whoever chooses one. `behind`: what is around it, for a model. */
+export const LANDS = {
+  utgard: { called: "Utgard", lies: "behind a mountain ridge", behind: "a mountain ridge" },
+  bifrost: { called: "Bifrost", lies: "behind water, with land bridges", behind: "water" },
+  midgard: { called: "Midgard", lies: "in the middle, inside a ring of mountains", behind: "a ring of mountains" },
+  open: { called: "Open land", lies: "as against an opponent", behind: "" },
+};
+export type LandName = keyof typeof LANDS;
+/** An ordinary map. What whoever says nothing of it means, as with `USUAL`. */
+export const OPEN = "open" satisfies LandName;
+export const isLand = (name: unknown): name is LandName => typeof name === "string" && Object.hasOwn(LANDS, name);
+
 export type DefId =
   | "commander" | "commander_2" | "engineer" | "scout" | "raider" | "tank" | "artillery" | "flak" | "mobile_radar" | "heavy_tank" | "sniper" | "engineer_2" | "armed_engineer" | "heavy_flak" | "jotun" | "fenrir" | "draugr"
   | "fighter" | "bomber" | "heavy_fighter" | "heavy_bomber"

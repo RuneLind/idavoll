@@ -210,16 +210,16 @@ describe("its recording", () => {
 
   test("says that it was against waves, what came in each and where, and none of their orders", () => {
     const [head, ...rest] = lines() as [Extract<Line, { e: "match" }>, ...Line[]], came = rest.filter((l) => l.e === "wave");
-    expect([head.waves, head.players.map((p) => p.who)]).toEqual([{ ways: 2 }, ["script", "waves"]]);
+    expect([head.waves, head.players.map((p) => p.who)]).toEqual([{ ways: 2, land: "open" }, ["script", "waves"]]);
     expect(came.map((l) => [l.tick, l.n, l.side, l.units.length])).toEqual([1, 2, 3].map((n) => [RULES.first + (n - 1) * RULES.every, n, 1, sum(bring(n))]));
     expect(rest.some((l) => l.e === "command" && l.side === 1)).toBe(false);
   });
 
   test("of a match with two bases has nothing of this", () => { const { rec } = play(4, 50, true); expect(text(rec!)).not.toContain('"waves"'); });
 
-  test("from a number of corners this game does not have is refused", () => {
-    expect([waysOf({}), waysOf({ waves: { ways: 3 } })]).toEqual([undefined, 3]); expect(() => waysOf({ waves: { ways: 4 } })).toThrow("waves came from 4 corners");
-    const [head, ...rest] = lines(); expect(() => playAgain([{ ...head, waves: { ways: 9 } } as Line, ...rest])).toThrow("9 corners");
+  test("from a number of directions this game does not have is refused", () => {
+    expect([waysOf({}), waysOf({ waves: { ways: 3 } })]).toEqual([undefined, 3]); expect(() => waysOf({ waves: { ways: 4 } })).toThrow("waves came from 4 directions");
+    const [head, ...rest] = lines(); expect(() => playAgain([{ ...head, waves: { ways: 9 } } as Line, ...rest])).toThrow("9 directions");
   });
 
   test("tells its reader how many came, and of a unit with which", () => {
@@ -264,7 +264,7 @@ describe("the page", () => {
   let kept: Map<string, string>;
   beforeEach(() => { kept = new Map(); Object.defineProperty(g, "localStorage", { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) } }); });
   afterEach(() => { if (was) Object.defineProperty(g, "localStorage", was); else delete g.localStorage; });
-  const kind: Kind = { seed: 7, size: "normal", outset: "economy", ways: 1 };
+  const kind: Kind = { seed: 7, size: "normal", land: "open", outset: "economy", ways: 1 };
 
   test("counts down to the next wave and says what it brings", () => {
     const s = hold(); expect(ahead(s)).toEqual({ when: "Wave 1 in 3:00", what: counted(bring(1)), soon: false });
@@ -300,9 +300,10 @@ describe("the page", () => {
     expect(await read("README.md")).toContain(`${giants(10).fenrir} Fenrir in wave 10 and ${giants(20).jotun} Jotuns in wave 20`); expect(await read("README.md")).toContain(" bring aircraft, for almost half their metal."); expect(await read("src/main.ts")).toContain(", each worth more than the last."); expect(buildBrief(hold(), 0, "")).toContain("Waves 5, 15, 25 and so on bring aircraft as well, ");
   });
 
-  test("keeps the best for each map, size, start and number of corners, and never a worse one", () => {
+  test("keeps the best for each map, size, start and number of directions, and never a worse one", () => {
     expect([bestOf(kind), keep(kind, 4), keep(kind, 9), keep(kind, 6), bestOf(kind)]).toEqual([undefined, undefined, 4, 9, 9]);
-    for (const other of [{ seed: 8 }, { size: "large" }, { outset: "bare" }, { ways: 2 }] as Partial<Kind>[]) expect(bestOf({ ...kind, ...other })).toBeUndefined();
+    for (const other of [{ seed: 8 }, { size: "large" }, { land: "utgard" }, { outset: "bare" }, { ways: 2 }] as Partial<Kind>[]) expect(bestOf({ ...kind, ...other })).toBeUndefined();
+    expect([...kept]).toEqual([["idavoll.best", '{"map7 economy 1":9}']]); // the name it had before there were lands
     kept.set("idavoll.best", '{"map7 economy 1":"many"}'); expect(bestOf(kind)).toBeUndefined();
   });
 
@@ -313,21 +314,24 @@ describe("the page", () => {
     left(k, new Sim(7, [{ name: "A" }, { name: "B" }])); expect(bestOf(k)).toBe(19);
     const main = await Bun.file(new URL("../src/main.ts", import.meta.url)).text(); expect(main).toContain("  stop(): void { if (this.ctl.side >= 0) left(kindOf(this.s), this.sim); "); // not for who watches a script or a model
     expect(main).toContain('\nif (!isMode(setup.mode)) setup.mode = "duel";\nsetup.hold = mendHold(setup.hold, HOLD);\n');
+    // The land that was chosen is the one in the preview, the match, the best score and the recording.
+    for (const way of ["m = mapOf(setup.seed, setup.size, holding() ? setup.hold.land : OPEN, setup.hold.ways)", "hold ? s.hold.ways : undefined, s.hold.land);", "size: s.size, land: s.hold.land, outset: startOf(s), ways: s.hold.ways });", "size: this.sim.map.size.name, land: this.sim.map.land, players: ["]) expect(main).toContain(way);
   });
 
   test("starts with what is missing from an old or broken choice as it is for somebody new", () => {
-    const usual: Hold = { side: { who: "you", level: "normal", model: "m", effort: "low", style: "", gap: 5 }, ways: 1, outset: "economy" };
+    const usual: Hold = { side: { who: "you", level: "normal", model: "m", effort: "low", style: "", gap: 5 }, land: "utgard", ways: 1, outset: "economy" };
     for (const v of [null, undefined, "x", 3, [], {}]) expect(mendHold(v, usual)).toEqual(usual);
     expect(mendHold({ ways: 2, outset: "bare" }, usual)).toEqual({ ...usual, ways: 2, outset: "bare" });
-    expect(mendHold({ side: null, ways: 4, outset: "huge" }, usual)).toEqual(usual); expect(mendHold({ side: { who: "script", level: "hard" }, ways: 3, outset: "big" }, usual)).toEqual({ side: { ...usual.side, who: "script", level: "hard" }, ways: 3, outset: "big" });
+    expect(mendHold({ side: null, ways: 4, outset: "huge" }, usual)).toEqual(usual); expect(mendHold({ side: { who: "script", level: "hard" }, ways: 3, outset: "big" }, usual)).toEqual({ side: { ...usual.side, who: "script", level: "hard" }, land: "utgard", ways: 3, outset: "big" });
     expect(["duel", "waves", "zzz", undefined, null].map(isMode)).toEqual([true, true, false, false, false]);
   });
 
   test("says at the end how many were held, and if that is the best", () => {
     const s = hold(); s.waves!.n = 10; s.tick = 7540;
-    expect(score(s, "You", true)).toEqual({ title: "You held 9 waves", text: "Your commander fell in wave 10, after 12:34. It is your first score at this map with this start and one corner.", best: true });
+    expect(score(s, "You", true)).toEqual({ title: "You held 9 waves", text: "Your commander fell in wave 10, after 12:34. It is your first score at this map with this start and one direction.", best: true });
     expect([score(s, "You", true, 7), score(s, "You", true, 9), score(s, "You", true, 12)].map((r) => [r.text.split(". ").slice(1).join(". "), r.best])).toEqual([["That is your best here. It was 7 before.", true], ["That is as many as your best here.", false], ["Your best here is 12.", false]]);
-    expect(([2, 3] as const).map((ways) => { const v = hold(ways); v.waves!.n = 3; return score(v, "You", true).text.split(". ")[1]; })).toEqual(["It is your first score at this map with this start and two corners.", "It is your first score at this map with this start and three corners."]);
+    expect(([2, 3] as const).map((ways) => { const v = hold(ways); v.waves!.n = 3; return score(v, "You", true).text.split(". ")[1]; })).toEqual(["It is your first score at this map with this start and two directions.", "It is your first score at this map with this start and three directions."]);
+    expect(score(new Sim(7, [{ name: "You" }, { name: "W" }], undefined, "economy", 1, "utgard"), "You", true).text).toEndWith("It is your first score at this map with this land, start and one direction.");
     expect(score(s, "Script AI (hard)", false)).toEqual({ title: "Script AI (hard) held 9 waves", text: "Script AI (hard)'s commander fell in wave 10, after 12:34.", best: false });
     s.waves!.n = 0; expect(score(s, "You", true, 3)).toMatchObject({ title: "You held 0 waves", best: false }); expect(score(s, "You", true, 3).text).toStartWith("Your commander fell before the first wave");
   });

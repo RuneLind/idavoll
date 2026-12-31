@@ -3,7 +3,7 @@ import { appendFileSync, closeSync, existsSync, fstatSync, ftruncateSync, mkdirS
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import type { Trail } from "./bytes.ts";
-import { USUAL, type SizeName } from "../sim/defs.ts";
+import { USUAL, type LandName, type SizeName } from "../sim/defs.ts";
 import { mapTag } from "./log.ts";
 import type { Recorder } from "./recorder.ts";
 
@@ -35,9 +35,9 @@ export class Folder {
     if (ending) this.finish();
   }
   /** A new one. Its name is made here, and of a name from outside only letters, digits, dots and dashes are left. */
-  static make(seed: number, players: string[], under = RECORDINGS, now = new Date(), key = "", size: SizeName = USUAL): Folder {
+  static make(seed: number, players: string[], under = RECORDINGS, now = new Date(), key = "", size: SizeName = USUAL, land?: LandName): Folder {
     const plain = (s: string) => s.toLowerCase().replace(/^claude-/, "").replace(/[^a-z0-9.]+/g, "-").replace(/^[-.]+|[-.]+$/g, "").slice(0, 30) || "nobody";
-    const name = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}_${two(now.getHours())}-${two(now.getMinutes())}-${two(now.getSeconds())}_${mapTag(seed, size)}_${players.slice(0, 2).map(plain).join("_vs_")}`;
+    const name = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}_${two(now.getHours())}-${two(now.getMinutes())}-${two(now.getSeconds())}_${mapTag(seed, size, land)}_${players.slice(0, 2).map(plain).join("_vs_")}`;
     mkdirSync(under, { recursive: true });
     for (let n = 1; ; n++) {
       const path = join(under, n > 1 ? `${name}_${n}` : name);

@@ -1,4 +1,4 @@
-import { CELL, HSTEP, SIZES, USUAL, type Size, type SizeName } from "./defs.ts";
+import { CELL, HSTEP, OPEN, SIZES, USUAL, type LandName, type Size, type SizeName } from "./defs.ts";
 import { Rng, makeNoise } from "./rng.ts";
 
 export const SEA = 0;
@@ -14,14 +14,23 @@ export interface GameMap {
   blocked: Uint8Array;
   water: Uint8Array;
   spots: MetalSpot[];
+  /** of the first side and the second, or on a land made for waves of the one base and where the first of them come in */
   starts: { x: number; z: number }[];
+  land: LandName;
+  /** what the first base has before it, about half the map away: the middle of the map, or whatever is beyond the first way in */
+  front: { x: number; z: number };
+  /** the ways into the base and where the waves for each come in. None on an ordinary map, where nobody planned any */
+  passes: { x: number; z: number }[];
+  doors: { x: number; z: number }[];
+  /** for each cell one can stand on: which of the ways in the road from there to the base goes through, or -1 for none. Empty on an ordinary map */
+  roads: Int8Array;
 }
 
-const smooth = (a: number, b: number, v: number) => {
+export const smooth = (a: number, b: number, v: number) => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
-const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 export function heightAt(m: Pick<GameMap, "size" | "heights">, x: number, z: number): number {
   const { grid } = m.size, fx = Math.min(grid - 0.001, Math.max(0, x / HSTEP));
@@ -29,6 +38,25 @@ export function heightAt(m: Pick<GameMap, "size" | "heights">, x: number, z: num
   const xi = fx | 0, zi = fz | 0, u = fx - xi, v = fz - zi, W = grid + 1;
   const h = m.heights, i = zi * W + xi;
   return mix(mix(h[i]!, h[i + 1]!, u), mix(h[i + W]!, h[i + W + 1]!, u), v);
+}
+
+/** Evens the land out around a place, all the way within `inner` and less and less up to `outer`. */
+export function flatten({ size, heights }: Pick<GameMap, "size" | "heights">, { x: cx, z: cz }: { x: number; z: number }, inner: number, outer: number, minH: number): void {
+  const { grid } = size, W = grid + 1, target = Math.max(minH, heightAt({ size, heights }, cx, cz));
+  const i0 = Math.max(0, Math.floor((cx - outer) / HSTEP)), i1 = Math.min(grid, Math.ceil((cx + outer) / HSTEP));
+  const j0 = Math.max(0, Math.floor((cz - outer) / HSTEP)), j1 = Math.min(grid, Math.ceil((cz + outer) / HSTEP));
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++) {
+      const d = Math.hypot(i * HSTEP - cx, j * HSTEP - cz);
+      const k = 1 - smooth(inner, outer, d);
+      if (k > 0) heights[j * W + i] = mix(heights[j * W + i]!, target, k);
+    }
+}
+/** Is there room for an extractor and a way around it? `reach` has a 1 where one can walk. */
+export function roomAt(cols: number, reach: Uint8Array, p: { x: number; z: number }): boolean {
+  const c = Math.floor(p.x / CELL), r = Math.floor(p.z / CELL);
+  for (let dz = -2; dz <= 1; dz++) for (let dx = -2; dx <= 1; dx++) if (!reach[(r + dz) * cols + c + dx]) return false;
+  return true;
 }
 
 /**
@@ -79,18 +107,7 @@ function tryMap(seed: number, size: Size, attempt: number): GameMap | null {
   for (let j = 0; j < W; j++)
     for (let i = 0; i < W; i++) heights[j * W + i] = shape(i * HSTEP, j * HSTEP);
 
-  const flatten = (cx: number, cz: number, inner: number, outer: number, minH: number) => {
-    const target = Math.max(minH, heightAt({ size, heights }, cx, cz));
-    const i0 = Math.max(0, Math.floor((cx - outer) / HSTEP)), i1 = Math.min(grid, Math.ceil((cx + outer) / HSTEP));
-    const j0 = Math.max(0, Math.floor((cz - outer) / HSTEP)), j1 = Math.min(grid, Math.ceil((cz + outer) / HSTEP));
-    for (let j = j0; j <= j1; j++)
-      for (let i = i0; i <= i1; i++) {
-        const d = Math.hypot(i * HSTEP - cx, j * HSTEP - cz);
-        const k = 1 - smooth(inner, outer, d);
-        if (k > 0) heights[j * W + i] = mix(heights[j * W + i]!, target, k);
-      }
-  };
-  for (const s of starts) flatten(s.x, s.z, 170, 330, 14);
+  for (const s of starts) flatten({ size, heights }, s, 170, 330, 14);
 
   // metal: three next to each start, the rest in mirrored pairs
   const pts: { x: number; z: number }[] = [];
@@ -111,17 +128,13 @@ function tryMap(seed: number, size: Size, attempt: number): GameMap | null {
     if (pts.some((p) => Math.hypot(p.x - x, p.z - z) < 175)) continue;
     addPair(x, z);
   }
-  for (const p of pts.slice(6)) flatten(p.x, p.z, 26, 62, 6);
+  for (const p of pts.slice(6)) flatten({ size, heights }, p, 26, 62, 6);
 
   const { blocked, water } = passability(size, heights);
   const reach = flood(cols, blocked, starts[0]!);
   const cellOf = (p: { x: number; z: number }) => Math.floor(p.z / CELL) * cols + Math.floor(p.x / CELL);
   if (!reach[cellOf(starts[1]!)]) return null;
-  const ok = (p: { x: number; z: number }) => {
-    const c = Math.floor(p.x / CELL), r = Math.floor(p.z / CELL);
-    for (let dz = -2; dz <= 1; dz++) for (let dx = -2; dx <= 1; dx++) if (!reach[(r + dz) * cols + c + dx]) return false;
-    return true;
-  };
+  const ok = (p: { x: number; z: number }) => roomAt(cols, reach, p);
   const good: { x: number; z: number }[] = [];
   for (let i = 0; i < pts.length; i += 2) if (ok(pts[i]!) && ok(pts[i + 1]!)) good.push(pts[i]!, pts[i + 1]!);
   if (good.length < 18 || !pts.slice(0, 6).every((p) => good.includes(p))) return null;
@@ -129,10 +142,10 @@ function tryMap(seed: number, size: Size, attempt: number): GameMap | null {
   for (const v of reach) open += v;
   if (open < cols * cols * 0.42) return null;
 
-  return { seed, size, heights, blocked, water, starts, spots: good.map((p, i) => ({ id: `m${i + 1}`, ...p })) };
+  return { seed, size, heights, blocked, water, starts, land: OPEN, front: { x: world / 2, z: world / 2 }, passes: [], doors: [], roads: new Int8Array(0), spots: good.map((p, i) => ({ id: `m${i + 1}`, ...p })) };
 }
 
-function passability(size: Size, heights: Float32Array) {
+export function passability(size: Size, heights: Float32Array) {
   const { cols } = size;
   const blocked = new Uint8Array(cols * cols), water = new Uint8Array(cols * cols);
   const H = { size, heights };
@@ -152,7 +165,7 @@ function passability(size: Size, heights: Float32Array) {
   return { blocked, water };
 }
 
-function flood(cols: number, blocked: Uint8Array, from: { x: number; z: number }): Uint8Array {
+export function flood(cols: number, blocked: Uint8Array, from: { x: number; z: number }): Uint8Array {
   const seen = new Uint8Array(cols * cols);
   const start = Math.floor(from.z / CELL) * cols + Math.floor(from.x / CELL);
   const q = [start];

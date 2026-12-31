@@ -11,8 +11,8 @@ import { pack } from "./record/pack.ts";
 import { Recorder } from "./record/recorder.ts";
 import { Shelf } from "./record/shelf.ts";
 import { Scene3D, TEAM, prepare } from "./render/scene.ts";
-import { BARE, OUTSETS, SIZES, TICK, USUAL, isOutset, isSize, type OutsetName, type SizeName } from "./sim/defs.ts";
-import { generateMap } from "./sim/map.ts";
+import { BARE, LANDS, OPEN, OUTSETS, SIZES, TICK, USUAL, isOutset, isSize, type LandName, type OutsetName, type SizeName } from "./sim/defs.ts";
+import { mapOf } from "./sim/lands.ts";
 import { Sim } from "./sim/sim.ts";
 import { WAYS, doors, type Ways } from "./sim/waves.ts";
 import { Shown, clock, waitsFor } from "./ui/clock.ts";
@@ -40,14 +40,14 @@ const prefs = load<WheelPrefs & SoundPrefs & { routes: boolean }>("prefs", { rou
 const sound = new Sound(prefs);
 const shown = new Shown(document);
 const side = (who: Who): Side => ({ who, level: "normal", model: "claude-opus-5-6", effort: "low", style: "", gap: 5 });
-const HOLD: Hold = { side: side("you"), ways: 1, outset: "economy" };
+const HOLD: Hold = { side: side("you"), land: "utgard", ways: 1, outset: "economy" };
 const setup: Setup = load("setup", { mode: "duel", sides: [side("you"), side("llm")], hold: HOLD, seed: 7, size: USUAL, outset: BARE, wait: false } as Setup);
 if (!isSize(setup.size)) setup.size = USUAL; // of another version of the game
 if (!isOutset(setup.outset)) setup.outset = BARE;
 if (!isMode(setup.mode)) setup.mode = "duel";
 setup.hold = mendHold(setup.hold, HOLD);
 /** Is it against waves? Then only one side is chosen. */
-const holding = (s: Setup = setup) => s.mode === "waves", sidesOf = (s: Setup = setup) => (holding(s) ? [s.hold.side] : s.sides), startOf = (s: Setup = setup) => (holding(s) ? s.hold : s).outset, kindOf = (s: Setup = setup): Kind => ({ seed: s.seed, size: s.size, outset: startOf(s), ways: s.hold.ways });
+const holding = (s: Setup = setup) => s.mode === "waves", sidesOf = (s: Setup = setup) => (holding(s) ? [s.hold.side] : s.sides), startOf = (s: Setup = setup) => (holding(s) ? s.hold : s).outset, kindOf = (s: Setup = setup): Kind => ({ seed: s.seed, size: s.size, land: s.hold.land, outset: startOf(s), ways: s.hold.ways });
 let llm: { provider: string | null; models: string[]; efforts: string[] } = { provider: null, models: [], efforts: [] };
 let served = true; // false on a static host such as GitHub Pages, where nothing can run an LLM
 let match: Match | null = null;
@@ -73,7 +73,7 @@ function sidesForm(): void {
     };
     if (!s) { // the waves, which nobody plays
       const best = bestOf(kindOf());
-      return box.replaceChildren(el("h2", { textContent: THE_WAVES }), pick("They come from", String(setup.hold.ways), WAYS.map((n) => [String(n), ["One corner", "Two corners", "Three corners"][n - 1]!]), (v) => { setup.hold.ways = Number(v) as Ways; preview(); }),
+      return box.replaceChildren(el("h2", { textContent: THE_WAVES }), pick("Your base lies", setup.hold.land, Object.entries(LANDS).map(([k, l]) => [k, `${l.called}: ${l.lies}`]), (v) => { setup.hold.land = v as LandName; preview(); }), pick("They come from", String(setup.hold.ways), WAYS.map((n) => [String(n), ["One direction", "Two directions", "Three directions"][n - 1]!]), (v) => { setup.hold.ways = Number(v) as Ways; preview(); }),
         el("p", { textContent: "The first comes after three minutes, and then one every minute, each worth more than the last. Waves 5, 15 and 25 bring aircraft too, and every tenth brings giants. There is no enemy base. It is over when your commander falls." }),
         el("p", { className: "best", textContent: best === undefined ? "" : `Your best with these choices: ${waves(best)}` }));
     }
@@ -95,7 +95,7 @@ function changed(): void { save("setup", setup); sidesForm(); }
 keepFoot($("menu"), $("foot"));
 
 function preview(): void {
-  const cv = $<HTMLCanvasElement>("preview"), c = cv.getContext("2d")!, m = generateMap(setup.seed, setup.size), k = 512 / m.size.world;
+  const cv = $<HTMLCanvasElement>("preview"), c = cv.getContext("2d")!, m = mapOf(setup.seed, setup.size, holding() ? setup.hold.land : OPEN, setup.hold.ways), k = 512 / m.size.world;
   drawMap(c, m, 512);
   c.fillStyle = "#e7d08c"; c.strokeStyle = "#0c1115"; c.lineWidth = 2;
   for (const s of m.spots) { c.beginPath(); c.arc(s.x * k, s.z * k, 4.5, 0, 7); c.fill(); c.stroke(); }
@@ -146,13 +146,13 @@ class Match {
     const old = $("world"), canvas = old.cloneNode() as HTMLCanvasElement;
     old.replaceWith(canvas);
     const sides = sidesOf(s), hold = holding(s), names = [...sides.map((p) => nameOf(p, models())), ...(hold ? [THE_WAVES] : [])], me = sides.findIndex((p) => p.who === "you"), generals = me < 0 ? [] : generalsIn(sides[me]!, models());
-    this.sim = new Sim(s.seed, names.map((name, i) => ({ name, incomeMul: sides[i]?.who === "script" ? levelIncome(sides[i].level) : 1 })), s.size, startOf(s), hold ? s.hold.ways : undefined);
+    this.sim = new Sim(s.seed, names.map((name, i) => ({ name, incomeMul: sides[i]?.who === "script" ? levelIncome(sides[i].level) : 1 })), s.size, startOf(s), hold ? s.hold.ways : undefined, s.hold.land);
     this.history = new History(this.sim);
     this.rec = new Recorder(this.sim, {
       version: VERSION, seed: s.seed, wait: s.wait,
       players: this.sim.players.map(({ name, incomeMul }, i) => ({ name, incomeMul, ...(sides[i] ? playedBy(sides[i], models()) : { who: "waves" }) })),
     });
-    shelf.begin(this.rec, { seed: s.seed, size: this.sim.map.size.name, players: [...sides.map((p) => folderOf(p, models())), ...(hold ? ["waves"] : [])] }, served);
+    shelf.begin(this.rec, { seed: s.seed, size: this.sim.map.size.name, land: this.sim.map.land, players: [...sides.map((p) => folderOf(p, models())), ...(hold ? ["waves"] : [])] }, served);
     sides.forEach((p, i) => {
       if (p.who === "script") this.scripts.push(new SkirmishAI(this.sim, i, p.level));
       if (p.who === "llm") this.models.push(new ModelSide(this.sim, i, setupOf(p, models(), s.wait), this.rec));
@@ -248,7 +248,7 @@ function start(): void {
 async function saveRecording(): Promise<void> {
   const kept = shelf.offer;
   if (!kept) return;
-  const a = el("a", { href: URL.createObjectURL(new Blob([await pack(kept.rec)])), download: `idavoll-${mapTag(kept.who.seed, kept.who.size)}-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-")}.idavoll` }) as HTMLAnchorElement;
+  const a = el("a", { href: URL.createObjectURL(new Blob([await pack(kept.rec)])), download: `idavoll-${mapTag(kept.who.seed, kept.who.size, kept.who.land)}-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-")}.idavoll` }) as HTMLAnchorElement;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }

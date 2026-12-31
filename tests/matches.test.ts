@@ -499,6 +499,12 @@ describe("the size of the map", () => {
     expect(said(p, ".date")).toEqual(["5 Dec 2026, 21:14"]);
   });
 
+  test("is followed by the land, when that was one made for waves, in all three places", async () => {
+    const p = await served(with_({ size: "large", land: "utgard", waves: 3 }), with_({ waves: 3 })), q = await page(); expect(said(p)).toEqual(["Map 7 (large, Utgard)", "Map 7"]);
+    await p.open(0, jsonl([{ ...HEAD, waves: { ways: 1, land: "midgard" } }, END])); expect(p.facts()).toContain(" · map 3 (Midgard) · ");
+    await q.reply({ left: 0, matches: ["map7-bifrost", "map7-large-bifrost"].map((map) => ({ name: `2026-12-31_10-34-18_${map}_you_vs_waves`, state: "unreadable" })) }); expect(said(q)).toEqual(["Map 7 (Bifrost)", "Map 7 (large, Bifrost)"]);
+  });
+
   test("also when a size has more than small letters in its name", async () => {
     const p = await page();
     await p.reply({ left: 0, matches: ["nosuch2", "no-such", "noSuch"].map((size) => ({ name: `2026-12-05_21-14-03_map7-${size}_opus-5-6_vs_hard`, state: "unreadable" })) });

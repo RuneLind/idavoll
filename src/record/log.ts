@@ -6,7 +6,7 @@
  * `tick` is a tenth of a second of the match. What is ordered at a tick is ordered after that step and before the next.
  * An answer has the tick when it came: a tick per 100 ms after its report, but for pauses and other speeds in the browser.
  */
-import { BARE, OUTSETS, SIZES, USUAL, isOutset, isSize, type DefId, type OutsetName, type Size, type SizeName, type UnitDef } from "../sim/defs.ts";
+import { BARE, LANDS, OPEN, OUTSETS, SIZES, USUAL, isLand, isOutset, isSize, type DefId, type LandName, type OutsetName, type Size, type SizeName, type UnitDef } from "../sim/defs.ts";
 import type { Command, From, Player } from "../sim/sim.ts";
 import { WAYS, isWays, type Ways } from "../sim/waves.ts";
 import type { Outcome } from "../llm/commander.ts";
@@ -39,7 +39,7 @@ export interface Economy {
   stats: Player["stats"];
 }
 type Entry =
-  | { e: "match"; format: number; /** when it began */ started: string; /** of the map. None: the usual one, as in logs from before there was a choice. One this game does not have is refused by `sizeOf` */ size?: string; /** what the sides had at the start. None: only their commanders */ outset?: string; /** the first side holds its base against waves from so many corners. None: two sides with a base each */ waves?: { ways: number }; types: Record<DefId, TypeInfo> } & MatchInfo
+  | { e: "match"; format: number; /** when it began */ started: string; /** of the map. None: the usual one, as in logs from before there was a choice. One this game does not have is refused by `sizeOf` */ size?: string; /** what the sides had at the start. None: only their commanders */ outset?: string; /** the first side holds its base against waves from so many directions, on a land with this name. None: two sides with a base each. No land: an ordinary map */ waves?: { ways: number; land?: string }; types: Record<DefId, TypeInfo> } & MatchInfo
   // orders, from anyone. `refused`: why. `took`: who has the order, when that is not all of them. `from`: the turn of a model, and the place of the order in its answer, or the rule of the game that gave it for a general. Between the commands of one answer there can be others, by a rule, a person or another model
   | { e: "command"; side: number; cmd: Command; refused?: string; took?: number[]; from?: From }
   // a model. Each counts its own turns, so several of a side can have the same number
@@ -106,7 +106,7 @@ const ORDERS: Record<string, Is> = { order: has({ units: all(num), order }), sto
 const of = (all: Record<string, Is>, kind: string): Is | undefined => (Object.hasOwn(all, kind) ? all[kind] : undefined);
 /** What each kind of line must have. Only what the page of recorded matches needs, as the first recordings knew less of a type, and later ones can have more kinds. */
 const NEEDS: Record<string, Is> = {
-  match: has({ started: text, version: text, seed: id, size: maybe(text), outset: maybe(text), waves: maybe(has({ ways: num })), types: each(has({ name: maybe(text), metal: maybe(num) })), players: all(has({ name: text, who: oneOf("person", "script", "model", "waves"), level: maybe(text), model: maybe(text), effort: maybe(text), gap: known, style: maybe(text), generals: maybe(all(has({ role: text, name: text, model: text, effort: maybe(text) }))) }), 2) }),
+  match: has({ started: text, version: text, seed: id, size: maybe(text), outset: maybe(text), waves: maybe(has({ ways: num, land: maybe(text) })), types: each(has({ name: maybe(text), metal: maybe(num) })), players: all(has({ name: text, who: oneOf("person", "script", "model", "waves"), level: maybe(text), model: maybe(text), effort: maybe(text), gap: known, style: maybe(text), generals: maybe(all(has({ role: text, name: text, model: text, effort: maybe(text) }))) }), 2) }),
   command: has({ side, cmd: (v) => has({ c: text })(v) && !!of(ORDERS, (v as { c: string }).c)?.(v), refused: maybe(text), took: maybe(all(num)), from: maybe((v) => has({ role: maybe(text) })(v) && (has({ rule: text })(v) || has({ turn: num, order: num })(v))) }),
   brief: has({ ...seat, text }), said: has({ to: side, text, role: maybe(text), by: maybe(text), n: maybe(num) }), words: has({ ...turn, tell: reached, callOff: reached }), settled: has({ side, role: text, n: num, how: text }), conversation: has({ ...turn, why: text }), report: has({ ...turn, text }), unused: has({ ...turn, why: text }), answer: has({ ...turn, ...took, text }), failed: has({ ...seat, turn: maybe(num), why: text, ...took }),
   orders: has({ ...turn, orders: all((v) => has({ got: oneOf("taken", "part", "refused", "too many", "unreadable"), why: maybe(text) })(v) && ((v as Fate).got === "unreadable" || each(plain)((v as Fate).order))) }),
@@ -130,17 +130,28 @@ export function outsetOf({ outset = BARE }: { outset?: string }): OutsetName {
   if (!isOutset(outset)) throw new Error(`the sides began with “${outset.slice(0, 30)}”, which this version of the game does not have`);
   return outset;
 }
-/** From how many corners waves came, or nothing when it was side against side. Throws like `outsetOf`. */
+/** From how many directions waves came, or nothing when it was side against side. Throws like `outsetOf`. */
 export function waysOf({ waves }: { waves?: { ways: number } }): Ways | undefined {
-  if (waves && !isWays(waves.ways)) throw new Error(`waves came from ${waves.ways} corners, and this version of the game has ${WAYS[0]} to ${WAYS.at(-1)}`);
+  if (waves && !isWays(waves.ways)) throw new Error(`waves came from ${waves.ways} directions, and this version of the game has ${WAYS[0]} to ${WAYS.at(-1)}`);
   return waves?.ways as Ways | undefined;
+}
+/** What the land around the base was like. Throws like `outsetOf`. */
+export function landOf({ waves }: { waves?: { land?: string } }): LandName {
+  const land = waves?.land ?? OPEN;
+  if (!isLand(land)) throw new Error(`the land was “${land.slice(0, 30)}”, which this version of the game does not have`);
+  return land;
 }
 /** The same for whoever reads about the match, or nothing when it was only the commanders. */
 export const outsetCalled = (outset: string = BARE): string => (outset === BARE ? "" : `began with a ${isOutset(outset) ? OUTSETS[outset].called.toLowerCase() : outset.slice(0, 30)}`);
-/** "map 7", or "map 7 (large)": the same number is another land in another size. */
-export const mapCalled = (seed: number | null | undefined, size: string = USUAL): string => `map ${seed ?? "not known"}${size === USUAL ? "" : ` (${isSize(size) ? SIZES[size].called.toLowerCase() : size.slice(0, 30)})`}`;
-/** The same in the name of a folder or a file: "map7", or "map7-large". */
-export const mapTag = (seed: number, size: SizeName): string => `map${Math.trunc(seed)}${size === USUAL ? "" : `-${size}`}`;
+/** "map 7", "map 7 (large)" or "map 7 (large, Utgard)": the same number is another map in another size and on another land. */
+export function mapCalled(seed: number | null | undefined, size: string = USUAL, land: string = OPEN): string {
+  const more = [size !== USUAL && (isSize(size) ? SIZES[size].called.toLowerCase() : size.slice(0, 30)), land !== OPEN && (isLand(land) ? LANDS[land].called : land.slice(0, 30))].filter(Boolean);
+  return `map ${seed ?? "not known"}${more.length ? ` (${more.join(", ")})` : ""}`;
+}
+/** The same in the name of a folder or a file: "map7", "map7-large" or "map7-large-utgard". */
+export const mapTag = (seed: number, size: SizeName, land: LandName = OPEN): string => [`map${Math.trunc(seed)}`, ...(size === USUAL ? [] : [size]), ...(land === OPEN ? [] : [land])].join("-");
+/** What `mapTag` put after the number. */
+export function untag(tag = ""): { size?: string; land?: string } { const at = tag.lastIndexOf("-"), last = tag.slice(at + 1); return isLand(last) ? { size: tag.slice(0, Math.max(0, at)) || undefined, land: last } : { size: tag || undefined }; }
 
 /** Ticks from one `economy` to the next. */
 const EVERY = 10;
