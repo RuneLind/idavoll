@@ -314,6 +314,8 @@ describe("the page", () => {
     left(k, new Sim(7, [{ name: "A" }, { name: "B" }])); expect(bestOf(k)).toBe(19);
     const main = await Bun.file(new URL("../src/main.ts", import.meta.url)).text(); expect(main).toContain("  stop(): void { if (this.ctl.side >= 0) left(kindOf(this.s), this.sim); "); // not for who watches a script or a model
     expect(main).toContain('\nif (!isMode(setup.mode)) setup.mode = "duel";\nsetup.hold = mendHold(setup.hold, HOLD);\n');
+    // The land that was chosen is the one in the preview, the match, the best score and the recording.
+    for (const way of ["m = mapOf(setup.seed, setup.size, holding() ? setup.hold.land : OPEN, setup.hold.ways)", "hold ? s.hold.ways : undefined, s.hold.land);", "size: s.size, land: s.hold.land, outset: startOf(s), ways: s.hold.ways });", "size: this.sim.map.size.name, land: this.sim.map.land, players: ["]) expect(main).toContain(way);
   });
 
   test("starts with what is missing from an old or broken choice as it is for somebody new", () => {

@@ -153,6 +153,15 @@ describe("the page", () => {
     expect([kept(dir, "log.jsonl") === `${long}end`, kept(dir, "drawing.bin")]).toEqual([true, "123456"]);
   });
 
+  test("tells which land the match is on, for the name of its folder", async () => {
+    const names: string[] = [];
+    for (const land of [undefined, "open", "utgard"] as const) {
+      const dir = place(), to = new Recordings(dir), { rec, add } = growing(); globalThis.fetch = (async (url: string, init: RequestInit) => serve(to, url, init)) as unknown as typeof fetch;
+      const s = new Sender(rec, { seed: 7, size: "normal", land, players: ["A", "B"] }); add("one", "1"); await s.flush(); names.push(...readdirSync(dir).map((f) => f.replace(/^[\d-]+_[\d-]+_/, "")));
+    }
+    expect(names).toEqual(["map7_a_vs_b", "map7_a_vs_b", "map7-utgard_a_vs_b"]);
+  });
+
   test("says that a piece is the last one only when it is, also with more than one waiting when the match ends", async () => {
     const dir = place(), to = new Recordings(dir), { r, rec, add } = growing(), last: boolean[] = [], long = "x".repeat(1_500_000);
     globalThis.fetch = (async (url: string, init: RequestInit) => { last.push(url.includes("last=1")); return serve(to, url, init); }) as unknown as typeof fetch;
