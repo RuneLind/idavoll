@@ -3,7 +3,7 @@ import { inOrder, sound, type Contestant, type Line } from "./log.ts";
 
 export interface Glance {
   started?: string; seed?: number; /** of the map, as the log has it, also when this game does not have it */ size?: string; players: Pick<Contestant, "name" | "who" | "level" | "model" | "generals">[];
-  /** the match was one against waves, and so many had come when the commander fell, or as far as the log goes */ waves?: number;
+  /** in a match against waves, as the log has it */ land?: string; /** the match was one against waves, and so many had come when the commander fell, or as far as the log goes */ waves?: number;
   /** in ticks */ length: number; /** none: the log has no end */ how?: Extract<Line, { e: "end" }>["how"]; winner?: number;
   /** none: no model had one */ cost: number | null;
 }
@@ -38,7 +38,7 @@ export class Glancer {
     try {
       const l: unknown = JSON.parse(text);
       if (!sound(l)) { this.broken = true; return; }
-      if (l.e === "match") Object.assign(seen, { started: l.started, seed: l.seed, size: l.size, ...(l.waves && { waves: 0 }), players: l.players.map(({ name, who, level, model, generals }) => ({ name, who, level, model, generals })) });
+      if (l.e === "match") Object.assign(seen, { started: l.started, seed: l.seed, size: l.size, ...(l.waves && { waves: 0, land: l.waves.land }), players: l.players.map(({ name, who, level, model, generals }) => ({ name, who, level, model, generals })) });
       else if (l.e === "wave") seen.waves = l.n;
       else if (l.e === "over") seen.winner = l.winner;
       else if (l.e === "end") Object.assign(seen, { how: l.how, length: l.tick, winner: l.winner ?? seen.winner });

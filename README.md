@@ -95,14 +95,25 @@ Choose "Hold the line" at the top of the start screen, and there is no enemy bas
 - Half the metal of an ordinary wave is Draugrs: 3 in the first, 35 in the fourth and more than 100 in the eighth. For the same metal they beat laser towers and Ulvs, and lose to Huskarls and bastions. They leave no wrecks.
 - At most 1,000 of them are on the map. When there is no room for a whole wave, it has fewer Draugrs and more of the heavier ones. If that is not enough, the cheapest stay away.
 - Waves 5, 15, 25 and so on bring aircraft, for almost half their metal. No Draugrs come with them. Every tenth brings giants: 1 Fenrir in wave 10 and 6 Jotuns in wave 20.
-- They come from the corner farthest from you, or from two or three corners if you choose that. An orange triangle on the minimap shows where.
+- They come from one direction, or from two or three if you choose that. An orange triangle on the minimap shows where. On open land that is the corner farthest from you, and then the two others.
 - A panel below the clock counts down to the next wave and says what it brings, so that you have a minute to build against it. It turns red for the last ten seconds.
 - A closed ring of buildings does not keep them out: those who find no way in break one.
 - You, the script or an LLM can hold the base, and your generals can help you.
 
 ![A Fenrir stands among burning buildings after wave 11 has come, and more than a hundred Draugrs follow it](docs/images/hold-wave.jpg)
 
-The page keeps your best on each map, for each size, start and number of corners, also when you quit before the end. A script that plays at the level "normal" holds about 8 waves with a small economy, and "hard" about 16.
+You also choose where your base lies. Three of the lands are made for this mode, with as many ways into the base as there are directions that waves come from. Cliffs and water stop whoever walks, but no shots and no aircraft. Nine metal spots are behind the line, and the rest are outside, where you have to hold them.
+
+| | Your base lies | |
+|---|---|---|
+| **Utgard** | in a corner, behind a mountain ridge | Further out is a second ridge with wide gaps, which you can try to hold first |
+| **Bifrost** | in a corner, behind water | They come over land bridges |
+| **Midgard** | in the middle, inside a ring of mountains | They come from all around, if you choose three directions |
+| **Open land** | in a corner of an ordinary map | Nobody planned any ways in, and most of the metal is far away |
+
+![Utgard, Bifrost and Midgard from above: the base in blue, the metal spots in yellow, and an orange triangle for each place that waves come from](docs/images/hold-lands.jpg)
+
+The page keeps your best on each map, for each land, size, start and number of directions, also when you quit before the end. A script that plays at the level "normal" holds about 9 waves with a small economy on open land and about 14 on Utgard, and "hard" about 16 and 18.
 
 ## Tech tree
 
@@ -234,9 +245,9 @@ The recording has all of it: each report and answer, what you wrote and how each
 
 ## Recordings
 
-Every match in the browser and every `scripts/llm-match.ts` match is recorded, in a folder of its own under `recordings/`, such as `2026-12-05_21-14-03_map7_opus-5-6_vs_script-hard`. On a large map the name says `map7-large`. There is nothing to turn on. The recordings stay on the machine that runs the server, and are sent nowhere else. If you open the game from another machine, that is still where they end up. Once a match is over, its folder can be deleted.
+Every match in the browser and every `scripts/llm-match.ts` match is recorded, in a folder of its own under `recordings/`, such as `2026-12-05_21-14-03_map7_opus-5-6_vs_script-hard`. On a large map the name says `map7-large`, and on a land made for waves `map7-utgard`. There is nothing to turn on. The recordings stay on the machine that runs the server, and are sent nowhere else. If you open the game from another machine, that is still where they end up. Once a match is over, its folder can be deleted.
 
-- `log.jsonl.gz` is for reading: one JSON object per line, each with its tick. The first line has the version of the game, which is the commit, with `-dirty` when anything in the repository had been changed or a file the game is made from was not in git, or "unknown" (packages in `node_modules` are not looked at), the number and the size of the map, and all the numbers of every unit. A recording without a size is from a normal map. `outset` is what the sides began with, `bare`, `economy` or `big`, and without it they had only their commanders. `waves` is there when the first side held its base against waves, with the number of corners they came from, and then each `wave` line lists the units that came. Then come all orders and what became of them, the economy of both sides every second, what was built and lost and who did it, and what each side had found out. For an LLM it also has every report and every answer, word for word, with time, tokens and price. A log can hold several models on one side. Then `role` says which of them a line is about, also in the orders they gave. For a person it has what was selected, the camera and the pauses. `gzcat log.jsonl.gz | jq 'select(.e == "answer")'` shows the answers.
+- `log.jsonl.gz` is for reading: one JSON object per line, each with its tick. The first line has the version of the game, which is the commit, with `-dirty` when anything in the repository had been changed or a file the game is made from was not in git, or "unknown" (packages in `node_modules` are not looked at), the number and the size of the map, and all the numbers of every unit. A recording without a size is from a normal map. `outset` is what the sides began with, `bare`, `economy` or `big`, and without it they had only their commanders. `waves` is there when the first side held its base against waves, with the number of directions they came from and the name of the land, which is an open one without it, and then each `wave` line lists the units that came. Then come all orders and what became of them, the economy of both sides every second, what was built and lost and who did it, and what each side had found out. For an LLM it also has every report and every answer, word for word, with time, tokens and price. A log can hold several models on one side. Then `role` says which of them a line is about, also in the orders they gave. For a person it has what was selected, the camera and the pauses. `gzcat log.jsonl.gz | jq 'select(.e == "answer")'` shows the answers.
 - `drawing.bin.gz` is for playing the match back later: where everything was and what it did, twice a second, and every shot. Nothing shows it yet.
 
 To read them in the game, see [below](#reading-a-match-afterwards).
@@ -275,7 +286,7 @@ bun film/film.ts --pictures      # large pictures with the game's name on them, 
 
 | | |
 |---|---|
-| `src/sim/` | the game itself, with the waves in `waves.ts`: no browser, no clock, no `Math.random`. The same seed and orders give the same match |
+| `src/sim/` | the game itself, with the waves in `waves.ts` and the lands made for them in `lands.ts`: no browser, no clock, no `Math.random`. The same seed and orders give the same match |
 | `src/ai/` | the scripted opponent |
 | `src/llm/` | report, brief, reply format and order translation for LLM players and generals |
 | `src/record/` | writes a match down, and reads it again. The log is described in `log.ts`, the drawing in `drawing.ts`, and `story.ts` turns a log into turns, orders, units and totals |

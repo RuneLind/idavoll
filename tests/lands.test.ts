@@ -1,0 +1,120 @@
+import { describe, expect, test } from "bun:test";
+import { check } from "../scripts/check-recording.ts";
+import { SkirmishAI } from "../src/ai/skirmish.ts";
+import { buildBrief } from "../src/llm/brief.ts";
+import { sectorOf } from "../src/llm/places.ts";
+import { playAgain, stateOf } from "../src/record/again.ts";
+import { glance } from "../src/record/glance.ts";
+import { landOf, mapCalled, mapTag, readLog, untag, type Line } from "../src/record/log.ts";
+import { CELL, LANDS, OPEN, isLand, type LandName, type OutsetName, type SizeName } from "../src/sim/defs.ts";
+import { mapOf } from "../src/sim/lands.ts";
+import { flood, generateMap, roomAt, type GameMap } from "../src/sim/map.ts";
+import { INF } from "../src/sim/nav.ts";
+import { Sim } from "../src/sim/sim.ts";
+import { doors, type Ways } from "../src/sim/waves.ts";
+
+type At = { x: number; z: number };
+const MADE = (Object.keys(LANDS) as LandName[]).filter((l) => l !== OPEN), SIZE = ["normal", "large"] as const, WAYS = [1, 2, 3] as const;
+const every = MADE.flatMap((land) => SIZE.map((size) => [land, size] as const));
+const hold = (land?: LandName, ways: Ways = 1, seed = 7, outset: OutsetName = "economy", size?: SizeName) => new Sim(seed, [{ name: "You" }, { name: "The waves" }], size, outset, ways, land);
+const d2 = (a: At, b: At) => Math.hypot(a.x - b.x, a.z - b.z), cell = (m: GameMap, p: At) => Math.floor(p.z / CELL) * m.size.cols + Math.floor(p.x / CELL);
+/** Where one gets to from home when nobody can pass within `r` of these. */
+function around(m: GameMap, shut: At[], r = 135): Uint8Array { const n = m.size.cols, no = m.blocked.slice(); for (let i = 0; i < no.length; i++) if (shut.some((p) => d2(p, { x: ((i % n) + 0.5) * CELL, z: (Math.floor(i / n) + 0.5) * CELL }) < r)) no[i] = 1; return flood(n, no, m.starts[0]!); }
+
+describe.each(every)("%s on a %s map", (land, size) => {
+  const all = WAYS.flatMap((ways) => [7, 42, 118 + ways].map((seed) => ({ ways, seed, m: mapOf(seed, size, land, ways) })));
+
+  test("has as many ways in as there are directions, and no other", () => {
+    for (const { ways, seed, m } of all) {
+      const at = (shut: At[]) => { const to = around(m, shut); return m.doors.map((d) => to[cell(m, d)]); };
+      expect([ways, seed, m.passes.length, m.doors.length, at([])]).toEqual([ways, seed, ways, ways, m.doors.map(() => 1)]);
+      expect([ways, seed, at(m.passes)]).toEqual([ways, seed, m.doors.map(() => 0)]);
+      m.passes.forEach((p, i) => expect([ways, seed, i, at(m.passes.filter((o) => o !== p))[i]]).toEqual([ways, seed, i, 1]));
+    }
+  });
+
+  test("has metal behind the line and outside it, all of it within reach", () => {
+    for (const { ways, seed, m } of all) {
+      const inside = around(m, m.passes), reach = flood(m.size.cols, m.blocked, m.starts[0]!), ids = m.spots.map((s) => s.id);
+      expect([ways, seed, m.spots.filter((s) => inside[cell(m, s)]).length, m.spots.every((s) => roomAt(m.size.cols, reach, s)), new Set(ids).size]).toEqual([ways, seed, 9, true, ids.length]);
+      expect(m.spots.length).toBeGreaterThan(size === "large" ? 30 : 18);
+      for (const s of m.spots) expect([ways, seed, s.id, s.x % CELL, s.z % CELL, m.spots.some((o) => o !== s && d2(o, s) < 90)]).toEqual([ways, seed, s.id, 0, 0, false]);
+    }
+  });
+
+  test("lets waves begin far from the base, on free ground inside the map", () => {
+    for (const { ways, seed, m } of all) m.doors.forEach((d, i) => expect([ways, seed, m.blocked[cell(m, d)], d2(d, m.starts[0]!) > d2(m.passes[i]!, m.starts[0]!) + 100, Math.min(d.x, d.z, m.size.world - d.x, m.size.world - d.z) >= 150]).toEqual([ways, seed, 0, true, true]));
+  });
+
+  test("is the same each time, and another one for another number", () => {
+    const [a, b, c] = [7, 7, 8].map((s) => mapOf(s, size, land, 2)); expect(a).toEqual(b!); expect(Bun.hash(a!.heights)).not.toBe(Bun.hash(c!.heights));
+  });
+
+  test("gives every start its buildings, all inside and none on the commander", () => {
+    for (const [outset, mex, solar] of [["bare", 0, 0], ["economy", 3, 4], ["big", 6, 12]] as const) for (const ways of WAYS) {
+      const seed = [3, 7, 42][ways - 1]!, s = hold(land, ways, seed, outset, size), inside = around(s.map, s.map.passes), mine = s.units.filter((u) => u.owner === 0 && u.def.cls === "building"), jarl = s.commander(0)!, n = (id: string) => mine.filter((u) => u.def.id === id).length;
+      expect([outset, ways, seed, n("mex"), n("solar"), n("land_factory_2"), mine.every((u) => inside[cell(s.map, u)])]).toEqual([outset, ways, seed, mex, solar, outset === "big" ? 1 : 0, true]);
+      for (const u of mine) expect(Math.max(Math.abs(u.x - jarl.x), Math.abs(u.z - jarl.z)) - (u.def.size * CELL) / 2).toBeGreaterThanOrEqual(40);
+    }
+  });
+});
+
+test("an ordinary map is made as ever, whatever the number of directions, and a match with two bases gets no other", () => {
+  for (const size of SIZE) for (const seed of [1, 7]) { const was = generateMap(seed, size); expect(mapOf(seed, size)).toEqual(was); expect(mapOf(seed, size, OPEN, 3)).toEqual(was); }
+  const duel = new Sim(7, [{ name: "A" }, { name: "B" }], undefined, undefined, undefined, "utgard"); expect([duel.map.land, duel.map.passes, duel.map.doors]).toEqual([OPEN, [], []]);
+  expect(hold().map).toEqual(generateMap(7)); expect([...Object.keys(LANDS), "Utgard", "", "constructor", null, undefined, ["utgard"]].map(isLand)).toEqual([true, true, true, true, ...Array(6).fill(false)]);
+});
+
+test("the commander, the first factory and new units face the first way in, also from the middle of the map", () => {
+  for (const land of MADE) for (const seed of [3, 7, 42]) {
+    const s = hold(land, 3, seed, "big"), b = s.commander(0)!, [p] = s.map.passes, turn = (a: number, to: number) => Math.abs(Math.atan2(Math.sin(a - to), Math.cos(a - to))), way = Math.atan2(p!.x - b.x, p!.z - b.z), f = s.units.find((u) => u.def.id === "land_factory_2")!;
+    expect([land, seed, turn(b.heading, way) < 0.01, turn(Math.atan2(f.x - b.x, f.z - b.z), way) < 1]).toEqual([land, seed, true, true]);
+    s.issue(0, { c: "produce", factory: f.id, def: "engineer_2", count: 1 }); let made; for (let i = 0; i < 1200 && !made; i++) { s.players[0]!.metal = s.players[0]!.energy = 900; s.step(); made = s.units.find((u) => u.def.id === "engineer_2"); }
+    expect([land, seed, turn(Math.atan2(made!.x - f.x, made!.z - f.z), way) < 1.3]).toEqual([land, seed, true]);
+  }
+});
+
+test("waves come in at the doors of the land, and walk to the base through its ways in", () => {
+  for (const land of MADE) {
+    const s = hold(land, 3), home = s.map.starts[0]!, seen = new Set<number>(); expect(doors(s.map, 3)).toEqual(s.map.doors);
+    for (const d of s.map.doors) expect(s.nav.field(s.nav.nearestFree(home.x, home.z)).dist[s.nav.cell(d.x, d.z)]!).toBeLessThan(INF);
+    while (s.tick < 4200) { const b = s.commander(0)!; b.hp = b.def.hp; s.step(); s.fx.length = 0; for (const u of s.units) if (u.owner === 1) s.map.passes.forEach((p, i) => { if (d2(p, u) < 100) seen.add(i); }); }
+    expect([land, seen.size]).toEqual([land, 3]);
+  }
+});
+
+test("the script puts its towers behind every way in, when it has metal over for any", () => {
+  for (const land of MADE) {
+    const s = hold(land, 2), ai = new SkirmishAI(s, 0, "normal"), home = s.map.starts[0]!; while (s.tick < 4500 && !s.over) { const b = s.commander(0)!; b.hp = b.def.hp; ai.tick(); s.step(); s.fx.length = 0; }
+    const towers = s.units.filter((u) => u.owner === 0 && u.def.weapon && u.def.weapon.hits !== "air" && u.def.cls === "building");
+    for (const p of s.map.passes) expect([land, towers.some((u) => d2(u, p) < 260 && d2(u, home) < d2(p, home))]).toEqual([land, true]);
+  }
+});
+
+test("a model is told what is around its base and where one gets in, and on an ordinary map nothing of it", () => {
+  const s = hold("bifrost", 2), at = s.map.passes.map((p) => sectorOf(p.x, p.z, s.map.size)), one = hold("utgard");
+  expect(buildBrief(s, 0, "")).toContain(`The base lies behind water, and the only ways in on foot are at ${at.join(" and ")}. Towers behind those meet all but the aircraft.`);
+  expect(buildBrief(one, 0, "")).toContain(`behind a mountain ridge, and the only way in on foot is at ${sectorOf(one.map.passes[0]!.x, one.map.passes[0]!.z, one.map.size)}. Towers behind that`);
+  expect(buildBrief(hold(), 0, "")).not.toContain("on foot is at");
+});
+
+describe("a recording", () => {
+  test.each([["utgard", 1, "normal", 4], ["bifrost", 2, "large", 5], ["midgard", 3, "normal", 6]] as const)("from %s can be played again to the same end", (land, ways, size, seed) => {
+    const { faults, changed } = check(seed, 3600, undefined, undefined, size, "economy", ways, land) as { faults: string[]; changed?: boolean }; expect([faults, !!changed]).toEqual([[], false]);
+  }, 60_000);
+
+  const head = (waves?: object): Line => ({ tick: 0, e: "match", seed: 7, players: [{ name: "You" }, { name: "The waves" }], waves, outset: "economy" }) as unknown as Line, end = { tick: 5, e: "end" } as Line;
+  test("says which land it was, and one from before there were any means an ordinary map", () => {
+    const made = (waves: object) => stateOf(playAgain([head(waves), end])), five = (s: Sim) => { for (let i = 0; i < 5; i++) s.step(); return stateOf(s); };
+    expect(made({ ways: 2, land: "midgard" })).toBe(five(hold("midgard", 2))); expect(made({ ways: 2 })).toBe(five(hold(OPEN, 2))); expect(made({ ways: 2 })).not.toBe(made({ ways: 2, land: "midgard" }));
+    expect([landOf({}), landOf({ waves: {} }), landOf({ waves: { land: "utgard" } })]).toEqual([OPEN, OPEN, "utgard"]); expect(() => playAgain([head({ ways: 1, land: "atlantis" }), end])).toThrow("the land was “atlantis”");
+  });
+
+  test("is named and listed by its land, also when that is not one of ours", () => {
+    expect([mapTag(7, "normal"), mapTag(7, "large"), mapTag(7, "normal", OPEN), mapTag(7, "normal", "utgard"), mapTag(7, "large", "bifrost")]).toEqual(["map7", "map7-large", "map7", "map7-utgard", "map7-large-bifrost"]);
+    expect([mapCalled(7), mapCalled(7, "large", OPEN), mapCalled(7, "normal", "utgard"), mapCalled(7, "large", "midgard"), mapCalled(7, "normal", "atlantis")]).toEqual(["map 7", "map 7 (large)", "map 7 (Utgard)", "map 7 (large, Midgard)", "map 7 (atlantis)"]);
+    expect([undefined, "large", "utgard", "large-utgard", "no-such", "no-such-utgard"].map((t) => { const { size, land } = untag(t); return [size, land]; })).toEqual([[undefined, undefined], ["large", undefined], [undefined, "utgard"], ["large", "utgard"], ["no-such", undefined], ["no-such", "utgard"]]);
+    const log = (waves?: object) => [{ tick: 0, e: "match", started: "2026-12-31", version: "x", seed: 7, wait: false, types: {}, players: ["person", "waves"].map((who) => ({ name: who, who, incomeMul: 1 })), waves }].map((l) => JSON.stringify(l)).join("\n") + "\n";
+    expect([glance(log({ ways: 1, land: "atlantis" }))?.land, glance(log({ ways: 1 }))?.land, glance(log())?.land]).toEqual(["atlantis", undefined, undefined]); expect(readLog(log({ ways: 1, land: 5 })).lines).toEqual([]);
+  });
+});

@@ -1,5 +1,5 @@
 import { BIG } from "../ai/skirmish.ts";
-import { DEFS, DEF_IDS, OUTSETS, OVERCHARGE, STRUCTURES, oneOf, type DefId } from "../sim/defs.ts";
+import { DEFS, DEF_IDS, LANDS, OUTSETS, OVERCHARGE, STRUCTURES, oneOf, type DefId } from "../sim/defs.ts";
 import type { Sim } from "../sim/sim.ts";
 import { RULES } from "../sim/waves.ts";
 import { LETTERS, sectorOf, sectorSide } from "./places.ts";
@@ -17,8 +17,11 @@ export function stakes(sim: Sim, win: string, lose: string, jarl = "commander"):
   if (!waves) return `${win} ${lose}`;
   return `This match is about holding out. There is no enemy base and no enemy commander, so an attack wins nothing. Waves of enemies come in from ${gates(sim)}: the first after ${minutes(RULES.first)}, and then one every ${minutes(RULES.every)}, also when the last one is not beaten. Each is worth more metal than the one before. Waves 5, 15, 25 and so on bring aircraft as well, and every tenth brings giants. The match is over when the ${jarl} falls, and what counts is how many waves the side has held by then: one is held when the next comes. Each report says what the next one brings.`;
 }
+const sectors = (sim: Sim, all: { x: number; z: number }[]): string => { const at = all.map((d) => sectorOf(d.x, d.z, sim.map.size)); return at.length > 1 ? `${at.slice(0, -1).join(", ")} and ${at.at(-1)}` : at[0]!; };
 /** The sectors that waves come from. */
-export const gates = (sim: Sim): string => { const at = sim.waves!.doors.map((d) => sectorOf(d.x, d.z, sim.map.size)); return at.length > 1 ? `${at.slice(0, -1).join(", ")} and ${at.at(-1)}` : at[0]!; };
+export const gates = (sim: Sim): string => sectors(sim, sim.waves!.doors);
+/** What is around a base on a land made for waves, and where one gets in. */
+const passes = (sim: Sim): string => { const { passes: all, land } = sim.map; return all.length ? `. The base lies behind ${LANDS[land].behind}, and the only way${all.length > 1 ? "s" : ""} in on foot ${all.length > 1 ? "are" : "is"} at ${sectors(sim, all)}. Towers behind ${all.length > 1 ? "those" : "that"} meet all but the aircraft` : ""; };
 /** What "say" is for. Nobody plays against a side that holds out. */
 export const saying = (sim: Sim): string => (sim.waves ? "optional short remark for whoever watches" : "optional short taunt or reply to the opponent");
 
@@ -79,7 +82,7 @@ Raiders are cheap map control and kill undefended extractors. For the same metal
    ${LETTERS}
 ${rows.join("\n")}
 (. open, ~ water, ^ cliffs, x broken ground. Ground units cannot cross water or cliffs; pathfinding is automatic.)
-Your base: ${sectorOf(home.x, home.z, size)}. ${sim.waves ? `There is no enemy base. Waves come in from ${gates(sim)}` : `Enemy base starts at: ${sectorOf(foe.x, foe.z, size)}`}.
+Your base: ${sectorOf(home.x, home.z, size)}. ${sim.waves ? `There is no enemy base. Waves come in from ${gates(sim)}${passes(sim)}` : `Enemy base starts at: ${sectorOf(foe.x, foe.z, size)}`}.
 Metal spots, nearest first, with distance from your base: ${spots}`,
     orders: `Each order: {"do":KIND,"who":...,"what":...,"where":...,"count":N,"type":...,"queue":true}. Leave out fields you do not need.
 Places ("where"): a sector "F7", a metal spot "m12", a unit or building "#31", or "home". M7 is a sector, m7 a metal spot.

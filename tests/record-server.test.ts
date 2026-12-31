@@ -60,9 +60,9 @@ describe("the server", () => {
 
   test("a folder says the size of a map that is not a normal one. A page that sends none is an old one, and its map is normal", () => {
     const dir = place(), to = new Recordings(dir), send = (key: string, more: [string, string][]) => { const p = q(key, 0, 0, 1); for (const m of more) p.append(...m); return to.add(p, bytes("x")).status; };
-    expect([send("1".repeat(32), []), send("2".repeat(32), [["size", "normal"]]), send("3".repeat(32), [["size", "large"]])]).toEqual([200, 200, 200]);
+    expect([send("1".repeat(32), []), send("2".repeat(32), [["size", "normal"]]), send("3".repeat(32), [["size", "large"]]), send("4".repeat(32), [["size", "large"], ["land", "utgard"]]), send("5".repeat(32), [["land", "atlantis"]])]).toEqual([200, 200, 200, 200, 400]);
     for (const bad of ["no such size", "", "Large", "constructor", "__proto__", "../large"]) expect([bad, send(A, [["size", bad]])]).toEqual([bad, 400]);
-    expect(readdirSync(dir).map((f) => f.replace(/^[\d-]+_[\d-]+_/, "")).sort()).toEqual(["map7-large_a_vs_b", "map7_a_vs_b", "map7_a_vs_b_2"]);
+    expect(readdirSync(dir).map((f) => f.replace(/^[\d-]+_[\d-]+_/, "")).sort()).toEqual(["map7-large-utgard_a_vs_b", "map7-large_a_vs_b", "map7_a_vs_b", "map7_a_vs_b_2"]);
   });
 
   test("a piece that comes twice is written once, and one that is missing is noticed", async () => {

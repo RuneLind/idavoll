@@ -8,7 +8,7 @@ import type { GameMap } from "./map.ts";
 import { INF, type Nav } from "./nav.ts";
 import { gap, type Command, type Sim, type Unit } from "./sim.ts";
 
-/** From how many corners they come. */
+/** From how many directions they come. On an ordinary map those are corners. */
 export const WAYS = [1, 2, 3] as const;
 export type Ways = (typeof WAYS)[number];
 export const isWays = (n: unknown): n is Ways => (WAYS as readonly unknown[]).includes(n);
@@ -73,8 +73,9 @@ function steps({ size: { cols }, blocked }: GameMap, from: number): Int32Array {
 const cellOf = ({ size: { cols } }: GameMap, p: At) => Math.floor(p.z / CELL) * cols + Math.floor(p.x / CELL);
 const middle = ({ size: { cols } }: GameMap, c: number): At => ({ x: ((c % cols) + 0.5) * CELL, z: (Math.floor(c / cols) + 0.5) * CELL });
 
-/** Where they come from: the corner farthest from the base, then the two beside it. Each is the nearest place to that corner from which one can walk to the base. */
+/** Where they come from. A land made for them says so itself. On an ordinary map it is the corner farthest from the base, then the two beside it. Each is the nearest place to that corner from which one can walk to the base. */
 export function doors(map: GameMap, ways: Ways): At[] {
+  if (map.doors.length) return map.doors.slice(0, ways);
   const { world } = map.size, home = map.starts[HOLDS]!, walk = steps(map, cellOf(map, home));
   return [map.starts[SENT]!, { x: world - home.x, z: home.z }, { x: home.x, z: world - home.z }].slice(0, ways).map((corner) => {
     let best = map.starts[SENT]!, least = Infinity;

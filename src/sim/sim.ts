@@ -1,5 +1,6 @@
-import { BARE, CELL, DEFS, OUTSETS, OVERCHARGE, TICK, UNIT_CAP, USUAL, WRECK_SHARE, isCommander, offers, wasOnce, oneOf, worth, type DefId, type OutsetName, type SizeName, type UnitDef, type WeaponKind } from "./defs.ts";
-import { generateMap, heightAt, SEA, type GameMap, type MetalSpot } from "./map.ts";
+import { BARE, CELL, DEFS, OUTSETS, OVERCHARGE, TICK, UNIT_CAP, USUAL, WRECK_SHARE, isCommander, offers, wasOnce, oneOf, worth, type DefId, type LandName, type OutsetName, type SizeName, type UnitDef, type WeaponKind } from "./defs.ts";
+import { mapOf } from "./lands.ts";
+import { heightAt, SEA, type GameMap, type MetalSpot } from "./map.ts";
 import { INF, Nav } from "./nav.ts";
 import { Rng } from "./rng.ts";
 import { HOLDS, SENT, Waves, type Ways } from "./waves.ts";
@@ -180,8 +181,8 @@ export class Sim {
   /** the one that stands in each ring of units that follow each other */
   private anchors = new Set<Unit>();
 
-  constructor(readonly seed: number, players: { name: string; incomeMul?: number }[], size: SizeName = USUAL, readonly outset: OutsetName = BARE, ways?: Ways) {
-    this.map = generateMap(seed, size);
+  constructor(readonly seed: number, players: { name: string; incomeMul?: number }[], size: SizeName = USUAL, readonly outset: OutsetName = BARE, ways?: Ways, land?: LandName) {
+    this.map = mapOf(seed, size, ways && land, ways); // two sides with a base each need a map that is equally good for both
     const { world, cols } = this.map.size;
     this.world = world; this.cols = cols; this.gw = world / GRID;
     this.head = new Int32Array(this.gw ** 2);
@@ -199,27 +200,27 @@ export class Sim {
       if (this.waves && i === SENT) return;
       const s = this.map.starts[i]!;
       const u = this.spawn("commander", i, s.x, s.z, 1);
-      u.heading = u.pheading = u.turret = u.pturret = Math.atan2(world / 2 - s.x, world / 2 - s.z);
+      u.heading = u.pheading = u.turret = u.pturret = Math.atan2(this.map.front.x - s.x, this.map.front.z - s.z);
     });
     this.settle();
     this.updateFog();
   }
 
   /**
-   * Puts up what the sides begin with: extractors on the nearest metal spots, however far, a factory towards the middle of the map, and solar arrays behind the commander, in a block where the land and the
+   * Puts up what the sides begin with: extractors on the nearest metal spots, however far, a factory towards the front, and solar arrays behind the commander, in a block where the land and the
    * metal leave room for one. The commander keeps room to walk and to build. A place is found for the first side, and the other gets it turned half around the middle, as the land is, so that both have it as good.
    */
   private settle(): void {
     const { mex, solar, factory } = OUTSETS[this.outset], { world } = this, s = this.map.starts[0]!, room = [{ def: "land_factory" as const, ...s }];
-    const behind = (v: number, k: number) => v + Math.sign(v - world / 2) * (k ? 112 : 48);
-    const front = (v: number) => v + (world / 2 - v) * 0.13; // where the script puts its first one
+    const { front } = this.map, behind = (v: number, to: number, k: number) => v + Math.sign(v - to) * (k ? 112 : 48);
+    const before = (v: number, to: number) => v + (to - v) * 0.13; // where the script puts its first one
     const put = (def: DefId, x: number, z: number, maxR?: number) => {
       const at = this.findPlacement(def, x, z, maxR, room)!;
       for (const { id } of this.players) if (!this.waves || id !== SENT) this.raise(def, id, id ? world - at.x : at.x, id ? world - at.z : at.z, 1);
     };
     for (let i = 0; i < mex; i++) put("mex", s.x, s.z, Infinity);
-    for (let i = 0; i < factory; i++) put("land_factory_2", front(s.x), front(s.z));
-    for (let i = 0; i < solar; i++) put("solar", behind(s.x, i & 1), behind(s.z, i & 2));
+    for (let i = 0; i < factory; i++) put("land_factory_2", before(s.x, front.x), before(s.z, front.z));
+    for (let i = 0; i < solar; i++) put("solar", behind(s.x, front.x, i & 1), behind(s.z, front.z, i & 2));
   }
 
   get time(): number { return this.tick * TICK; }
@@ -672,7 +673,7 @@ export class Sim {
       this.watch?.({ e: "upgraded", u: f, was });
       return this.finishBuilding(f);
     }
-    const to = f.rally ?? { x: this.world / 2, z: this.world / 2 };
+    const to = f.rally ?? this.map.front;
     const a = Math.atan2(to.x - f.x, to.z - f.z), r = (f.def.size * CELL) / 2 + def.radius + 8;
     let x = f.x + Math.sin(a) * r, z = f.z + Math.cos(a) * r;
     if (def.cls === "ground") {

@@ -1,7 +1,7 @@
 import type { Entry, Listed } from "../../server/library.ts";
 import { Trail } from "../record/bytes.ts";
 import { glance, type Glance } from "../record/glance.ts";
-import { mapCalled, notOurs, outsetCalled, readLog } from "../record/log.ts";
+import { mapCalled, notOurs, outsetCalled, readLog, untag } from "../record/log.ts";
 import { USUAL, isSize } from "../sim/defs.ts";
 import { pack, unpack, unzip } from "../record/pack.ts";
 import type { Recorder } from "../record/recorder.ts";
@@ -135,9 +135,9 @@ export class Matches {
   private rest(): void { this.listing++; clearTimeout(this.timer); }
   private line({ name, state, glance: g, playing }: Entry): Node[] {
     const cell = (className: string, text: string) => el("span", { className, textContent: text, title: text });
-    if (!g) { const [, date, h, min, , seed, size] = /^(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)-(\d\d)_map(\d+)(?:-([^_]+))?_/.exec(name) ?? []; return [cell("date", date ? when(`${date}T${h}:${min}`) : ""), cell("map", seed ? upper(mapCalled(Number(seed), size)) : ""), cell("who", name), cell("won quiet", state === "reading" ? "Being read …" : "Nothing in this folder can be read")]; }
+    if (!g) { const [, date, h, min, , seed, tag] = /^(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)-(\d\d)_map(\d+)(?:-([^_]+))?_/.exec(name) ?? [], { size, land } = untag(tag); return [cell("date", date ? when(`${date}T${h}:${min}`) : ""), cell("map", seed ? upper(mapCalled(Number(seed), size, land)) : ""), cell("who", name), cell("won quiet", state === "reading" ? "Being read …" : "Nothing in this folder can be read")]; }
     const names = g.players.map(called), who = el("span", { className: "who", title: names.map((n, i) => `${HOUSE[i]}: ${n}`).join(" against ") }, ...names.flatMap((n, i) => { const e = el("b", { className: g.winner === i ? "won" : "", textContent: n, title: g.players[i]!.generals ? `${HOUSE[i]}: ${n}` : HOUSE[i] }); e.style.setProperty("--c", `var(--${i ? "b" : "a"})`); return i ? [" against ", e] : [e]; }));
-    return [cell("date", when(g.started)), cell("map", upper(mapCalled(g.seed, g.size))), who, isSize(g.size ?? USUAL) ? cell(`won ${g.how ? "" : "warn"}`, ending(g, names, playing)) : cell("won warn", `Cannot be opened: ${notOurs(g.size!)}`), cell("long", at(g.length)), cell("cost", g.cost === null ? "" : price(g.cost)), el("span", { className: "link", textContent: "Open" })];
+    return [cell("date", when(g.started)), cell("map", upper(mapCalled(g.seed, g.size, g.land))), who, isSize(g.size ?? USUAL) ? cell(`won ${g.how ? "" : "warn"}`, ending(g, names, playing)) : cell("won warn", `Cannot be opened: ${notOurs(g.size!)}`), cell("long", at(g.length)), cell("cost", g.cost === null ? "" : price(g.cost)), el("span", { className: "link", textContent: "Open" })];
   }
 
   // ----------------------------------------------------------------- one match
@@ -177,7 +177,7 @@ export class Matches {
       const view = on ?? new MatchView(s), names = s.sides.map((p) => p.called);
       this.title.replaceChildren(...names.flatMap((p, i) => { const e = el("span", { textContent: `${HOUSE[i]}: ${p}` }); e.style.setProperty("--c", `var(--${i ? "b" : "a"})`); return i ? [" against ", e] : [e]; }));
       const how = ending(s, names, from?.playing), far = s.how ? `${at(s.length)} long` : s.winner === undefined ? `${at(s.length)} so far` : `recorded up to ${at(s.length)}`;
-      this.facts.textContent = [how, mapCalled(s.info.seed, s.size.name), ...[outsetCalled(s.info.outset)].filter(Boolean), ...(how.endsWith(far) ? [] : [far]), when(s.info.started), `version ${s.info.version}`, ...bill(s)].join(" · ");
+      this.facts.textContent = [how, mapCalled(s.info.seed, s.size.name, s.land), ...[outsetCalled(s.info.outset)].filter(Boolean), ...(how.endsWith(far) ? [] : [far]), when(s.info.started), `version ${s.info.version}`, ...bill(s)].join(" · ");
       this.warn.textContent = [note, s.how ? (s.whole ? "" : "What came after the end of the match cannot be read.") : from?.playing ? `This match was still being played when it was read. Here is all of it up to ${at(s.length)}.` : `This recording has no end. Here is all there is of it, up to ${at(s.length)}.`].filter(Boolean).join(" ");
       this.said.textContent = "";
       onward(() => { this.again.hidden = !from || !!s.how; }, () => this.title); this.again.onclick = () => void this.open(name, read, from, save, view);

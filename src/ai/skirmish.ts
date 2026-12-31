@@ -24,6 +24,8 @@ const AIR = { income: 40, first: 2, metal: 0.2, energy: 0.4, early: 20, ticks: 3
 const clearOf = (tower: UnitDef, what: UnitDef) => Math.max(330, (tower.weapon?.range ?? 0) + what.radius * 0.7 + 10);
 /** How many Fafnirs it wants, which is also how many go together, what a unit of distance takes off the worth of a target, and how far from the first target the second may be. */
 const RAID = { size: 2, far: 0.5, next: 330 };
+/** On a land with ways into the base: how far behind one the towers of each kind stand, and how far to the side at most. `first`: laser towers for each way in, and `more`: metal per second for one more. */
+const LINE = { bastion: 130, laser_tower: 90, side: 90, first: 2, more: 4 };
 /** How near a Berserk has to be for a gun of the attack to follow it. */
 const FOLLOW = 300;
 export const levelIncome = (l: Level) => LEVELS[l].income;
@@ -72,14 +74,14 @@ export class SkirmishAI {
   private sent = new Map<number, number>();
   private home: { x: number; z: number };
   private foe: { x: number; z: number };
-  /** the middle of the map, along both edges */
-  private mid: number;
+  /** what lies before the base: the middle of the map, or on a land made for waves the first way in */
+  private front: { x: number; z: number };
 
   constructor(private sim: Sim, readonly me: number, private level: Level) {
     this.rng = new Rng(sim.seed * 17 + me * 101 + 3);
     this.home = sim.map.starts[me]!;
     this.foe = sim.map.starts[1 - me]!;
-    this.mid = sim.map.size.world / 2;
+    this.front = sim.map.front;
     this.waveAt = sim.waves ? Infinity : 900 * LEVELS[level].wave; // against waves there is no base to go for
   }
 
@@ -106,8 +108,11 @@ export class SkirmishAI {
     this.raid(ready);
   }
 
+  /** A place on the way to the front. @param k 1 is all the way */
+  private ahead(k: number): { x: number; z: number } { return { x: this.home.x + (this.front.x - this.home.x) * k, z: this.home.z + (this.front.z - this.home.z) * k }; }
+
   private build(mine: Unit[], ready: Unit[], n: (id: DefId) => number, foes: Unit[]): void {
-    const { sim, me } = this, p = sim.players[me]!;
+    const { sim, me } = this, p = sim.players[me]!, ways = sim.map.passes;
     // helping a factory never ends by itself
     const idle = ready.filter((u) => u.def.build && u.def.cls !== "building" && (!u.orders.length || (u.orders[0]!.t === "repair" && sim.tick >= (this.helpUntil.get(u.id) ?? 0))));
     const planned = (id: DefId) => ready.reduce((s, u) => s + u.orders.filter((o) => o.t === "build" && o.def === id && !o.site).length, 0);
@@ -118,6 +123,12 @@ export class SkirmishAI {
     const plant = ready.some((u) => u.def.id === "fusion"), rich = p.incM > BIG.income && (p.metal > BIG.metal || p.incM > BIG.flow);
     for (const b of idle) {
       const has = (id: DefId) => n(id) + planned(id);
+      /** Where the next tower against those on foot goes: behind each way in by turns, or on an ordinary map towards the middle of it. */
+      const line = (id: "bastion" | "laser_tower"): [number, number] => {
+        if (!ways.length) { const { x, z } = this.ahead(0.24); return [x, z]; }
+        const w = ways[has(id) % ways.length]!, k = 1 - LINE[id] / d2(w, this.home), off = () => this.rng.range(-LINE.side, LINE.side);
+        return [this.home.x + (w.x - this.home.x) * k + off(), this.home.z + (w.z - this.home.z) * k + off()];
+      };
       const boss = isCommander(b.def) || b.def.id === "engineer_2"; // these two take no far metal spots
       const order = (id: DefId, x: number, z: number, room?: number) => {
         const at = sim.findPlacement(id, x, z, room);
@@ -150,18 +161,19 @@ export class SkirmishAI {
       if (solars < 2 && nearHome("solar")) continue;
       const up = upgrading.find((f) => d2(f, b) < 400 && this.at(f.id, ready).length < UPGRADE.crew);
       if (up) { this.assist(b, up); continue; }
-      if (factories < 1 && order("land_factory", this.home.x + (this.mid - this.home.x) * 0.13, this.home.z + (this.mid - this.home.z) * 0.13)) continue;
+      if (factories < 1 && order("land_factory", this.ahead(0.13).x, this.ahead(0.13).z)) continue;
       if (plant && big("forge", 1)) continue;
       if (big("fusion", 1 + Math.floor(p.incM / 70))) continue;
       if (lowE && planned("solar") < (boss ? 2 : 1) && solars < 34 && nearHome("solar")) continue;
       if (!boss && (poor || this.rng.next() < 0.85) && spot()) continue;
       if (boss && mex < 5 && spot()) continue;
       if (poor && factories >= 1) { this.help(b, ready); continue; }
+      if (!boss && p.metal > 160 && has("laser_tower") < ways.length * LINE.first + (ways.length && p.incM / LINE.more) && order("laser_tower", ...line("laser_tower"))) continue;
       // guard the outermost extractor that has no tower
       const outer = mine.filter((u) => wasOnce(u.def, "mex") && d2(u, this.home) > 260 && !mine.some((t) => t.def.id === "laser_tower" && d2(t, u) < 130));
       if (!boss && outer.length && p.metal > 160 && this.rng.next() < 0.5) {
         const m = outer[this.rng.int(outer.length)]!;
-        if (order("laser_tower", m.x + (this.mid - m.x) * 0.05, m.z + (this.mid - m.z) * 0.05)) continue;
+        if (order("laser_tower", m.x + (this.front.x - m.x) * 0.05, m.z + (this.front.z - m.z) * 0.05)) continue;
       }
       if (has("radar") < 1 && p.incM > 8 && nearHome("radar")) continue;
       if (this.planes.size && has("aa_tower") < 4 && nearHome("aa_tower")) continue;
@@ -170,7 +182,7 @@ export class SkirmishAI {
       const { air, upgrade } = LEVELS[this.level];
       if (((this.bombers && p.incM > AIR.early) || (has("land_factory_2") ? p.incM > air : lasting(p) > air && lasting(p) <= upgrade)) && has("air_factory") < 1 && nearHome("air_factory")) continue;
       if (p.metal > p.capM * 0.8 && has("silo") < 3 && nearHome("silo")) continue;
-      if (starts(b.def, "bastion") && p.incM > 15 && has("bastion") < 1 + p.incM / 25 && p.metal > 400 && order("bastion", this.home.x + (this.mid - this.home.x) * 0.24, this.home.z + (this.mid - this.home.z) * 0.24)) continue;
+      if (starts(b.def, "bastion") && p.incM > 15 && has("bastion") < 1 + p.incM / 25 && p.metal > 400 && order("bastion", ...line("bastion"))) continue;
       if (p.energy > p.capE * 0.9 && p.incE > p.useE + 100 && has("fabricator") < 10 && nearHome("fabricator")) continue;
       const wreck = [...sim.wrecks.values()].filter((w) => sim.sees(me, { owner: -1, x: w.x, z: w.z }) && d2(w, b) < 420 && !danger(w, b.def)).sort((a, c) => d2(a, b) - d2(c, b))[0];
       if (!boss && wreck && sim.issue(me, { c: "order", units: [b.id], order: { t: "reclaim", target: wreck.id } }) === null) continue;
@@ -258,7 +270,7 @@ export class SkirmishAI {
     for (const f of ready) {
       if (f.def.cls !== "building" || !f.def.build || f.queue.length || f.making) continue;
       const make = (def: DefId, count = 1) => sim.issue(me, { c: "produce", factory: f.id, def, count });
-      if (!f.rally) sim.issue(me, { c: "rally", factory: f.id, x: this.home.x + (this.mid - this.home.x) * 0.3, z: this.home.z + (this.mid - this.home.z) * 0.3 });
+      if (!f.rally) sim.issue(me, { c: "rally", factory: f.id, ...this.ahead(0.3) });
       if (f.def.id === "forge") { make(p.metal + p.incM * GIANT < DEFS.jotun.metal ? "fenrir" : "jotun"); continue; }
       if (wasOnce(f.def, "air_factory")) {
         const heavy = f.def.id === "air_factory_2", fighter = heavy ? "heavy_fighter" : "fighter";
