@@ -21,6 +21,8 @@ import { verb } from "../src/ui/names.ts";
 const hold = (ways: Ways = 1, seed = 7, outset: OutsetName = "economy", size?: SizeName) => new Sim(seed, [{ name: "You" }, { name: "The waves" }], size, outset, ways);
 const theirs = (s: Sim) => s.units.filter((u) => u.owner === 1 && !u.dead), run = (s: Sim, until: number, each = () => {}) => { while (s.tick < until && !s.over) { each(); s.step(); s.fx.length = 0; } return s; };
 const text = (r: Recorder) => new TextDecoder().decode(r.log.from()), sum = (some: [DefId, number][], of: (id: DefId) => number = () => 1) => some.reduce((n, [id, c]) => n + c * of(id), 0);
+/** What one brings in a match of `hold` that begins as it does when nothing is said. */
+const comes = (n: number) => bring(n, RULES.most, "economy");
 /** The commander cannot fall, so that the waves go on. */
 const deathless = (s: Sim) => () => { const b = s.commander(0); if (b) b.hp = b.def.hp; };
 
@@ -34,16 +36,36 @@ describe("what a wave brings", () => {
     expect([metalOf(1), Math.round(metalOf(10)), Math.round(metalOf(16) / metalOf(15) / (16 / 15) ** RULES.grows * 100)]).toEqual([200, 10024, 110]);
   });
 
-  test("has aircraft at 5, 15 and 25, and giants at every tenth, the Jotun at every other of those", () => {
+  test("is bigger at first for whoever begins with an economy, as much as the rule says, and the same from number 11 on", () => {
+    for (const [outset, more] of [["economy", 250], ["big", 1000]] as const) {
+      expect([metalOf(1, outset), metalOf(6, outset) - metalOf(6), metalOf(10, outset) - metalOf(10)].map(Math.round)).toEqual([200 + more, more / 2, more / 10]);
+      for (let n = 1; n <= 40; n++) {
+        const metal = sum(bring(n, Infinity, outset), (id) => DEFS[id].metal), worth = metalOf(n, outset);
+        expect([n, Math.abs(metal - worth) <= Math.max(150, worth * 0.12), worth > metalOf(n - 1, outset) || n === 1]).toEqual([n, true, true]);
+        if (n > 10) expect([n, bring(n, 1000, outset)]).toEqual([n, bring(n)]);
+      }
+      const s = run(hold(1, 7, outset), 1801); expect(s.waves!.n).toBe(1); // what comes is what the rule says, and so is what the panel said before
+      expect(sum(theirs(s).map((u) => [u.def.id, 1]), (id) => DEFS[id].metal)).toBe(sum(bring(1, 1000, outset), (id) => DEFS[id].metal)); expect(s.waves!.coming).toEqual(bring(2, 1000 - s.waves!.left, outset));
+    }
+    expect(bring(3, 1000, "bare")).toEqual(bring(3));
+  });
+
+  test("brings giants from number 10 on, and never many more than the last one that walked", () => {
+    const giants = (n: number) => sum(bring(n).filter(([id]) => id === "fenrir" || id === "jotun")), walk = Array.from({ length: 31 }, (_, i) => i + 10).filter((n) => !byAir(n));
+    expect(walk.slice(0, 13).map(giants)).toEqual([1, 1, 1, 1, 1, 2, 2, 3, 3, 4, 5, 6, 7]); expect([1, 4, 9, 15].map(giants)).toEqual([0, 0, 0, 0]);
+    walk.slice(1).forEach((n, i) => { const now = giants(n), last = giants(walk[i]!); expect([n, now >= last, now <= last + Math.max(1, last * 0.4)]).toEqual([n, true, true]); });
+  });
+
+  test("has aircraft at 5, 15 and 25, and giants in all others from 10 on, with the first Jotun in 17", () => {
     const all = Array.from({ length: 40 }, (_, i) => i + 1), has = (id: DefId) => all.filter((n) => bring(n).some(([d]) => d === id));
-    expect([all.filter(byAir), all.filter(withGiants), withGiants(0)]).toEqual([[5, 15, 25, 35], [10, 20, 30, 40], false]);
-    expect([has("bomber"), has("fighter").slice(0, 3), has("fenrir"), has("jotun")]).toEqual([[5, 15, 25, 35], [5, 15, 25], [10, 30], [20, 40]]); // at 35 there is no room for the fighters
+    expect([all.filter(byAir), all.filter(withGiants), withGiants(0)]).toEqual([[5, 15, 25, 35], all.filter((n) => n >= 10 && n % 10 !== 5), false]);
+    expect([has("bomber"), has("fighter").slice(0, 3), has("fenrir"), has("jotun")]).toEqual([[5, 15, 25, 35], [5, 15, 25], all.filter(withGiants), all.filter((n) => n >= 17 && withGiants(n))]); // at 35 there is no room for the fighters
     expect([has("flak"), has("heavy_flak").includes(11), has("flak").includes(5)]).toEqual([[3, 4, 6, 7, 8, 9, 10], true, false]);
   });
 
   test("is half Draugrs by metal, after the giants and but for the waves by air", () => {
     const count = (n: number) => Object.fromEntries(bring(n)) as Partial<Record<DefId, number>>;
-    expect([1, 4, 8, 10, 18, 20].map((n) => count(n).draugr)).toEqual([3, 35, 114, 109, 604, 354]); expect(count(1)).toEqual({ draugr: 3, raider: 1 }); expect([count(10).fenrir, count(20).jotun, count(5).draugr]).toEqual([1, 6, undefined]);
+    expect([1, 4, 8, 10, 18, 20].map((n) => count(n).draugr)).toEqual([3, 35, 114, 109, 401, 612]); expect(count(1)).toEqual({ draugr: 3, raider: 1 }); expect([count(10).fenrir, count(20).fenrir, count(20).jotun, count(5).draugr]).toEqual([1, 3, 1, undefined]);
   });
 
   test("when there is no room comes as fewer and heavier ones for the same metal, and when there is none for those, the cheapest stay away", () => {
@@ -51,7 +73,7 @@ describe("what a wave brings", () => {
     for (let n = 1; n <= 60; n++) for (const room of [0, 1, 7, 40, 150, 400, 999, 1000]) { // it is either what the rule says it is worth, or as many as there is room for
       const some = bring(n, room), full = sum(some) === room, worth = Math.abs(metal(some) - metalOf(n)) <= Math.max(150, metalOf(n) * 0.12); expect([n, room, sum(some) <= room, full || worth]).toEqual([n, room, true, true]);
     }
-    for (const [n, room] of [[8, 100], [18, 400], [18, 1000], [22, 1000], [28, 1000], [29, 1000]] as const) expect([n, room, sum(bring(n, room)) > room * 0.6, sum(bring(n, room)) <= room, Math.abs(metal(bring(n, room)) - metalOf(n)) < metalOf(n) * 0.03]).toEqual([n, room, true, true, true]);
+    for (const [n, room] of [[8, 100], [18, 400], [21, 1000], [22, 1000], [28, 1000], [29, 1000]] as const) expect([n, room, sum(bring(n, room)) > room * 0.6, sum(bring(n, room)) <= room, Math.abs(metal(bring(n, room)) - metalOf(n)) < metalOf(n) * 0.03]).toEqual([n, room, true, true, true]);
     expect(bring(10, 1)).toEqual([["fenrir", 1]]);
     expect(bring(12, 5).every(([id]) => DEFS[id].metal >= DEFS.heavy_flak.metal)).toBe(true);
     expect(bring(4, -3)).toEqual([]);
@@ -86,14 +108,14 @@ describe("a match against waves", () => {
     s.watch = (h) => { if (h.e !== "wave") return; came.push([s.tick, h.n, h.units.length]); for (const u of h.units) if (u.def.cls === "ground") expect([h.n, u.id, s.nav.blocked(s.nav.cell(u.x, u.z))]).toEqual([h.n, u.id, false]); };
     run(s, 4300, safe);
     expect(came.map(([t, n]) => [t, n])).toEqual([[1800, 1], [2400, 2], [3000, 3], [3600, 4], [4200, 5]]);
-    expect(came.map(([, , c]) => c)).toEqual([1, 2, 3, 4, 5].map((n) => sum(bring(n))));
+    expect(came.map(([, , c]) => c)).toEqual([1, 2, 3, 4, 5].map((n) => sum(comes(n))));
     expect([s.waves!.n, s.waves!.held, s.waves!.next, s.waves!.left]).toEqual([5, 4, 4800, theirs(s).length]);
   });
 
   test("sends them from every corner, each about as many", () => {
     const s = hold(3); let by: number[] = [];
     s.watch = (h) => { if (h.e === "wave" && h.n === 4) by = s.waves!.doors.map((d) => h.units.filter((u) => Math.hypot(u.x - d.x, u.z - d.z) < 300).length); };
-    run(s, 3601, deathless(s)); const n = sum(bring(4)); expect([by.reduce((a, b) => a + b), Math.max(...by) - Math.min(...by)]).toEqual([n, n % 3 ? 1 : 0]);
+    run(s, 3601, deathless(s)); const n = sum(comes(4)); expect([by.reduce((a, b) => a + b), Math.max(...by) - Math.min(...by)]).toEqual([n, n % 3 ? 1 : 0]);
   });
 
   test("is over when the commander falls, and only the waves that were followed by another count as held", () => {
@@ -104,7 +126,7 @@ describe("a match against waves", () => {
   });
 
   test("has the side that holds told of each wave, and gives the ones who come no news", () => {
-    const s = hold(), heard: string[] = []; run(s, 2401, () => { heard.push(...s.players[0]!.news.splice(0).filter((n) => n.kind === "wave").map((n) => n.text)); });
+    const s = hold(), heard: string[] = []; const live = deathless(s); run(s, 2401, () => { live(); heard.push(...s.players[0]!.news.splice(0).filter((n) => n.kind === "wave").map((n) => n.text)); });
     heard.push(...s.players[0]!.news.filter((n) => n.kind === "wave").map((n) => n.text)); expect(heard).toEqual(["Wave 1 is here", "Wave 2 is here"]);
     expect(s.players[1]!.news.filter((n) => n.kind === "wave")).toEqual([]); expect(alertFor({ kind: "wave" })).toBe("warning");
   });
@@ -205,13 +227,13 @@ describe("its recording", () => {
 
   test("tells the list the number of the last wave, and the graphs what each was worth", () => {
     const { log } = recorded(), s = tell(readLog(log)), { times, values } = s.graphs, at = (sec: number) => values[2]![1]![times.indexOf(sec)]; expect([glance(log)?.waves, glance(text(play(4, 50, true).rec!))?.waves]).toEqual([3, undefined]);
-    expect([at(178), at(182)]).toEqual([0, sum(bring(1), (id) => DEFS[id].metal)]);
+    expect([at(178), at(182)]).toEqual([0, sum(comes(1), (id) => DEFS[id].metal)]);
   });
 
   test("says that it was against waves, what came in each and where, and none of their orders", () => {
     const [head, ...rest] = lines() as [Extract<Line, { e: "match" }>, ...Line[]], came = rest.filter((l) => l.e === "wave");
     expect([head.waves, head.players.map((p) => p.who)]).toEqual([{ ways: 2, land: "open" }, ["script", "waves"]]);
-    expect(came.map((l) => [l.tick, l.n, l.side, l.units.length])).toEqual([1, 2, 3].map((n) => [RULES.first + (n - 1) * RULES.every, n, 1, sum(bring(n))]));
+    expect(came.map((l) => [l.tick, l.n, l.side, l.units.length])).toEqual([1, 2, 3].map((n) => [RULES.first + (n - 1) * RULES.every, n, 1, sum(comes(n))]));
     expect(rest.some((l) => l.e === "command" && l.side === 1)).toBe(false);
   });
 
@@ -267,7 +289,7 @@ describe("the page", () => {
   const kind: Kind = { seed: 7, size: "normal", land: "open", outset: "economy", ways: 1 };
 
   test("counts down to the next wave and says what it brings", () => {
-    const s = hold(); expect(ahead(s)).toEqual({ when: "Wave 1 in 3:00", what: counted(bring(1)), soon: false });
+    const s = hold(); expect(ahead(s)).toEqual({ when: "Wave 1 in 3:00", what: counted(comes(1)), soon: false });
     run(s, 1705); expect(ahead(s)).toMatchObject({ when: "Wave 1 in 0:10", soon: true });
     run(s, 3601, deathless(s)); expect(ahead(s)!.what).toStartWith("With aircraft: 6 Valkyries, "); s.waves!.n = 9; expect(ahead(s)!.what).toStartWith("With giants: 1 Fenrir, ");
     s.over = { winner: 1 } as never; expect(ahead(s)).toEqual({ when: "Held 8 waves", what: "", soon: false }); expect(ahead(new Sim(7, [{ name: "A" }, { name: "B" }]))).toBeNull();
@@ -289,7 +311,7 @@ describe("the page", () => {
     }
     expect([wrong, [...seen].sort()]).toEqual([[], ["aircraft", "giants", "undefined"]]);
     for (const [n, panel, told] of [[4, "", ""], [5, "With aircraft: ", " with aircraft,"], [10, "With giants: ", ""], [20, "With giants: ", ""], [35, "With aircraft: ", " with aircraft,"]] as const) {
-      s.waves!.n = n - 1; expect([n, ahead(s)!.what.startsWith(panel || counted(bring(n))), report.report().match(/NEXT is number \d+ in -?\d+ s,(.*) from /)![1]]).toEqual([n, true, told]);
+      s.waves!.n = n - 1; expect([n, ahead(s)!.what.startsWith(panel || counted(comes(n))), report.report().match(/NEXT is number \d+ in -?\d+ s,(.*) from /)![1]]).toEqual([n, true, told]);
     }
   });
 
@@ -297,7 +319,7 @@ describe("the page", () => {
     const read = (f: string) => Bun.file(new URL(`../${f}`, import.meta.url)).text(), army = bring(5), up = army.filter(([id]) => DEFS[id].cls === "air").reduce((n, [, k]) => n + k, 0), all = army.reduce((n, [, k]) => n + k, 0), giants = (n: number) => Object.fromEntries(bring(n));
     expect(up / all).toBeLessThan(0.5); for (const n of [5, 15, 25]) { const metal = (air: boolean) => sum(bring(n).filter(([id]) => !air || DEFS[id].cls === "air"), (id) => DEFS[id].metal), part = metal(true) / metal(false); expect([n, part > 0.4, part < 0.5]).toEqual([n, true, true]); }
     for (const f of ["src/main.ts", "src/ui/waves.ts", "src/llm/brief.ts", "src/llm/commander.ts", "README.md"]) expect([f, /come[s]? by air|"by air|"By air/.test(await read(f))]).toEqual([f, false]);
-    expect(await read("README.md")).toContain(`${giants(10).fenrir} Fenrir in wave 10 and ${giants(20).jotun} Jotuns in wave 20`); expect(await read("README.md")).toContain(" bring aircraft, for almost half their metal."); expect(await read("src/main.ts")).toContain(", each worth more than the last."); expect(buildBrief(hold(), 0, "")).toContain("Waves 5, 15, 25 and so on bring aircraft as well, ");
+    expect(await read("README.md")).toContain(`${giants(10).fenrir} Fenrir in wave 10, the first Jotun in wave 17, and ${giants(20).fenrir} Fenrirs and ${giants(20).jotun} Jotun in wave 20`); expect(await read("README.md")).toContain(`${metalOf(1, "economy")} metal in the first with a small one and ${metalOf(1, "big").toLocaleString("en")} with a big one`); expect(await read("README.md")).toContain(" bring aircraft, for almost half their metal."); expect(await read("src/main.ts")).toContain(", each worth more than the last."); expect(buildBrief(hold(), 0, "")).toContain("Waves 5, 15, 25 and so on bring aircraft as well, ");
   });
 
   test("keeps the best for each map, size, start and number of directions, and never a worse one", () => {

@@ -3,7 +3,7 @@
  * has no commander, no buildings and no income: only what is sent. Nothing here is left to chance, and it hangs on the
  * match alone, so the same orders on the same map give the same match again.
  */
-import { CELL, DEFS, isCommander, type DefId } from "./defs.ts";
+import { BARE, CELL, DEFS, isCommander, type DefId, type OutsetName } from "./defs.ts";
 import type { GameMap } from "./map.ts";
 import { INF, type Nav } from "./nav.ts";
 import { gap, type Command, type Sim, type Unit } from "./sim.ts";
@@ -17,8 +17,10 @@ export const HOLDS = 0, SENT = 1;
 
 /** When they come, in ticks, and what one is worth in metal: `base` times its number to the power of `grows`, and `late` times more for each after number `from`. `most`: units of theirs on the map at once. */
 export const RULES = { first: 1800, every: 600, base: 200, grows: 1.7, from: 15, late: 1.1, most: 1000 } as const;
-/** Shares of the metal of a wave: for giants; for Draugrs, of what is left after those, and how much less of them at a time when there are too many; and for what hits aircraft, from which wave on and until which one the light one does. */
-const GIANTS = 0.6, HORDE = 0.5, LESS = 0.05, ANTI_AIR = { share: 0.15, from: 3, light: 10 };
+/** Whoever begins with an economy earns 1.5 to 3 times as much before the first wave, so that one is worth this much more, in metal. It is a tenth less for each wave after it, and nothing from number 11 on. */
+export const MORE: Record<OutsetName, number> = { bare: 0, economy: 250, big: 1000 };
+/** Shares of the metal of a wave: for giants, half of it for Jotuns when that is enough for one; for Draugrs, of what is left after those, and how much less of them at a time when there are too many; and for what hits aircraft, from which wave on and until which one the light one does. */
+const GIANTS = 0.35, HORDE = 0.5, LESS = 0.05, ANTI_AIR = { share: 0.15, from: 3, light: 10 };
 /** How many get an order together, how many aircraft go for one building, and the ticks between two looks for those who stand idle. */
 const GROUP = 60, SQUAD = 8, LOOK = 50;
 /** Ticks between two looks for those who are lost, and how far one has to get in that time not to be. */
@@ -32,9 +34,9 @@ type Some = [DefId, number][];
 type How = { queue?: boolean; slots?: [] };
 const d2 = (a: At, b: At) => Math.hypot(a.x - b.x, a.z - b.z);
 
-export const metalOf = (n: number): number => RULES.base * n ** RULES.grows * RULES.late ** Math.max(0, n - RULES.from);
+export const metalOf = (n: number, outset: OutsetName = BARE): number => RULES.base * n ** RULES.grows * RULES.late ** Math.max(0, n - RULES.from) + (MORE[outset] * Math.max(0, 11 - n)) / 10;
 /** Which waves bring aircraft, for about half their metal, and which bring giants. */
-export const byAir = (n: number): boolean => n % 10 === 5, withGiants = (n: number): boolean => n > 0 && n % 10 === 0;
+export const byAir = (n: number): boolean => n % 10 === 5, withGiants = (n: number): boolean => n >= 10 && !byAir(n);
 const mix = (n: number): [DefId, number][] =>
   byAir(n) ? [["bomber", 0.35], ["fighter", 0.1], ["raider", 0.2], ["tank", 0.35]]
   : n < 4 ? [["raider", 1]]
@@ -44,20 +46,24 @@ const mix = (n: number): [DefId, number][] =>
 
 const many = (some: Some) => some.reduce((n, [, c]) => n + c, 0);
 /** What a wave brings. @param room for how many there is room. If that is too little, some of the Draugrs come as fewer and heavier ones for the same metal, and if it still is, the cheapest stay away */
-export function bring(n: number, room: number = RULES.most): Some {
-  let out = pick(n, HORDE);
-  for (let share = HORDE - LESS; share > -LESS / 2 && many(out) > room; share -= LESS) out = pick(n, Math.max(0, share));
+export function bring(n: number, room: number = RULES.most, outset: OutsetName = BARE): Some {
+  const whole = metalOf(n, outset);
+  let out = pick(n, whole, HORDE);
+  for (let share = HORDE - LESS; share > -LESS / 2 && many(out) > room; share -= LESS) out = pick(n, whole, Math.max(0, share));
   if (many(out) > room) {
     out.sort(([a], [b]) => DEFS[b].metal - DEFS[a].metal);
     for (const s of out) { s[1] = Math.min(s[1], Math.max(0, room)); room -= s[1]; }
   }
   return out.filter(([, c]) => c > 0);
 }
-function pick(n: number, horde: number): Some {
-  const out: Some = [], whole = metalOf(n);
+function pick(n: number, whole: number, horde: number): Some {
+  const out: Some = [];
   let left = whole;
   const add = (id: DefId, count: number) => { if (count > 0) out.push([id, count]); };
-  if (withGiants(n)) { const id = n % 20 ? "fenrir" : "jotun", count = Math.max(1, Math.floor((left * GIANTS) / DEFS[id].metal)); add(id, count); left -= count * DEFS[id].metal; }
+  if (withGiants(n)) {
+    const { jotun, fenrir } = DEFS, big = Math.floor((whole * GIANTS) / 2 / jotun.metal), small = Math.max(1, Math.floor((whole * GIANTS - big * jotun.metal) / fenrir.metal));
+    add("jotun", big); add("fenrir", small); left -= big * jotun.metal + small * fenrir.metal;
+  }
   if (!byAir(n)) { const count = Math.round((left * horde) / DEFS.draugr.metal); add("draugr", count); left -= count * DEFS.draugr.metal; }
   if (n >= ANTI_AIR.from && !byAir(n)) { const id = n > ANTI_AIR.light ? "heavy_flak" : "flak", count = Math.round((whole * ANTI_AIR.share) / DEFS[id].metal); add(id, count); left -= count * DEFS[id].metal; }
   for (const [id, share] of mix(n)) add(id, Math.round((Math.max(0, left) * share) / DEFS[id].metal));
@@ -111,7 +117,7 @@ export class Waves {
   /** How many of them are on the map. */
   get left(): number { return this.theirs().length; }
   /** What the next one brings, as it is now: there is room for more when some of these fall. */
-  get coming(): Some { return bring(this.n + 1, RULES.most - this.left); }
+  get coming(): Some { return bring(this.n + 1, RULES.most - this.left, this.sim.outset); }
   private theirs(): Unit[] { return this.sim.units.filter((u) => u.owner === SENT && !u.dead); }
 
   /** Call once in every step, before anything moves. */

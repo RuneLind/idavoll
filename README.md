@@ -91,10 +91,10 @@ Choose "Hold the line" at the top of the start screen, and there is no enemy bas
 ![The start screen with "Hold the line" chosen, and the place that the waves come from on the map](docs/images/hold-menu.jpg)
 
 - The first wave comes after three minutes, and then one every minute, also when the last one is not beaten.
-- Each wave is worth more metal than the one before: 200 in the first, about 3,000 in the fifth and about 10,000 in the tenth.
-- Half the metal of an ordinary wave is Draugrs: 3 in the first, 35 in the fourth and more than 100 in the eighth. For the same metal they beat laser towers and Ulvs, and lose to Huskarls and bastions. They leave no wrecks.
+- Each wave is worth more metal than the one before: 200 in the first, about 3,000 in the fifth and about 10,000 in the tenth. If you begin with an economy the first ones are bigger: 450 metal in the first with a small one and 1,200 with a big one. That fades out by wave 11.
+- Half the metal of an ordinary wave is Draugrs. When you begin with the commander only that is 3 in the first, 35 in the fourth and more than 100 in the eighth. For the same metal they beat laser towers and Ulvs, and lose to Huskarls and bastions. They leave no wrecks.
 - At most 1,000 of them are on the map. When there is no room for a whole wave, it has fewer Draugrs and more of the heavier ones. If that is not enough, the cheapest stay away.
-- Waves 5, 15, 25 and so on bring aircraft, for almost half their metal. No Draugrs come with them. Every tenth brings giants: 1 Fenrir in wave 10 and 6 Jotuns in wave 20.
+- Waves 5, 15, 25 and so on bring aircraft, for almost half their metal. No Draugrs come with them. From wave 10 on all the others bring giants, a few more as time goes: 1 Fenrir in wave 10, the first Jotun in wave 17, and 3 Fenrirs and 1 Jotun in wave 20.
 - They come from one direction, or from two or three if you choose that. An orange triangle on the minimap shows where. On open land that is the corner farthest from you, and then the two others.
 - A panel below the clock counts down to the next wave and says what it brings, so that you have a minute to build against it. It turns red for the last ten seconds.
 - A closed ring of buildings does not keep them out: those who find no way in break one.
