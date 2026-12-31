@@ -490,6 +490,7 @@ describe("war", () => {
       return { s, u, foe, hit };
     };
     test("costs 1,100 metal with the bastion it was, and reaches further than artillery", () => {
+      expect(gungnir.weapon).toMatchObject({ range: 430, minRange: 110, damage: 420, reload: 4.2, splash: 46, hits: "ground" }); // as they were tried
       expect([worth(gungnir), gungnir.weapon!.range > artillery.weapon!.range, artillery.weapon!.range > bastion.weapon!.range]).toEqual([1100, true, true]);
     });
     test("is as the README says", async () => {
