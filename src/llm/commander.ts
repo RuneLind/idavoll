@@ -356,11 +356,11 @@ export class LlmCommander {
     return named;
   }
 
-  /** What it takes to start a building that not every builder can: who can, and which of them there are, are on order, or have to be made. Not in a Forge, which takes one of them itself. An Eir is no answer for a general who leads the builders only. */
+  /** What it takes to start a building that not every builder can: who can, and which of them there are, are on order, or have to be made. Not in a Forge, which takes one of them itself. One that somebody else leads, or will lead, is not one to wait for. */
   private takes(def: DefId): string {
-    const mine = this.mine(), kinds = DEF_IDS.filter((id) => starts(DEFS[id], def)), able = mine.filter((u) => u.progress >= 1 && starts(u.def, def)), have = able.filter((u) => this.mayOrder(u)), soon = mine.filter((u) => kinds.some((k) => onOrder(u, k) && (!marches(DEFS[k]) || (this.part?.fights ?? true)))), from = DEF_IDS.filter((id) => !STRUCTURES.includes(id) || starts(DEFS.engineer, id)).flatMap((id) => { const d = offers(DEFS[id]).find((k) => kinds.includes(k)); return d ? [`${oneOf(id)} ${DEFS[d].from === id ? "becomes" : "makes"} one`] : []; });
+    const { me } = this, mine = this.mine(), kinds = DEF_IDS.filter((id) => starts(DEFS[id], def)), able = mine.filter((u) => u.progress >= 1 && starts(u.def, def)), have = able.filter((u) => this.mayOrder(u)), soon = mine.filter((u) => kinds.some((k) => onOrder(u, k) && (this.part?.leads({ def: DEFS[k], owner: me } as Unit) ?? true))), from = DEF_IDS.filter((id) => !STRUCTURES.includes(id) || starts(DEFS.engineer, id)).flatMap((id) => { const d = offers(DEFS[id]).find((k) => kinds.includes(k)); return d ? [`${oneOf(id)} ${DEFS[d].from === id ? "becomes" : "makes"} one`] : []; });
     const ids = (us: Unit[]) => us.map((u) => `#${u.id}`).join(", ");
-    return `only ${anyOf(kinds)} can start ${oneOf(def)}: ${have.length ? `you have ${ids(have)}` : soon.length ? `one is on order in ${ids(soon)}` : from.join(" or ")}${!have.length && able.length ? `. ${able.map((u) => `#${u.id} (${this.part!.bar(u)})`).join(", ")} can start it too` : ""}. Any builder can assist one that has begun`;
+    return `only ${anyOf(kinds)} can start ${oneOf(def)}: ${have.length ? `you have ${ids(have)}` : soon.length ? `one is on order in ${ids(soon)}` : from.join(" or ")}${!have.length && able.length ? `. ${able.map((u) => `#${u.id} could too (${this.part!.bar(u)})`).join(", ")}` : ""}. Any builder can assist one that has begun`;
   }
 
   private one(as: LlmOrder): string | null {

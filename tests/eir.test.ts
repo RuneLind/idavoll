@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { buildBrief } from "../src/llm/brief.ts";
 import { LlmCommander } from "../src/llm/commander.ts";
-import { NOT_YOURS, ROLES } from "../src/llm/role.ts";
+import { NOT_YOURS, ROLES, type RoleId } from "../src/llm/role.ts";
 import type { LlmReply } from "../src/llm/schema.ts";
 import { Routes } from "../src/render/routes.ts";
 import { CELL, DEFS, STRUCTURES, starts, type DefId } from "../src/sim/defs.ts";
 import { Sim, type Order, type Unit } from "../src/sim/sim.ts";
+import { side as led } from "./sides.ts";
 import { camp } from "./staff.ts";
 
 const d2 = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -121,6 +122,15 @@ describe("an Eir who is told to repair one and then something else", () => {
   });
 });
 
+test("the line on the map shows a repair of a whole one only where an Eir stays with it", () => {
+  const t = field(), e = t.put("eir", 0, 0), v = t.put("tank", 0, 0, 260), routes = new Routes(t.s), at = (dx: number) => ({ x: t.x + dx, z: t.z }), repair: Order = { t: "repair", target: v.id }; routes.budget = 1e9;
+  const shows = (next: Order | null, ...orders: Order[]) => { e.orders = []; orders.forEach((o, i) => t.order([e], o, i > 0)); return routes.plan(0, [e], next ? [next] : [], true).stops.map((p): string => p.t); };
+  expect([shows(null, repair), shows(null, { t: "move", ...at(200) }, repair), shows({ t: "move", ...at(200) }, repair)]).toEqual([["repair"], ["move", "repair"], ["move"]]);
+  // a patrol never ends, so nothing after it is the last thing she does
+  const patrol: Order = { t: "patrol", ...at(200) }; expect(shows(null, patrol, repair)).toEqual(["patrol", "patrol"]); let near = Infinity, stays = 0;
+  e.orders = []; t.order([e], patrol); t.order([e], repair, true); t.run(900, () => { near = Math.min(near, d2(e, v)); if (e.orders[0]!.t === "repair") stays++; }); expect([stays < 3, near > 200, e.orders.map((o) => o.t)]).toEqual([true, true, ["patrol", "patrol"]]);
+});
+
 test("an Eir starts all that a Sindre can, and builds it four times as fast", () => {
   const took = (who: DefId, def: DefId) => { const t = field(), b = t.put(who, 0, 0); expect(t.order([b], { t: "build", def, x: t.x + 90, z: t.z })).toBeNull(); expect(t.until(() => t.s.units.some((u) => u.def.id === def), 50)).toBe(true); const from = t.s.tick; expect(t.until(() => !b.orders.length, 4000)).toBe(true); return t.s.tick - from; };
   expect(EIR.build!.options).toEqual(DEFS.engineer_2.build!.options);
@@ -166,12 +176,21 @@ describe("a model with an Eir", () => {
       c.report(); c.execute({ plan: "", orders: [{ do: "build", who: first ? `#${us[0]!.id}` : "builders", what: "forge", where: "home" }] }); return c.failed.map((f) => f.split(": ").slice(1).join(": ").replaceAll(/#\d+/g, (id) => us.find((u) => `#${u.id}` === id)!.def.id))[0];
     };
     const [njord, , tyr] = ROLES as [(typeof ROLES)[number], unknown, (typeof ROLES)[number]], makes = "only an engineer_2 or an eir can start a forge: a land_factory_2 makes one. ";
-    expect(of(njord, ["engineer", "eir"])).toStartWith(`${makes}eir (${NOT_YOURS}) can start it too. `);
+    expect(of(njord, ["engineer", "eir"])).toStartWith(`${makes}eir could too (${NOT_YOURS}). `);
     expect(of(njord, ["engineer", "forge"], true)).toStartWith(`${makes}Any builder`);
     expect(of(njord, ["engineer", "engineer_2", "eir"])).toBeUndefined();
     expect(of(njord, ["engineer", "engineer_2", "eir"], false, true)).toStartWith("only an engineer_2 or an eir can start a forge: you have engineer_2. Any builder");
     expect(of(tyr, ["tank", "eir"])).toContain("only an engineer_2 or an eir can start a forge: you have eir. ");
     expect([njord, tyr].map((r) => r.duty(false, ROLES).includes("An eir goes with the army, so it is not yours"))).toEqual([true, false]);
+  });
+  test("is told of one on order only if he will lead it", async () => {
+    const top = async (roles: RoleId[], what: DefId) => {
+      const c = led({ roles }), { sim, models, on } = c, b = sim.commander(0)!, forge = sim.spawn(what === "eir" ? "forge" : "land_factory_2", 0, b.x + 120, b.z + 120, 1), e = sim.spawn("engineer", 0, b.x - 60, b.z, 1); forge.queue = [{ def: what, n: 1 }];
+      models.top.next = [{ plan: "", orders: [{ do: "build", who: `#${e.id}`, what: "forge", where: "home" }] }]; await on(130); return /only an engineer_2 or an eir can start a forge: (.*?)\. Any builder/.exec(models.top.reports.at(-1)!.text)?.[1]?.replaceAll(/#\d+/g, "#");
+    };
+    expect([await top(["war"], "eir"), await top(["war", "scouting"], "eir"), await top(["war"], "engineer_2"), await top(["scouting"], "eir")]).toEqual(["a land_factory_2 makes one", "a land_factory_2 makes one", "one is on order in #", "one is on order in #"]);
+    const t = field(), c = new LlmCommander(t.s, 0), e = t.put("engineer", 0, 0), f = t.put("forge", 0, 200); f.queue = [{ def: "eir", n: 1 }]; c.report(); c.execute({ plan: "", orders: [{ do: "build", who: `#${e.id}`, what: "fusion", where: "home" }] });
+    expect(c.failed[0]).toContain(`one is on order in #${f.id}. Any builder`); // with a whole side to lead
   });
   test("is asked again when a factory of his has nothing to make, and not because she builds nothing", async () => {
     const asked = async (id: DefId) => { const { sim, models, on, quiet } = camp(["war"]), b = sim.commander(0)!; for (const dz of [40, 80]) sim.spawn("tank", 0, b.x - 90, b.z + dz, 1); await quiet(); const at = id === "land_factory" ? sim.findPlacement(id, b.x + 90, b.z)! : { x: b.x - 90, z: b.z }; sim.spawn(id, 0, at.x, at.z, 1); await on(60); return models.war.reports.length; }; // without a reason the next report comes after 120 ticks. One more in an army of three is none
