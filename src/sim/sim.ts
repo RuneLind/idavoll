@@ -725,7 +725,7 @@ export class Sim {
   }
 
   private think(u: Unit): void {
-    const o = u.orders[0];
+    const o = u.orders[0], was = u.job;
     u.job = null;
     if (!o) return this.idle(u);
     switch (o.t) {
@@ -738,6 +738,7 @@ export class Sim {
         if (v && u.def.cls === "ground") { this.engage(u, v); return; }
         if (v) { this.go(u, v.x, v.z, 0); return; }
         if (o.with && !this.alone(u, o, o.with)) return;
+        if (o.t === "patrol" && u.def.build && this.tend(u, was)) { u.hasGoal = false; return; }
         this.go(u, o.x, o.z, u.def.cls === "air" ? 60 : 6, o.fx, o.fz);
         if (u.arrived) { if (o.t === "patrol") u.orders.push(o); else o.over = true; this.done(u); }
         return;
@@ -990,6 +991,21 @@ export class Sim {
     }
     const v = this.get(u.pass);
     if (v && (v.progress < 1 || v.hp < v.def.hp - 1) && gap(u, v) <= range) u.job = { kind: v.progress < 1 ? "site" : "repair", id: v.id };
+  }
+
+  /**
+   * A builder on patrol stops for what an idle one would help with, and then for the nearest wreck within reach. It begins on a wreck only with a tenth of the
+   * store free, and goes on until that is full: else it would stop and start all along a wreck field. `was`: what it did until now. False when there is nothing.
+   */
+  private tend(u: Unit, was: Unit["job"]): boolean {
+    this.lend(u);
+    if (u.job) return true;
+    const p = this.players[u.owner]!;
+    if (p.metal >= p.capM * (was?.kind === "reclaim" ? 1 : 0.9)) return false;
+    let best: Wreck | undefined, bd = REACH.reclaim(u);
+    for (const w of this.wrecks.values()) { const d = dist(w.x - u.x, w.z - u.z); if (d <= bd) { bd = d; best = w; } }
+    if (best) u.job = { kind: "reclaim", id: best.id };
+    return !!best;
   }
 
   private idle(u: Unit): void {
