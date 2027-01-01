@@ -341,11 +341,11 @@ const spec: Record<DefId, Spec> = {
     cls: "building", level: 2, from: "bastion", metal: 620, energy: 6000, work: 500, hp: 4200, radius: 22, height: 30, size: 3, vision: 260,
     weapon: { kind: "arty", range: 430, minRange: 110, damage: 420, reload: 4.2, speed: 190, splash: 46, hits: "ground" },
   },
-  // it reaches less far than a Mjolnir, so that artillery is an answer to it. What it does to a building is a third, or an Eir could walk up to a base and take it with one
+  // it reaches no further than a bastion, so that artillery is an answer to it: at 310 a group of Mjolnirs, which come 20 to 40 nearer than they have to, died to its first shot. What it does to a building is a third, or an Eir could walk up to a base and take it with one
   muspel: {
     name: "Muspel", role: "giant gun against giants and crowds: one shot clears a wide circle. Outranged by artillery, and weak against buildings",
     cls: "building", level: 3, metal: 3600, energy: 36000, work: 2880, hp: 16000, radius: 38, height: 44, size: 5, vision: 300,
-    weapon: { kind: "shell", range: 310, damage: 1000, toUnits: 3000, reload: 5, speed: 300, splash: 80, hits: "ground" },
+    weapon: { kind: "shell", range: 280, damage: 1000, toUnits: 3000, reload: 5, speed: 300, splash: 80, hits: "ground" },
   },
 };
 

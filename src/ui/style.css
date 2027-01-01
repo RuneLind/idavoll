@@ -184,11 +184,11 @@ dialog { background: #10171b; color: var(--text); border: 1px solid var(--line2)
   :root { --clock: 306px; }
   button, select, input:not([type=checkbox], [type=range]) { min-height: 44px; } #clock button { min-width: 44px; } #view label, .llm label, .prefs label { min-height: 44px; } input[type=checkbox] { width: 22px; height: 22px; }
   #toasts { left: calc(var(--clock) + 20px); top: 90px; max-width: calc(100% - var(--clock) - var(--all) - 40px); pointer-events: none; } #toasts button { pointer-events: auto; } /* beside the clock: five of them would reach the panel above the minimap */
-  .played #right, .played:has(:where(#build) > :nth-child(13):not(.rep)) #right { bottom: 342px; } @media (max-width: 900px) { .played #right, .played:has(:where(#build) > :nth-child(13):not(.rep)) #right { bottom: 528px; } } /* there #build lies below the rest of the panel */
+  .played #right, .played:has(:where(#build) > :nth-child(13):not(.rep)) #right { bottom: 342px; } @media (max-width: 1020px) { .played:has(:where(#build) > :nth-child(13):not(.rep)) #right { bottom: 358px; } } @media (max-width: 900px) { .played #right, .played:has(:where(#build) > :nth-child(13):not(.rep)) #right { bottom: 528px; } } /* there #build lies below the rest of the panel */
   #hud.atop #right { z-index: 1; bottom: 8px; } /* your open panel, and a card that shows its plans: over the buttons, until it is folded again */
   #build { flex: 0 1 553px; width: auto; min-width: 200px; max-height: 330px; overflow: auto; }
 }
-@media (pointer: coarse) { #build:has(.rep), #build:has(> :nth-child(13)) { width: auto; } } /* or a factory would reach over the buttons at the right */
+@media (pointer: coarse) { #build:has(.rep), #build:has(> :nth-child(13)) { width: auto; } } @media (pointer: coarse) and (min-width: 901px) { #build:has(> :nth-child(13)) { min-width: 373px; } #panel:has(> #build > :nth-child(13)) { max-width: max(664px, 100vw - 342px); } } /* or a factory would reach over the buttons at the right. Thirteen need four beside each other, or the last is below what one sees */
 @media (pointer: coarse) and (max-width: 900px) { #panel { flex-wrap: wrap; } #info { flex: 1; } #build { flex-basis: 100%; max-height: 251px; border-top: 1px solid var(--line); } #panel > #build { border-left: 0; } }
 @media (prefers-reduced-motion: no-preference) { #stall { animation: warn 1.6s ease-in-out infinite; } @keyframes warn { 50% { background: #8a2d1e; } } }
 

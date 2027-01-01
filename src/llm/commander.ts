@@ -356,9 +356,9 @@ export class LlmCommander {
     return named;
   }
 
-  /** What it takes to start a building that not every builder can: who can, and which of them there are, are on order, or have to be made. Not in a Forge, which takes one of them itself. One on order that somebody else will lead is not one to wait for. */
+  /** What it takes to start a building that not every builder can: who can, and which of them there are, are on order, or have to be made. Not in a Forge, which takes one of them itself, unless only a Forge makes one. One on order that somebody else will lead is not one to wait for. */
   private takes(def: DefId): string {
-    const { me } = this, mine = this.mine(), kinds = DEF_IDS.filter((id) => starts(DEFS[id], def)), able = mine.filter((u) => u.progress >= 1 && starts(u.def, def)), have = able.filter((u) => this.mayOrder(u)), soon = mine.filter((u) => kinds.some((k) => onOrder(u, k) && (this.part?.leads({ def: DEFS[k], owner: me } as Unit) ?? true))), from = DEF_IDS.filter((id) => !STRUCTURES.includes(id) || starts(DEFS.engineer, id)).flatMap((id) => { const d = offers(DEFS[id]).find((k) => kinds.includes(k)); return d ? [`${oneOf(id)} ${DEFS[d].from === id ? "becomes" : "makes"} one`] : []; });
+    const { me } = this, mine = this.mine(), kinds = DEF_IDS.filter((id) => starts(DEFS[id], def)), able = mine.filter((u) => u.progress >= 1 && starts(u.def, def)), have = able.filter((u) => this.mayOrder(u)), soon = mine.filter((u) => kinds.some((k) => onOrder(u, k) && (this.part?.leads({ def: DEFS[k], owner: me } as Unit) ?? true))), makers = DEF_IDS.filter((id) => offers(DEFS[id]).some((k) => kinds.includes(k))), simple = makers.filter((id) => !STRUCTURES.includes(id) || starts(DEFS.engineer, id)), from = (simple.length ? simple : makers).map((id) => `${oneOf(id)} ${kinds.some((k) => DEFS[k].from === id) ? "becomes" : "makes"} one`);
     const ids = (us: Unit[]) => us.map((u) => `#${u.id}`).join(", ");
     return `only ${anyOf(kinds)} can start ${oneOf(def)}: ${have.length ? `you have ${ids(have)}` : soon.length ? `one is on order in ${ids(soon)}` : from.join(" or ")}${!have.length && able.length ? `. ${able.map((u) => `#${u.id} could start it too (${this.part!.bar(u)})`).join(", ")}` : ""}. Any builder can assist one that has begun`;
   }

@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { lacks, share, type Part } from "../src/ui/column.ts";
+import { STRUCTURES } from "../src/sim/defs.ts";
 
 const talk = (want: number): Part => ({ kind: "talk", want }), list = (want: number, one = 160): Part => ({ kind: "list", want, one }), report = (want: number): Part => ({ kind: "report", want });
 describe("who gives way in the column", () => {
@@ -133,7 +134,7 @@ describe("the style sheet", () => {
   const says = async (who: string, prop: string) => {
     const css = (await sheet()).replace(/\/\*.*?\*\//gs, ""), found: { media: string[]; what: string }[] = [], open: string[] = [];
     for (const [part, head] of css.matchAll(/([^{};]*)\{|\}|[^{};]+/g)) if (head !== undefined) open.push(head.trim()); else if (part === "}") open.pop(); else if (open.at(-1)?.split(/,\s*/).includes(who) && part.trim().startsWith(`${prop}:`)) found.push({ media: open.slice(0, -1), what: part.trim().slice(prop.length + 1).trim() });
-    const holds = (media: string, width: number, finger: boolean, high: number) => media.replace("@media ", "").split(", ").some((one) => one.split(" and ").every((c) => (c.startsWith("(max-width: ") ? width <= parseInt(c.slice(12)) : c.startsWith("(max-height: ") ? high <= parseInt(c.slice(13)) : c === `(pointer: ${finger ? "coarse" : "fine"})`)));
+    const holds = (media: string, width: number, finger: boolean, high: number) => media.replace("@media ", "").split(", ").some((one) => one.split(" and ").every((c) => (c.startsWith("(max-width: ") ? width <= parseInt(c.slice(12)) : c.startsWith("(min-width: ") ? width >= parseInt(c.slice(12)) : c.startsWith("(max-height: ") ? high <= parseInt(c.slice(13)) : c === `(pointer: ${finger ? "coarse" : "fine"})`)));
     return (width: number, finger = false, high = 900) => found.filter((f) => f.media.every((m) => holds(m, width, finger, high))).at(-1)?.what;
   };
   test("ends the column above the panel of what is selected at every width, and lower for somebody who watches", async () => {
@@ -143,11 +144,19 @@ describe("the style sheet", () => {
     const most = await says("#build", "max-height"), needs = (w: number, finger: boolean) => (finger ? (w <= 900 ? 220 + parseFloat(most(w, true)!) : 342) : w <= 740 ? 394 : w <= 920 ? 372 : w <= 1000 ? 340 : w <= 1250 ? 262 : 184);
     const end = await says(".played #right", "bottom"), watched = await says("#right", "bottom");
     // and that of an Eir, who has one button more
-    const eir = await says("#build:has(> :nth-child(13))", "width"), higher = await says(".played:has(:where(#build) > :nth-child(13):not(.rep)) #right", "bottom"), hers = (w: number, finger: boolean) => (finger ? (w <= 900 ? 443 : 342) : w <= 990 ? 372 : w <= 1080 ? 340 : w <= 1320 ? 262 : 184);
+    const eir = await says("#build:has(> :nth-child(13))", "width"), higher = await says(".played:has(:where(#build) > :nth-child(13):not(.rep)) #right", "bottom"), hers = (w: number, finger: boolean) => (finger ? (w <= 900 ? 443 : w <= 1011 ? 357 : 342) : w <= 990 ? 372 : w <= 1080 ? 340 : w <= 1320 ? 262 : 184);
     expect([1181, 1180, 921, 920].map((w) => eir(w))).toEqual(["641px", "465px", "465px", "289px"]); expect(eir(1180, true)).toBe("auto");
     for (const finger of [false, true]) for (let w = 700; w <= 1400; w++) { const high = parseFloat(higher(w, finger) ?? end(w, finger)!); expect([w, finger, high >= hers(w, finger)]).toEqual([w, finger, true]); }
     for (const finger of [false, true]) for (let w = 700; w <= 1300; w++) { const high = parseFloat(end(w, finger)!); expect([w, finger, high >= needs(w, finger)]).toEqual([w, finger, true]); }
     expect([watched(800), watched(1300)]).toEqual(["8px", "8px"]);
+  });
+  test("shows an Eir's last button to a finger without a scroll, on a screen where her buttons stand beside the rest", async () => {
+    const least = await says("#build:has(> :nth-child(13))", "min-width"), other = await says("#build", "min-width"), high = await says("#build", "max-height"), most = await says("#panel:has(> #build > :nth-child(13))", "max-width");
+    // a button is 84 wide and 74 high, with 4 between them, 12 at the sides and 10 above and below
+    for (let w = 901; w <= 1400; w++) { const beside = Math.floor((parseFloat(least(w, true) ?? other(w, true)!) - 25 + 4) / 88), rows = Math.ceil(STRUCTURES.length / beside); expect([w, rows * 78 - 4 + 20 <= parseFloat(high(w, true)!)]).toEqual([w, true]); }
+    for (const w of [700, 820, 900]) expect([w, least(w, true), most(w, true)]).toEqual([w, undefined, undefined]); // there they have all of its width
+    expect(least(1180)).toBeUndefined(); expect(most(1180)).toBeUndefined();
+    expect(most(1024, true)).toBe("max(664px, 100vw - 342px)"); // 232 before the panel, and 110 behind it for the buttons at the right
   });
   /** The pixels of a length in the sheet, where these names stand for so much. */
   const px = (what: string, names: Record<string, number>) => new Function("min", "clamp", `return ${Object.entries(names).reduce((t, [k, v]) => t.replaceAll(k, String(v)), what).replace(/calc|px/g, "")}`)(Math.min, (a: number, b: number, c: number) => Math.max(a, Math.min(b, c))) as number;

@@ -94,7 +94,7 @@ Select a finished bastion and press D, and it becomes a Gungnir: one long gun th
 One enormous gun for the end of a match. Only an Eir can start it: select her, press B and then T. It costs 3,600 metal and 36,000 energy, and takes her 48 seconds if you have 75 metal and 750 energy a second for it.
 
 - One shot every five seconds does 3,000 damage to a unit and clears a circle of 80 around it, so it is for giants and crowds. To a building it does a third of that.
-- It reaches 310: further than a bastion, and less far than a Mjolnir. Artillery with a Vor beats it, and so do bombers. Keep missile towers and a Gungnir beside it.
+- It reaches 280, as far as a bastion and less far than a Mjolnir. Mjolnirs with a Vor beat one, and with Huskarls in front of them also two. Bombers beat it too. Keep missile towers and a Gungnir beside it.
 - One Jotun beats one Muspel, but three Muspels beat two Jotuns, which cost about the same. In a test on 24 maps, a base with three Jotuns and an Eir held 18.1 waves on average, and 19.3 with two Muspels in it.
 
 ## Hold the line

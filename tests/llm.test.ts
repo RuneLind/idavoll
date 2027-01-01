@@ -7,7 +7,7 @@ import { buildBrief } from "../src/llm/brief.ts";
 import { LlmCommander } from "../src/llm/commander.ts";
 import { parsePlace, sectorCenter, sectorOf, sectorSide } from "../src/llm/places.ts";
 import { type LlmReply, parseReply } from "../src/llm/schema.ts";
-import { CELL, DEFS, DEF_IDS, SIZES, type DefId } from "../src/sim/defs.ts";
+import { CELL, DEFS, DEF_IDS, SIZES, STRUCTURES, type DefId } from "../src/sim/defs.ts";
 import { Sim, type Unit } from "../src/sim/sim.ts";
 import { apiProvider, cliProvider } from "../server/providers.ts";
 
@@ -780,6 +780,11 @@ describe("orders", () => {
         expect(none.say(none.by("#999", "solar"))).toEqual(['build solar by #999 at home: nobody matches "#999"']);
         expect(none.say(none.by(none.id(none.e), what), none.by(none.id(none.e), "solar"))).toEqual([expect.stringContaining(why(what, makes))]); expect(none.work(none.e)).toEqual(["solar"]);
       }
+    });
+
+    test("and always what makes the one it takes, also for a Muspel, where that is the Forge", () => {
+      const t = crew(false); for (const what of STRUCTURES) for (const e of t.say(t.by(t.id(t.e), what))) expect([what, e]).toEqual([what, expect.stringMatching(/: only .* can start .*: \S.* (?:makes|becomes) one\. Any builder/)]);
+      expect(t.say(t.by(t.id(t.e), "muspel"))).toEqual([`build muspel by ${t.id(t.e)} at home: only an eir can start a muspel: a forge makes one. Any builder can assist one that has begun`]);
     });
 
     test("is refused with where a Sindre is on order, so that no second one is ordered", () => {

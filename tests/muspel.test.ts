@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { uneven } from "../scripts/fights.ts";
+import { fight, uneven } from "../scripts/fights.ts";
 import { builderMenu } from "../src/input/controls.ts";
 import { buildBrief } from "../src/llm/brief.ts";
 import { CELL, DEFS, STRUCTURES, worth, type DefId } from "../src/sim/defs.ts";
@@ -41,10 +41,17 @@ describe("a Muspel", () => {
     const u = field(), house = u.post("forge", 180, 120), foe = u.post("jotun", 220, -150); shot(u); expect([u.lost(house), u.lost(foe)]).toEqual([0, GUN.toUnits!]);
   });
 
-  test("reaches further than a Bastion and less far than a Mjolnir, which hits it from out of its reach when somebody shows it the way", () => {
-    expect([GUN.range > DEFS.bastion.weapon!.range, GUN.range < DEFS.artillery.weapon!.range]).toEqual([true, true]);
+  test("reaches as far as a Bastion and less far than a Mjolnir, which hits it from out of its reach when somebody shows it the way", () => {
+    expect([GUN.range, GUN.range < DEFS.artillery.weapon!.range, GUN.range < MUSPEL.vision]).toEqual([DEFS.bastion.weapon!.range, true, true]);
     const t = field(), arty = t.put("artillery", 1, GUN.range + 30), eye = t.post("mobile_radar", GUN.range + 90); expect(eye.def.radar).toBeGreaterThan(GUN.range);
     t.run(400); expect([t.lost(t.gun) > 0, arty.hp]).toEqual([true, arty.def.hp]);
+  });
+
+  test("loses to a group of Mjolnirs with a Vor for its own price, though those behind push the first ones nearer", () => {
+    for (const seed of [5, 6, 7]) for (const flip of [false, true]) {
+      const s = new Sim(seed, [{ name: "A" }, { name: "B" }]), armies = ["muspel", "artillery*29+mobile_radar*1"]; fight(s, flip ? armies.reverse() : armies, 3600);
+      const left = (id: DefId) => s.units.filter((u) => !u.dead && u.def.id === id).length; expect([seed, flip, left("muspel"), left("artillery")]).toEqual([seed, flip, 0, 15]);
+    }
   });
 
   test("loses to one Jotun, which costs more, and not to a Fenrir or a crowd for its own price, and three beat two Jotuns", () => {
