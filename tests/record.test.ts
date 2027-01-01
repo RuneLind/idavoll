@@ -316,7 +316,7 @@ describe("taken, in part, or refused", () => {
   });
 
   test("builders who cannot start a fusion plant: only those named by id did not take it", () => {
-    const d = answers(), { n, one, b, e, e2, t } = d, two = put(d, "engineer_2", 0, b.x + 60, b.z + 90), fusion = { do: "build", what: "fusion", where: "home" }, takes = `only a commander_2 or an engineer_2 can start a fusion: you have ${n(two)}. Any builder can assist one that has begun`;
+    const d = answers(), { n, one, b, e, e2, t } = d, two = put(d, "engineer_2", 0, b.x + 60, b.z + 90), fusion = { do: "build", what: "fusion", where: "home" }, takes = `only a commander_2, an engineer_2 or an eir can start a fusion: you have ${n(two)}. Any builder can assist one that has begun`;
     expect(one({ ...fusion, who: `${n(b)},${n(two)},${n(e)}` })).toEqual(["part", `not taken by ${n(b)}, ${n(e)}: cannot start a fusion`]);
     expect(one({ ...fusion, who: `${n(two)},${n(t)},${n(e)}` })).toEqual(["part", `not taken by ${n(t)}: not a builder; not taken by ${n(e)}: cannot start a fusion`]);
     expect(one({ ...fusion, who: "builders" })).toEqual(["taken"]);
@@ -331,7 +331,7 @@ describe("taken, in part, or refused", () => {
       [{ ...move, who: `engineer_2, ${n(t)}` }, ["taken", nobody("engineer_2")]], [{ ...move, who: `${n(t)}, Sindre , gamma,` }, ["taken", nobody("Sindre", "gamma")]], [{ ...move, who: "engineer_2" }, ["refused", 'nobody matches "engineer_2"']],
       [{ ...move, who: `idle, ${n(t)}` }, ["taken", ...(busy ? [nobody("idle")] : [])]], ...(busy ? [[{ ...move, who: "idle" }, ["refused", 'nobody matches "idle"']] as [object, string[]]] : []),
       [{ do: "overcharge", who: "idle", what: n(foe) }, ["taken", `${busy ? `${nobody("idle")}; ` : ""}${picked(b)}`]], [{ do: "overcharge", who: "commander, idle", what: n(foe) }, ["taken", ...(busy ? [nobody("idle")] : [picked(b)])]],
-      [{ do: "build", what: "fusion", who: "gamma", where: "home" }, ["refused", 'nobody matches "gamma", and only a commander_2 or an engineer_2 can start a fusion: a commander becomes one or a land_factory_2 makes one. Any builder can assist one that has begun']],
+      [{ do: "build", what: "fusion", who: "gamma", where: "home" }, ["refused", 'nobody matches "gamma", and only a commander_2, an engineer_2 or an eir can start a fusion: a commander becomes one or a land_factory_2 makes one. Any builder can assist one that has begun']],
     ];
     const all = [false, true].flatMap((busy) => rows(busy).map(([o, want]) => ({ busy, o, want })));
     expect(all.map(({ busy, o }) => { for (const u of [b, e, e2]) u.orders = busy ? [{ t: "move", x: 1, z: 1 }] : []; return { busy, o, want: one(o) }; })).toEqual(all);

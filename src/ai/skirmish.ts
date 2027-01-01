@@ -117,7 +117,7 @@ export class SkirmishAI {
     const idle = ready.filter((u) => u.def.build && u.def.cls !== "building" && (!u.orders.length || (u.orders[0]!.t === "repair" && sim.tick >= (this.helpUntil.get(u.id) ?? 0))));
     const planned = (id: DefId) => ready.reduce((s, u) => s + u.orders.filter((o) => o.t === "build" && o.def === id && !o.site).length, 0);
     const danger = (at: { x: number; z: number }, what: UnitDef) => foes.some((f) => f.def.weapon && f.def.cls !== "air" && d2(f, at) < 260) || [...p.ghosts.values()].some((g) => g.def.weapon && d2(g, at) < clearOf(g.def, what));
-    /** The same beside what only a Sindre can start, where only what can hurt it counts, as `danger` below has it. Aircraft are soon somewhere else, so those it can tell do not. */
+    /** The same beside what it needs a Sindre for, where only what can hurt it counts, as `danger` below has it. Aircraft are soon somewhere else, so those it can tell do not. */
     const unsafe = (at: { x: number; z: number }, what: UnitDef) => this.danger((f, d) => d?.cls !== "air" && d2(f, at) < (d?.cls === "building" ? clearOf(d, what) : 260), foes, [...p.ghosts.values()]);
     const upgrading = ready.filter((u) => u.def.build && u.making && DEFS[u.making.def].from);
     const plant = ready.some((u) => u.def.id === "fusion"), rich = p.incM > BIG.income && (p.metal > BIG.metal || p.incM > BIG.flow);

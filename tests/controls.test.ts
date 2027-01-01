@@ -62,6 +62,17 @@ const setup = (id: DefId = "engineer", size?: SizeName) => { const s = new Sim(7
 const mex = (s: Sim, owner: number, p: { id: string; x: number; z: number }, def: DefId = "mex") => { const m = s.spawn(def, owner, p.x, p.z, 1); (s as unknown as { spotTaken: Map<string, number> }).spotTaken.set(p.id, m.id); return m; };
 const far = (s: Sim) => s.commander(1)!;
 
+test("an Eir among fighting units is one of the army, and by herself or among builders she is a builder", async () => {
+  const { s, e } = setup(), put = (id: DefId, dx: number) => { const p = s.nav.center(s.nav.nearestFree(e.x + dx, e.z + 60)); return s.spawn(id, 0, p.x, p.z, 1); }, eir = put("eir", -60), tank = put("tank", 60), site = s.spawn("land_factory", 0, e.x + 200, e.z, 1); s.step();
+  const h = await hands(s, []), free = s.map.spots.find((q) => s.spotLooksFree(0, q))!, lies = { x: e.x + 120, z: e.z - 60 }, id = s["nextId"]++; s.wrecks.set(id, { id, def: DEFS.tank, ...lies, heading: 0, metal: 50, full: 50 });
+  const does = (sel: Unit[]) => { h.c.select(sel.map((u) => u.id)); return [lies, free, site].map((p) => h.over({ x: p.x, z: p.z })[0]?.t ?? "none"); };
+  for (const sel of [[eir, tank], [tank, eir]]) expect(does(sel)).toEqual(["move", "move", "guard"]); // the tank would else stay behind
+  for (const sel of [[eir], [eir, e], [e], [e, tank], [eir, tank, e]]) expect(does(sel)).toEqual(["reclaim", "build", "repair"]);
+  const ids = () => h.c.selection.map((u) => u.id).sort(); h.c.army(); expect(ids()).toEqual([eir.id, tank.id].sort());
+  h.c.select([]); h.c["selectBox"]({ x0: 0, y0: 0, x1: 9999, y1: 9999 } as never, false); expect(ids()).toEqual([eir.id, tank.id].sort());
+  (h.cam as unknown as { flyTo(): void }).flyTo = () => {}; const idle = new Set<string>(); for (let i = 0; i < 5; i++) { h.c.nextIdle(); idle.add(h.c.selection[0]!.def.id); } expect([...idle].sort()).toEqual(["commander", "engineer"]);
+});
+
 test("a click on the head or the tail of a Fenrir finds it, also with its head turned, but not on one that only radar sees", async () => {
   const { s, e } = setup("tank"), f = s.spawn("fenrir", 1, e.x + 90, e.z, 1); s.step(); f.heading = f.turret = Math.PI / 2;
   const h = await hands(s, [e]), found = (x: number, z = 0) => h.c.unitAt(f.x + x, f.z + z)?.id === f.id;
@@ -154,7 +165,7 @@ test("each thing a factory can make has a key of its own, none of them one that 
     const upgrade = d.build.options.findIndex((id) => DEFS[id].from), units = d.build.options.length - +(upgrade >= 0);
     expect([d.id, keys]).toEqual([d.id, [...["q", "w", "e", "r", "a", "s", ...(upgrade < 0 ? ["d", "z"] : ["", ""]), "", "", "", ""].slice(0, units), ...(upgrade < 0 ? [] : ["d"])]]); // an upgrade is last, and on D wherever it is, and the units after the sixth have no key beside one. Those of another factory have none from the ninth on: F is full screen, X the army, C the commander, V the view
   }
-  expect(factoryMenu([s.spawn("forge", 0, e.x + 60, e.z, 1)], 0)!.choices.map((c) => `${c.key} ${c.def}`)).toEqual(["q jotun", "w fenrir"]);
+  expect(factoryMenu([s.spawn("forge", 0, e.x + 60, e.z, 1)], 0)!.choices.map((c) => `${c.key} ${c.def}`)).toEqual(["q jotun", "w fenrir", "e eir"]);
   const heavy = factoryMenu([s.spawn("land_factory_2", 0, e.x + 60, e.z, 1)], 0)!.choices;
   expect(heavy.map((c) => `${c.key} ${c.def}`)).toEqual(["q engineer", "w scout", "e raider", "r tank", "a artillery", "s flak", "d heavy_tank", "z sniper", " engineer_2", " heavy_flak", " armed_engineer", " mobile_radar"]); // what comes later takes no key from what is there
 });

@@ -1,4 +1,4 @@
-import { DEFS, DEF_IDS, isCommander, isEngineer, offers, oneOf, starts, wasOnce, type DefId } from "../sim/defs.ts";
+import { DEFS, DEF_IDS, STRUCTURES, isCommander, isEngineer, anyOf, marches, offers, oneOf, starts, wasOnce, type DefId } from "../sim/defs.ts";
 import { MAX_ORDERS, REACH, onOrder, unarmed, type Command, type Order, type Sim, type Unit } from "../sim/sim.ts";
 import { special } from "../sim/waves.ts";
 import { gates } from "./brief.ts";
@@ -91,7 +91,7 @@ export class LlmCommander {
   private sector(x: number, z: number): string { return sectorOf(x, z, this.sim.map.size); }
   private mine(): Unit[] { return this.sim.units.filter((u) => u.owner === this.me && !u.dead); }
   private mayOrder(u: Unit): boolean { return !this.part?.bar(u); }
-  private fighters(us = this.mine()): Unit[] { return us.filter((u) => u.def.cls !== "building" && !u.def.build && u.progress >= 1); }
+  private fighters(us = this.mine()): Unit[] { return us.filter((u) => marches(u.def) && u.progress >= 1); }
   private squadOf(id: number): string { for (const [n, s] of this.squads) if (s.has(id)) return n; return RESERVE; }
 
   /** The buildings on order, leaving out what these builders have to do. */
@@ -112,7 +112,7 @@ export class LlmCommander {
 
     const doing = (u: Unit) => {
       const o = u.orders[0];
-      if (!o) return u.job ? "helping nearby" : "IDLE";
+      if (!o) return u.job ? "helping nearby" : u.def.mends ? "ready to mend" : "IDLE";
       const more = u.orders.length > 1 ? ` (+${u.orders.length - 1} queued)` : "";
       if (o.t === "build") { const s = o.site ? sim.get(o.site) : undefined; return `building ${o.def} at ${this.sector(o.x, o.z)}${s ? ` ${Math.round(s.progress * 100)}%` : ""}${more}`; }
       if ("target" in o) return `${o.t} #${o.target}${more}`;
@@ -149,7 +149,8 @@ export class LlmCommander {
     if (groups.size || (this.part?.fights ?? true)) out.push(groups.size ? "SQUADS" : "SQUADS none");
     for (const [n, us] of groups) {
       const cx = us.reduce((s, u) => s + u.x, 0) / us.length, cz = us.reduce((s, u) => s + u.z, 0) / us.length;
-      const lead = us.find((u) => u.orders.length) ?? us[0]!, fighting = us.filter((u) => u.target).length;
+      // one that mends may have gone to build something. What the squad does is what the others in it do
+      const most = us.filter((u) => !u.def.mends), of = most.length ? most : us, lead = of.find((u) => u.orders.length) ?? of[0]!, fighting = us.filter((u) => u.target).length;
       out.push(`- ${n}: ${list(count(us, (u) => u.def.id))} around ${this.sector(cx, cz)}, hp ${hp(us)}%, ${lead.orders.length ? doing(lead) : "idle"}${fighting ? `, ${fighting} in combat` : ""}`);
     }
 
@@ -258,8 +259,9 @@ export class LlmCommander {
   /** Whom a word with a fixed meaning stands for, or null when it is not such a word. No squad can have one as its name. */
   private fixed(word: string, us: Unit[]): Unit[] | null {
     const s = word.trim().toLowerCase(), kind = tidyDef(s);
-    if (s === "idle") return us.filter((u) => u.def.build && u.def.cls !== "building" && !u.orders.length);
-    if (s === "builders" || s === "engineers") return us.filter((u) => isEngineer(u.def));
+    // an Eir is in a squad. She builds when she is named
+    if (s === "idle") return us.filter((u) => u.def.build && u.def.cls !== "building" && !marches(u.def) && !u.orders.length);
+    if (s === "builders" || s === "engineers") return us.filter((u) => isEngineer(u.def) && !marches(u.def));
     if (s === "army" || s === "all") return this.fighters(us);
     return isDef(kind) && (isCommander(DEFS[kind]) || isEngineer(DEFS[kind])) ? us.filter((u) => wasOnce(u.def, kind)) : null;
   }
@@ -354,11 +356,11 @@ export class LlmCommander {
     return named;
   }
 
-  /** What it takes to start a building that not every builder can: who can, and which of them there are, are on order, or have to be made. */
+  /** What it takes to start a building that not every builder can: who can, and which of them there are, are on order, or have to be made. Not in a Forge, which takes one of them itself. One on order that somebody else will lead is not one to wait for. */
   private takes(def: DefId): string {
-    const mine = this.mine(), kinds = DEF_IDS.filter((id) => starts(DEFS[id], def)), have = mine.filter((u) => u.progress >= 1 && starts(u.def, def)), soon = mine.filter((u) => kinds.some((k) => onOrder(u, k))), from = DEF_IDS.flatMap((id) => { const d = offers(DEFS[id]).find((k) => kinds.includes(k)); return d ? [`${oneOf(id)} ${DEFS[d].from === id ? "becomes" : "makes"} one`] : []; });
+    const { me } = this, mine = this.mine(), kinds = DEF_IDS.filter((id) => starts(DEFS[id], def)), able = mine.filter((u) => u.progress >= 1 && starts(u.def, def)), have = able.filter((u) => this.mayOrder(u)), soon = mine.filter((u) => kinds.some((k) => onOrder(u, k) && (this.part?.leads({ def: DEFS[k], owner: me } as Unit) ?? true))), from = DEF_IDS.filter((id) => !STRUCTURES.includes(id) || starts(DEFS.engineer, id)).flatMap((id) => { const d = offers(DEFS[id]).find((k) => kinds.includes(k)); return d ? [`${oneOf(id)} ${DEFS[d].from === id ? "becomes" : "makes"} one`] : []; });
     const ids = (us: Unit[]) => us.map((u) => `#${u.id}`).join(", ");
-    return `only ${kinds.map(oneOf).join(" or ")} can start ${oneOf(def)}: ${have.length ? `you have ${ids(have)}` : soon.length ? `one is on order in ${ids(soon)}` : from.join(" or ")}. Any builder can assist one that has begun`;
+    return `only ${anyOf(kinds)} can start ${oneOf(def)}: ${have.length ? `you have ${ids(have)}` : soon.length ? `one is on order in ${ids(soon)}` : from.join(" or ")}${!have.length && able.length ? `. ${able.map((u) => `#${u.id} could start it too (${this.part!.bar(u)})`).join(", ")}` : ""}. Any builder can assist one that has begun`;
   }
 
   private one(as: LlmOrder): string | null {

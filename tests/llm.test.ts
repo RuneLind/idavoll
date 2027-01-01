@@ -128,8 +128,8 @@ describe("report", () => {
     expect(a).toContain("one mobile_radar in the same squad, or a radar nearby, lets it hit them from out of their reach");
     expect(DEFS.artillery.vision * 2).toBeLessThan(DEFS.artillery.weapon!.range); expect(DEFS.mobile_radar.role).toContain(`within ${DEFS.mobile_radar.radar},`);
     expect(a).toContain("one for every 3 or 4 of their aircraft, and at least one. flak for the same metal does much worse. If they have ground units too, make the rest of the army heavy_tank"); expect(a).toContain("Only a land_factory_2 makes it: until you have one, make flak.");
-    expect(a).toContain("forge makes: jotun, fenrir."); expect(a).toContain("4 aa_tower beside a bastion stop them. Against tanks, bomber does more for the same metal. For the same metal, one or two fenrir beat heavy_tank, but lose to laser_tower, and to sniper behind tanks or heavy_tank. One or two jotun beat all of those. bomber beats both giants. Units fire");
-    expect(a).toContain("Builders (commander, commander_2, engineer, engineer_2, armed_engineer) can build: mex, solar, land_factory, air_factory, laser_tower, aa_tower, radar, silo, fabricator. Only a commander_2 or an engineer_2 can start: bastion, fusion. Only an engineer_2 can start: forge. Any builder can assist one that has begun. An engineer_2 builds 3 times as fast as an engineer.\n");
+    expect(a).toContain("forge makes: jotun, fenrir, eir."); expect(a).toContain("4 aa_tower beside a bastion stop them. Against tanks, bomber does more for the same metal. For the same metal, one or two fenrir beat heavy_tank, but lose to laser_tower, and to sniper behind tanks or heavy_tank. One or two jotun beat all of those. bomber beats both giants. Units fire");
+    expect(a).toContain("Builders (commander, commander_2, engineer, engineer_2, armed_engineer, eir) can build: mex, solar, land_factory, air_factory, laser_tower, aa_tower, radar, silo, fabricator. Only a commander_2, an engineer_2 or an eir can start: bastion, fusion. Only an engineer_2 or an eir can start: forge. Any builder can assist one that has begun. An engineer_2 builds 3 times as fast as an engineer.\n");
     expect(a).toContain("One engineer_2 is enough for bastions, a fusion and a forge. Unless you want bastions sooner, it is of little use before about 40 M/s. A fusion costs 2200 M and 9000 E, and gives as much as 22 solars.");
     expect(a).toContain("air_factory makes: fighter, bomber."); expect(a).toContain("air_factory_2 makes: fighter, bomber, heavy_fighter, heavy_bomber.");
     expect(a).toContain('A finished air_factory becomes an air_factory_2 with {"do":"produce","who":"#31","what":"air_factory_2"}.');
@@ -759,7 +759,7 @@ describe("orders", () => {
     });
 
     test("is refused to the others, and the model hears what it takes", () => {
-      const why = (what: string, have: string) => `only ${what === "forge" ? "" : "a commander_2 or "}an engineer_2 can start a ${what}: ${have}. Any builder can assist one that has begun`;
+      const why = (what: string, have: string) => `only ${what === "forge" ? "" : "a commander_2, "}an engineer_2 or an eir can start a ${what}: ${have}. Any builder can assist one that has begun`;
       for (const what of ["fusion", "forge"] as const) {
         const makes = what === "forge" ? "a land_factory_2 makes one" : "a commander becomes one or a land_factory_2 makes one";
         const none = crew(false), one = crew(); none.s.spawn("engineer_2", 1, 1024, 1024, 1);
@@ -784,7 +784,7 @@ describe("orders", () => {
 
     test("is refused with where a Sindre is on order, so that no second one is ordered", () => {
       const t = crew(false), { s, b, e } = t, put = (dx: number, owner = 0) => s.spawn("land_factory_2", owner, b.x + dx, b.z + 90, 1), [f, g] = [put(90), put(200)], theirs = put(300, 1);
-      const why = () => /: (?:only a commander_2 or an engineer_2 can start a fusion: )(.*)\. Any builder/.exec(t.say(t.by(t.id(e), "fusion")).join())?.[1];
+      const why = () => /: (?:only a commander_2, an engineer_2 or an eir can start a fusion: )(.*)\. Any builder/.exec(t.say(t.by(t.id(e), "fusion")).join())?.[1];
       theirs.queue = [{ def: "engineer_2", n: 1 }]; f.queue = [{ def: "tank", n: 1 }]; expect(why()).toBe("a commander becomes one or a land_factory_2 makes one");
       b.making = { def: "commander_2", progress: 0.5 }; expect(why()).toBe(`one is on order in #${b.id}`); b.making = null; // the Jarl is on the way to be one
       g.queue = [{ def: "tank", n: 1 }, { def: "engineer_2", n: 1 }]; expect(why()).toBe(`one is on order in #${g.id}`);

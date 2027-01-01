@@ -1,5 +1,5 @@
 import { BIG } from "../ai/skirmish.ts";
-import { DEFS, DEF_IDS, LANDS, OUTSETS, OVERCHARGE, STRUCTURES, oneOf, type DefId } from "../sim/defs.ts";
+import { DEFS, DEF_IDS, LANDS, OUTSETS, OVERCHARGE, STRUCTURES, anyOf, oneOf, type DefId } from "../sim/defs.ts";
 import type { Sim } from "../sim/sim.ts";
 import { RULES } from "../sim/waves.ts";
 import { LETTERS, sectorOf, sectorSide } from "./places.ts";
@@ -40,7 +40,7 @@ export function briefParts(sim: Sim, me: number, jarl = "commander", your = "you
   const builders = DEF_IDS.filter((id) => DEFS[id].cls !== "building" && DEFS[id].build), can = (id: DefId) => DEFS[id].build!.options, shared = can(builders[0]!).filter((o) => builders.every((id) => can(id).includes(o)));
   // what not every builder can start, by who can
   const few = new Map<string, DefId[]>();
-  for (const o of STRUCTURES) if (!shared.includes(o)) { const who = builders.filter((id) => can(id).includes(o)).map(oneOf).join(" or "); few.set(who, [...(few.get(who) ?? []), o]); }
+  for (const o of STRUCTURES) if (!shared.includes(o)) { const who = anyOf(builders.filter((id) => can(id).includes(o))); few.set(who, [...(few.get(who) ?? []), o]); }
   const alone = [...few].map(([who, what]) => ` Only ${who} can start: ${what.join(", ")}.`).join("") + (few.size ? " Any builder can assist one that has begun." : "");
   const faster = +(DEFS.engineer_2.build!.power / DEFS.engineer.build!.power).toFixed(1);
   const upgrades = DEF_IDS.flatMap((id) => (DEFS[id].from ? [`A finished ${DEFS[id].from} becomes ${oneOf(id)} with {"do":"produce","who":"#31","what":"${id}"}.`] : [])).join(" ");
@@ -86,7 +86,7 @@ Your base: ${sectorOf(home.x, home.z, size)}. ${sim.waves ? `There is no enemy b
 Metal spots, nearest first, with distance from your base: ${spots}`,
     orders: `Each order: {"do":KIND,"who":...,"what":...,"where":...,"count":N,"type":...,"queue":true}. Leave out fields you do not need.
 Places ("where"): a sector "F7", a metal spot "m12", a unit or building "#31", or "home". M7 is a sector, m7 a metal spot.
-Who: ids "#5" or "#5,#8", a squad name, a builder type like "engineer_2" (all of that type), "idle" (idle builders, the ${jarl} too), "builders" (without the ${jarl}), or "army" (all squads and the reserve).
+Who: ids "#5" or "#5,#8", a squad name, a builder type like "engineer_2" (all of that type), "idle" (idle builders, the ${jarl} too), "builders" (without the ${jarl}), or "army" (all squads and the reserve). An eir is in a squad, and in neither "idle" nor "builders": name it to have it build.
 - build: who=builder, what=structure, where=place. {"do":"build","who":"#5","what":"mex","where":"m4"}. A free legal position near the place is chosen for you. Several orders for the same unit or squad in one reply are carried out one after the other. The first one replaces what it was doing, unless you add "queue":true.
 - produce: who=factory id, what=unit or upgrade, count. For the upgrade of extractors, who="#5,m17" (ids and metal spots) or "all". For radars and bastions, who="#5,#8" or "all", or where="F7" for one in that sector. For the ${jarl}, its own id. Without who, count is how many take an upgrade, nearest home first. cancel: the same fields as produce. repeat: who=factory id, what="on" or "off" (keeps cycling the queue).
 - rally: who=factory id or "all", where. New combat units join the squad "reserve".
@@ -105,6 +105,7 @@ Who: ids "#5" or "#5,#8", a squad name, a builder type like "engineer_2" (all of
       { all: `One engineer_2 is enough for bastions, a fusion and a forge. Unless you want bastions sooner, it is of little use before about ${BIG.sindre} M/s.`, economy: true, war: true },
       { all: `A fusion costs ${plant.metal} M and ${plant.energy} E, and gives as much as ${Math.floor(plant.makes!.energy / DEFS.solar.makes!.energy)} solars. A fusion and then a forge cost no matches when each was begun above ${BIG.income} M/s with ${BIG.metal} M in store, or above ${BIG.flow} M/s whatever was in store. Begun with little in store, or with the forge first, they did.`, economy: true },
       { all: `One jotun takes ${DEFS.jotun.energy} E, one fenrir ${DEFS.fenrir.energy} E.`, war: true },
+      { all: "An eir in the squad of your giants walks behind them when they attack and mends all near it by itself, the giants first, also under fire. In a few test matches against waves, one eir with 2 to 4 jotun was worth its price, and a second one, or one with fenrir, was not. Without giants it loses.", war: true },
       { all: `Upgrading extractors paid from an income of about 25 M/s, one at a time and the one nearest home first, with no armed enemy near it; four at a time was no better. An extractor upgrade costs ${deep.metal} M and earns it back in about ${Math.round(deep.metal / (deep.makes!.metal - DEFS.mex.makes!.metal))} seconds.`, economy: true },
       { all: "An armed_engineer on hold saves you orders in an area where raiders keep killing your mex.", economy: true },
       { all: `Keep the ${jarl} near home.`, economy: true },

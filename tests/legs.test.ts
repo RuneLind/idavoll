@@ -5,7 +5,7 @@ import { model } from "../src/render/models.ts";
 import { Sim, type Unit } from "../src/sim/sim.ts";
 
 const turn = (a: number, b: number, k: number) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * k; };
-const WALK = ["commander", "jotun", "fenrir", "draugr"] as const;
+const WALK = ["commander", "jotun", "fenrir", "eir", "draugr"] as const;
 type Seen = { feet: Vector3[]; body: Vector3; /** how high each foot is above where it stands */ high: number[]; /** how much higher the body is than the match has it */ up: number };
 
 /** A unit on legs, drawn 60 times a second as in the game. `each` gets every picture. */
@@ -40,7 +40,7 @@ function walker(id: (typeof WALK)[number]) {
 describe("units on legs", () => {
   test("a foot on the ground stays where it is while the body walks over it, and no joint comes apart", () => {
     for (const id of WALK) for (const speed of [0.5, 1, 4]) {
-      const w = walker(id), { s, u } = w, most = { commander: [4, 15], jotun: [7, 20], fenrir: [4.5, 20], draugr: [4, 15] }[id] as [number, number], down = w.l.hips.map(() => 0), from = { x: u.x, z: u.z };
+      const w = walker(id), { s, u } = w, most = { commander: [4, 15], jotun: [7, 20], fenrir: [4.5, 20], eir: [6, 20], draugr: [4, 15] }[id] as [number, number], down = w.l.hips.map(() => 0), from = { x: u.x, z: u.z };
       s.issue(0, { c: "order", units: [u.id], order: { t: "move", x: u.x + (id === "jotun" ? 260 : 330), z: u.z + (id === "jotun" ? 240 : 260) } }); // over a ridge, and round a mountain
       let last: Seen | undefined, slid = 0, fast = 0, under = 0, up = 0, frames = 0, bare = 0, jolt = 0;
       w.run(20, speed, (now) => {
