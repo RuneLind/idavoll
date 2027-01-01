@@ -52,7 +52,7 @@ One zoom goes all the way from a single tank to the whole map, where units turn 
 |---|---|
 | **Jarl** | the commander: builds, fights, and has a heavy overcharge shot |
 | **High Jarl** | the Jarl after its upgrade: 8000 hit points where it had 4200, and it can start a bastion and a fusion plant. Lose it and the match is over, as before |
-| **Brokk** | builds, repairs, helps factories and reclaims wrecks for metal. On patrol it repairs and reclaims what is within its reach along the way, as all builders do |
+| **Brokk** | builds, repairs, helps factories and reclaims wrecks for metal. On patrol it repairs and reclaims what is within its reach along the way, as all builders do, but an Eir that patrols with an army only repairs |
 | **Ratatosk** | very fast scout that sees far and hardly fights |
 | **Ulv** | fast raider that hunts extractors and builders |
 | **Huskarl** | battle tank, the front line |
@@ -93,9 +93,9 @@ Select a finished bastion and press D, and it becomes a Gungnir: one long gun th
 
 One enormous gun for the end of a match. Only an Eir can start it: select her, press B and then T. It costs 3,600 metal and 36,000 energy, and takes her 48 seconds if you have 75 metal and 750 energy a second for it.
 
-- One shot every five seconds does 3,000 damage to a unit and clears a circle of 80 around it, so it is for giants and crowds. To a building it does a third of that.
+- One shot every five seconds does 3,000 damage to the unit it hits, and less to those around it, down to half of that 80 away. So it is for giants and crowds. To a building it does a third as much.
 - It reaches 280, as far as a bastion and less far than a Mjolnir. Mjolnirs with a Vor beat one, and with Huskarls in front of them also two. Bombers beat it too. Keep missile towers and a Gungnir beside it.
-- One Jotun beats one Muspel, but three Muspels beat two Jotuns, which cost about the same. In a test on 24 maps, a base with three Jotuns and an Eir held 18.1 waves on average, and 19.3 with two Muspels in it.
+- One Jotun beats one Muspel, but three Muspels beat two Jotuns, which cost about the same. In a test on 24 maps, a base with three Jotuns, an Eir, ten bastions and two Gungnirs held 18.1 waves on average. With two Muspels beside them it held 19.0, and with fifteen more bastions for the same metal 18.9.
 
 ## Hold the line
 

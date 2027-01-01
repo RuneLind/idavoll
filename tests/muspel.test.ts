@@ -61,6 +61,15 @@ describe("a Muspel", () => {
 
   test("can be fought at a fair price: three of them cost about as much as two Jotuns", () => { expect(uneven("muspel:jotun", [10500])).toBe(""); });
 
+  test("is as the README says", async () => {
+    const readme = await Bun.file(new URL("../README.md", import.meta.url)).text(), text = readme.split("### The Muspel")[1]!.split("\n## ")[0]!, n = (x: number) => x.toLocaleString("en"), secs = MUSPEL.work / DEFS.eir.build!.power;
+    for (const says of [`costs ${n(MUSPEL.metal)} metal and ${n(MUSPEL.energy)} energy, and takes her ${secs} seconds if you have ${MUSPEL.metal / secs} metal and ${MUSPEL.energy / secs} energy a second`, `One shot every five seconds does ${n(GUN.toUnits!)} damage to the unit it hits, and less to those around it, down to half of that ${GUN.splash} away.`, `It reaches ${GUN.range}, as far as a bastion`]) expect(text).toContain(says);
+    expect(GUN.reload).toBe(5);
+    // one that stands so far beside the one it hits, counted from its body
+    const beside = (gap: number) => { const t = field(), hit = t.post("jotun", 200), by = t.post("jotun", 200, gap + DEFS.jotun.radius); shot(t); return [t.lost(hit), t.lost(by)]; }, [near, far, out] = [GUN.splash / 2, GUN.splash - 2, GUN.splash + 2].map(beside);
+    expect([near![0], far![0], out![1]]).toEqual([GUN.toUnits!, GUN.toUnits!, 0]); expect(near![1]! / GUN.toUnits!).toBeCloseTo(0.75, 1); expect(far![1]! / GUN.toUnits!).toBeCloseTo(0.5, 1);
+  });
+
   test("is known to a model: who starts it, what it does to units, what it beats and what beats it", () => {
     const brief = buildBrief(new Sim(7, [{ name: "A" }, { name: "B" }]), 0, "");
     for (const says of [`- muspel: ${MUSPEL.role}.`, "dps 200 vs ground, but 600 vs units and commanders", "but only 38 vs units and commanders", "Only an eir can start: muspel.", "For the same metal, muspel beats any army on the ground, the giants too, but one jotun beats one muspel. It loses to bomber and heavy_bomber, and to tank and artillery with a mobile_radar: keep aa_tower and a gungnir beside it."]) expect(brief).toContain(says);

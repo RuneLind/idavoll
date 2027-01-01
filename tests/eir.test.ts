@@ -56,7 +56,7 @@ describe("an Eir mends", () => {
     }
   });
 
-  test("on patrol alone she stops for it as other builders do, for a giant first, and then for a wreck. With an army she does not stop", () => {
+  test("on patrol alone she stops for it as other builders do, for a giant first, and then for a wreck. With an army she does not stop", async () => {
     for (const dz of [70, -70]) {
       const t = field(), e = t.put("eir", 0, 0), j = t.put("jotun", 0, 40, dz, 0.9), tank = t.put("tank", 0, 40, -dz, 0.2), id = t.s["nextId"]++, done: string[] = [], where: number[] = [], over = { jotun: () => j.hp >= j.def.hp - 1, tank: () => tank.hp >= tank.def.hp - 1, wreck: () => !t.s.wrecks.has(id) };
       t.s.wrecks.set(id, { id, def: DEFS.tank, x: t.x + 40, z: t.z + 20, heading: 0, metal: 600, full: 600 }); t.order([e], { t: "patrol", x: t.x + 600, z: t.z });
@@ -64,7 +64,9 @@ describe("an Eir mends", () => {
       expect([dz, done, Math.max(...where) - Math.min(...where) < 60, t.until(() => e.x > t.x + 580), e.orders.length]).toEqual([dz, ["jotun", "tank", "wreck"], true, true, 2]);
     }
     const u = field(), f = u.put("eir", 0, 0), big = u.put("jotun", 0, 60); const low = u.put("tank", 0, 200, 90); u.order([f, big], { t: "patrol", x: u.x + 600, z: u.z });
-    expect([u.until(() => { low.hp = 1; return big.x > u.x + 560; }, 900), d2(f, big) < 110]).toEqual([true, true]); // one that is never whole keeps her from nothing
+    const metal = () => u.s.wrecks.get(99_999)?.metal; u.s.wrecks.set(99_999, { id: 99_999, def: DEFS.tank, x: u.x + 430, z: u.z + 20, heading: 0, metal: 600, full: 600 });
+    expect([u.until(() => { low.hp = 1; u.s.players[0]!.capM = 2000; return big.x > u.x + 560; }, 900), d2(f, big) < 110, metal()]).toEqual([true, true, 600]); // one that is never whole keeps her from nothing, and a wreck she leaves
+    expect((await Bun.file(new URL("../README.md", import.meta.url)).text())).toContain("as all builders do, but an Eir that patrols with an army only repairs");
   });
 
   test("on patrol alone she stops also for what is being shot at, where another builder walks on", () => {
