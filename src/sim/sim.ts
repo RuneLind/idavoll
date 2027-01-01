@@ -997,10 +997,10 @@ export class Sim {
   /**
    * A builder on patrol stops for what is damaged within reach, and then for the nearest wreck. Not for a site: one that lacks metal would keep it from its round.
    * It begins on a wreck only with a tenth of the metal store free, and goes on until that is full: else it would stop and start all along a wreck field.
-   * `was`: what it did until now. False when there is nothing.
+   * One that mends takes a giant first, here too. `was`: what it did until now. False when there is nothing.
    */
   private tend(u: Unit, was: Unit["job"]): boolean {
-    this.lend(u, false);
+    if (u.def.mends) this.mend(u); else this.lend(u, false);
     if (u.job) return true;
     const p = this.players[u.owner]!;
     if (p.metal >= p.capM * (was?.kind === "reclaim" ? 1 : 0.9)) return false;
