@@ -400,9 +400,9 @@ describe("only a Sindre starts what is above level 1", () => {
   const crew = (who: readonly Who[]) => { const s = duel(), b = boss(s); return { s, b, us: who.map((id, i) => (id === "commander" ? b : s.spawn(id, 0, b.x + 30 + i * 20, b.z + 30, 1))) }; };
   const works = (u: Unit) => u.orders.map((o) => (o.t === "build" ? o.def : o.t));
 
-  test("the commander and a Brokk can start every building of level 1, and a Sindre all that is not an upgrade", () => {
+  test("the commander and a Brokk can start every building of level 1, a Sindre all that is not an upgrade but a Muspel, and an Eir that too", () => {
     const all = DEF_IDS.filter((id) => DEFS[id].cls === "building" && !DEFS[id].from), one = all.filter((id) => DEFS[id].level === 1), can = (id: Who) => all.filter((b) => starts(DEFS[id], b));
-    expect([can("commander"), can("engineer"), can("engineer_2")]).toEqual([one, one, all]);
+    expect([can("commander"), can("engineer"), can("engineer_2"), all.filter((b) => starts(DEFS.eir, b))]).toEqual([one, one, all.filter((id) => id !== "muspel"), all]);
     expect([...BIG_WORKS].sort()).toEqual(all.filter((id) => !one.includes(id)).sort());
     expect(BIG_WORKS).toContain("bastion");
   });

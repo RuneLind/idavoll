@@ -7,7 +7,7 @@ import { buildBrief } from "../src/llm/brief.ts";
 import { LlmCommander } from "../src/llm/commander.ts";
 import { parsePlace, sectorCenter, sectorOf, sectorSide } from "../src/llm/places.ts";
 import { type LlmReply, parseReply } from "../src/llm/schema.ts";
-import { CELL, DEFS, DEF_IDS, SIZES, type DefId } from "../src/sim/defs.ts";
+import { CELL, DEFS, DEF_IDS, SIZES, STRUCTURES, type DefId } from "../src/sim/defs.ts";
 import { Sim, type Unit } from "../src/sim/sim.ts";
 import { apiProvider, cliProvider } from "../server/providers.ts";
 
@@ -128,8 +128,8 @@ describe("report", () => {
     expect(a).toContain("one mobile_radar in the same squad, or a radar nearby, lets it hit them from out of their reach");
     expect(DEFS.artillery.vision * 2).toBeLessThan(DEFS.artillery.weapon!.range); expect(DEFS.mobile_radar.role).toContain(`within ${DEFS.mobile_radar.radar},`);
     expect(a).toContain("one for every 3 or 4 of their aircraft, and at least one. flak for the same metal does much worse. If they have ground units too, make the rest of the army heavy_tank"); expect(a).toContain("Only a land_factory_2 makes it: until you have one, make flak.");
-    expect(a).toContain("forge makes: jotun, fenrir, eir."); expect(a).toContain("4 aa_tower beside a bastion stop them. Against tanks, bomber does more for the same metal. For the same metal, one or two fenrir beat heavy_tank, but lose to laser_tower, and to sniper behind tanks or heavy_tank. One or two jotun beat all of those. bomber beats both giants. Units fire");
-    expect(a).toContain("Builders (commander, commander_2, engineer, engineer_2, armed_engineer, eir) can build: mex, solar, land_factory, air_factory, laser_tower, aa_tower, radar, silo, fabricator. Only a commander_2, an engineer_2 or an eir can start: bastion, fusion. Only an engineer_2 or an eir can start: forge. Any builder can assist one that has begun. An engineer_2 builds 3 times as fast as an engineer.\n");
+    expect(a).toContain("forge makes: jotun, fenrir, eir."); expect(a).toContain("4 aa_tower beside a bastion stop them. Against tanks, bomber does more for the same metal. For the same metal, one or two fenrir beat heavy_tank, but lose to laser_tower, and to sniper behind tanks or heavy_tank. One or two jotun beat all of those. bomber beats both giants. For the same metal, muspel beats");
+    expect(a).toContain("Builders (commander, commander_2, engineer, engineer_2, armed_engineer, eir) can build: mex, solar, land_factory, air_factory, laser_tower, aa_tower, radar, silo, fabricator. Only a commander_2, an engineer_2 or an eir can start: bastion, fusion. Only an engineer_2 or an eir can start: forge. Only an eir can start: muspel. Any builder can assist one that has begun. An engineer_2 builds 3 times as fast as an engineer.\n");
     expect(a).toContain("One engineer_2 is enough for bastions, a fusion and a forge. Unless you want bastions sooner, it is of little use before about 40 M/s. A fusion costs 2200 M and 9000 E, and gives as much as 22 solars.");
     expect(a).toContain("air_factory makes: fighter, bomber."); expect(a).toContain("air_factory_2 makes: fighter, bomber, heavy_fighter, heavy_bomber.");
     expect(a).toContain('A finished air_factory becomes an air_factory_2 with {"do":"produce","who":"#31","what":"air_factory_2"}.');
@@ -780,6 +780,11 @@ describe("orders", () => {
         expect(none.say(none.by("#999", "solar"))).toEqual(['build solar by #999 at home: nobody matches "#999"']);
         expect(none.say(none.by(none.id(none.e), what), none.by(none.id(none.e), "solar"))).toEqual([expect.stringContaining(why(what, makes))]); expect(none.work(none.e)).toEqual(["solar"]);
       }
+    });
+
+    test("and always what makes the one it takes, also for a Muspel, where that is the Forge", () => {
+      const t = crew(false); for (const what of STRUCTURES) for (const e of t.say(t.by(t.id(t.e), what))) expect([what, e]).toEqual([what, expect.stringMatching(/: only .* can start .*: \S.* (?:makes|becomes) one\. Any builder/)]);
+      expect(t.say(t.by(t.id(t.e), "muspel"))).toEqual([`build muspel by ${t.id(t.e)} at home: only an eir can start a muspel: a forge makes one. Any builder can assist one that has begun`]);
     });
 
     test("is refused with where a Sindre is on order, so that no second one is ordered", () => {

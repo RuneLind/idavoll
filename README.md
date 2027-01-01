@@ -52,7 +52,7 @@ One zoom goes all the way from a single tank to the whole map, where units turn 
 |---|---|
 | **Jarl** | the commander: builds, fights, and has a heavy overcharge shot |
 | **High Jarl** | the Jarl after its upgrade: 8000 hit points where it had 4200, and it can start a bastion and a fusion plant. Lose it and the match is over, as before |
-| **Brokk** | builds, repairs, helps factories and reclaims wrecks for metal. On patrol it repairs and reclaims what is within its reach along the way, as all builders do |
+| **Brokk** | builds, repairs, helps factories and reclaims wrecks for metal. On patrol it repairs and reclaims what is within its reach along the way, as all builders do, but an Eir that patrols with an army only repairs |
 | **Ratatosk** | very fast scout that sees far and hardly fights |
 | **Ulv** | fast raider that hunts extractors and builders |
 | **Huskarl** | battle tank, the front line |
@@ -70,7 +70,7 @@ One zoom goes all the way from a single tank to the whole map, where units turn 
 | **Fafnir** | slow, heavy bomber that breaks buildings but does little to units |
 | **Jotun** | an enormous, slow walker that breaks bases |
 | **Fenrir** | a smaller, cheaper and faster giant on four legs. One beats Berserks of the same price, but Huskarls with Ulls behind them stop it |
-| **Eir** | a giant on six legs with no weapon. It mends whoever is hurt near it by itself, the giants first, also on its way and under fire, and walks behind them when they attack. It builds all that a Sindre can, four times as fast. In a few test matches against waves one of them was worth its price beside two to four Jotuns, and a second one was not |
+| **Eir** | a giant on six legs with no weapon. It mends whoever is hurt near it by itself, the giants first, also on its way and under fire, and walks behind them when they attack. It builds all that a Sindre can, four times as fast, and [a Muspel](#the-muspel), which nobody else can start. In a few test matches against waves one of them was worth its price beside two to four Jotuns, and a second one was not |
 | **Draugr** | a dead warrior with an axe, that nobody can make. It only comes in [waves](#hold-the-line), by the hundred |
 
 ![An Eir on six legs behind two Jotuns, mending the tanks in front of them while they shoot](docs/images/eir.jpg)
@@ -86,6 +86,16 @@ Select a finished bastion and press D, and it becomes a Gungnir: one long gun th
 - It sees 260, a little further than a bastion. To hit what is further away, it needs a radar, or units that see the target.
 - It fires every fourth second, and cannot hit what is closer than 110. Keep bastions or laser towers around it.
 - It hits only the ground.
+
+### The Muspel
+
+![A Muspel firing at a crowd of Draugrs, with an Eir beside it](docs/images/muspel.jpg)
+
+One enormous gun for the end of a match. Only an Eir can start it: select her, press B and then T. It costs 3,600 metal and 36,000 energy, and takes her 48 seconds if you have 75 metal and 750 energy a second for it.
+
+- One shot every five seconds does 3,000 damage to the unit it hits, and less to those around it, down to half of that 80 away. So it is for giants and crowds. To a building it does a third as much.
+- It reaches 280, as far as a bastion and less far than a Mjolnir. Ten to twenty Mjolnirs with a Vor beat one. In a larger crowd those behind push the first ones too near, and one shot clears most of it, unless Huskarls go in front. Bombers beat it too. Keep missile towers and a Gungnir beside it.
+- One Jotun beats one Muspel, but three Muspels beat two Jotuns, which cost about the same. In a test on 24 maps, two Muspels helped a base with giants in it against waves about as much as fifteen more bastions for the same metal.
 
 ## Hold the line
 

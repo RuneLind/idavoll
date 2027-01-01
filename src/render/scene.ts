@@ -533,7 +533,7 @@ export class Scene3D {
       const [x, y, z] = this.guns.shell(p, alpha);
       if (!inView(x, z) || (viewer >= 0 && !this.sim.sees(viewer, { owner: p.owner, x, z }))) continue;
       const dx = p.x - p.px, dy = p.y - p.py, dz = p.z - p.pz, L = Math.hypot(dx, dy, dz) || 1, len = p.kind === "bomb" ? 3 : p.kind === "missile" ? 5 : 11;
-      this.beams.put(x - (dx / L) * len, y - (dy / L) * len, z - (dz / L) * len, x, y, z, p.kind === "arty" || p.damage > 200 ? 0.62 : p.kind === "bomb" ? 0.8 : 0.4, p.kind === "missile" ? MISSILE : TRACER, 1);
+      this.beams.put(x - (dx / L) * len, y - (dy / L) * len, z - (dz / L) * len, x, y, z, p.kind === "shell" && p.damage > 900 ? 1.5 : p.kind === "arty" || p.damage > 200 ? 0.62 : p.kind === "bomb" ? 0.8 : 0.4, p.kind === "missile" ? MISSILE : TRACER, 1);
       if (p.kind === "missile" && Math.random() < 0.6 && this.cam.dist < 1100) this.fx.add(x, y, z, 0, 2, 0, 0.6, 1, 3.2, 0, 0.16, 0.16, 0.17, 0);
     }
   }
