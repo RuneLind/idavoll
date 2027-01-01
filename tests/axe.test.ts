@@ -36,6 +36,6 @@ test("the spark of an axe is not hidden by what it strikes, seen from the side o
     if (id === "engineer_2" && turn === 0 && gone.join() === "500") return false; // its crane does, in the one line that it points along
     return gone.length > 0 && `hidden from ${gone}`;
   })).toEqual([]);
-});
+}, 20_000); // four seconds by itself, and longer beside other tests
 
 test("a blow at a target in the very same place has its spark there", () => { const s = strike("tank", 0, 0, 0); expect([s.x, s.z, s.y > 0]).toEqual([0, 0, true]); });

@@ -125,8 +125,8 @@ export function backOff(p: { x: number; z: number }, v: { x: number; z: number }
 export const gap = (u: { x: number; z: number }, v: Unit) => dist(u.x - v.x, u.z - v.z) - v.def.radius * 0.7;
 const shootsGround = (v?: Unit) => !!v?.def.weapon && v.def.weapon.hits !== "air" && v.progress >= 1;
 const isBuilding = (v?: Unit) => v?.def.cls === "building";
-/** Goes along with an army, but has nothing to fight or build with: a Vor. */
-export const unarmed = (u: Unit) => u.def.cls !== "building" && !u.def.weapon && !u.def.build;
+/** Goes along with an army, but has nothing to fight with: a Vor, and an Eir. Other builders walk by themselves. */
+export const unarmed = (u: Unit) => u.def.cls !== "building" && !u.def.weapon && (!u.def.build || !!u.def.mends);
 /** Whom an unarmed unit goes along with. Not with aircraft, and not with anti-air, which walks on when the others stop to fight. */
 const goesFirst = (u: Unit) => u.def.cls === "ground" && shootsGround(u);
 /** An unarmed unit attacks only along with others who got the order, and is told who they are. It can patrol alone. `mates`: those who took it in a command of their own. */
@@ -538,6 +538,7 @@ export class Sim {
       if (u.dead || u.progress < 1) continue;
       if (u.def.grows || (u.def.cls === "building" && u.def.build)) this.stepFactory(u);
       if (u.def.cls !== "building") this.think(u);
+      if (u.def.mends && !u.job) this.mend(u);
     }
     for (const p of this.players) if (p.alive) this.stepEconomy(p);
     for (const u of this.units) if (!u.dead && u.progress >= 1) { if (u.def.weapon) this.stepWeapon(u); else if (u.def.build && u.def.cls === "ground") this.lookAhead(u); }
@@ -780,7 +781,7 @@ export class Sim {
       case "repair": {
         const v = this.get(o.target);
         if (!v || !u.def.build) return this.done(u);
-        if (!this.assist(u, v)) { if (v.def.build || v.queue.length) { if (dist(u.x - v.x, u.z - v.z) > REACH.help(u, v.def.radius)) this.follow(u, v, u.def.build.range * 0.8 + v.def.radius); else u.hasGoal = false; } else this.done(u); }
+        if (!this.assist(u, v)) { if (v.def.build || v.queue.length || (u.def.mends && v.def.cls === "ground")) { if (dist(u.x - v.x, u.z - v.z) > REACH.help(u, v.def.radius)) this.follow(u, v, u.def.build.range * 0.8 + v.def.radius); else u.hasGoal = false; } else this.done(u); }
         return;
       }
       case "reclaim": {
@@ -820,7 +821,7 @@ export class Sim {
    */
   private alone(u: Unit, o: { x: number; z: number; lead?: Unit }, company: [Unit, Order][]): boolean {
     const far = (p: { x: number; z: number }) => dist(p.x - u.x, p.z - u.z), all = company.filter(([v]) => !v.dead), did = all.filter(([, q]) => "over" in q), have = all.filter(([v, q]) => v.orders.includes(q));
-    const on = have.filter(([v, q]) => v.orders[0] === q || (q.t === "patrol" && v.orders[0]!.t === "patrol")), us = (on.length || did.length ? on : have).map(([v]) => v);
+    const on = have.filter(([v, q]) => v.orders[0] === q || (q.t === "patrol" && v.orders[0]!.t === "patrol")), go = (on.length || did.length ? on : have).map(([v]) => v), giants = u.def.mends ? go.filter((v) => v.def.level === 3) : [], us = giants.length ? giants : go;
     let lead = us.find((v) => v === o.lead);
     if (!lead) {
       for (const v of us) if (!lead || far(v) < far(lead)) lead = v;
@@ -1009,8 +1010,23 @@ export class Sim {
     return !!best;
   }
 
+  /**
+   * What one that mends does whenever its orders leave it nothing to work on: it mends the most hurt within reach, but a giant before all else. With no
+   * orders and nobody hurt it helps with what is being built, as any builder does.
+   */
+  private mend(u: Unit): void {
+    const { range } = u.def.build!, hurt = (v?: Unit) => !!v && v.owner === u.owner && v !== u && v.progress >= 1 && v.hp < v.def.hp - 1 && gap(u, v) <= range, rank = (v: Unit) => v.hp / v.def.hp - (v.def.level === 3 && v.def.cls !== "building" ? 1 : 0);
+    if ((this.tick + u.id) % 5 === 0) {
+      let best: Unit | undefined;
+      this.near(u.x, u.z, range + 40, (v) => { if (hurt(v) && (!best || rank(v) < rank(best))) best = v; });
+      u.pass = best ? best.id : 0;
+    }
+    if (hurt(this.get(u.pass))) u.job = { kind: "repair", id: u.pass };
+    else if (!u.orders.length) this.lend(u);
+  }
+
   private idle(u: Unit): void {
-    if (u.def.build) { this.lend(u); u.hasGoal = false; return; }
+    if (u.def.build) { if (!u.def.mends) this.lend(u); u.hasGoal = false; return; }
     if (!u.def.weapon) return;
     const v = this.get(u.target);
     if (u.def.cls === "air") { if (v) this.go(u, v.x, v.z, 0); else u.hasGoal = false; return; }

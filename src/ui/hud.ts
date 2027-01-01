@@ -304,7 +304,7 @@ export class Hud {
     const queued = (id: DefId) => !!fac || !!DEFS[id].from; // it goes through a queue. All else is placed on the map
     const q = (id: DefId) => takers.reduce((n, f) => n + f.queue.reduce((m, e) => m + (e.def === id ? e.n : 0), 0) + (f.making?.def === id ? 1 : 0), 0);
     const next = u && !mine && (this.viewer < 0 || u.owner === this.viewer) ? DEF_IDS.map((id) => [u.queue.reduce((n, e) => n + (e.def === id ? e.n : 0), 0), DEFS[id].name] as const).filter(([n]) => n).map(([n, name]) => `${n} ${name}`).join(", ") : "";
-    const live = !seen ? "unseen" : u ? `${Math.ceil(u.hp)}/${u.def.hp}/${Math.round(u.progress * 100)}/${u.orders[0]?.t ?? ""}${u.orders.length}/${u.making ? Math.round(u.making.progress * 100) : ""}` : "";
+    const live = !seen ? "unseen" : u ? `${Math.ceil(u.hp)}/${u.def.hp}/${Math.round(u.progress * 100)}/${u.orders[0]?.t ?? ""}${u.orders.length}/${u.making ? Math.round(u.making.progress * 100) : ""}/${u.def.mends && u.job?.kind}` : "";
     const lead = u && !sim.over ? this.whose(u) : "";
     // what an enemy has on order is not for one who plays against it
     const tells = !!u && !sim.over && (this.viewer < 0 || u.owner === this.viewer), list = tells ? u.orders.map((o) => orderText(sim, u, o)) : [];
@@ -315,7 +315,7 @@ export class Hud {
     const color = TEAM[sel[0]!.owner]!;
     if (u) {
       const d = type(u), making = !u.making ? "" : `${DEFS[u.making.def].from ? "Becoming a" : "Building"} ${DEFS[u.making.def].name}, ${Math.round(u.making.progress * 100)}%${next && `, then ${next}`}`;
-      const order = u.orders.length ? { move: "Moving", attackMove: "Attacking", patrol: "On patrol", attack: "Attacking", guard: "Guarding", repair: "Repairing or assisting", overcharge: "Overcharging", reclaim: "Reclaiming", build: "Building", hold: "Holding an area" }[u.orders[0]!.t] + (u.orders.length > 1 && !tells ? `, ${u.orders.length - 1} more queued` : "") : !making && (tells || u.owner === ctl.eyes) && u.def.build ? "Idle" : "";
+      const order = u.orders.length ? { move: "Moving", attackMove: "Attacking", patrol: "On patrol", attack: "Attacking", guard: "Guarding", repair: "Repairing or assisting", overcharge: "Overcharging", reclaim: "Reclaiming", build: "Building", hold: "Holding an area" }[u.orders[0]!.t] + (u.orders.length > 1 && !tells ? `, ${u.orders.length - 1} more queued` : "") : !making && (tells || u.owner === ctl.eyes) && u.def.build ? (u.def.mends && u.job?.kind === "repair" ? "Mending" : "Idle") : "";
       const now = !seen ? "" : u.progress < 1 ? `Under construction, ${Math.round(u.progress * 100)}%${next && `, then ${next}`}` : [making, order].filter(Boolean).join(". "); // the Jarl goes on with its orders while it is upgraded
       const [, , hp, does, orders] = this.fill("info", `one ${d.id} ${u.id}`, () => [el("h3", { textContent: d.name }), el("p", { textContent: d.role }), el("p"), el("p"), el("ol")]);
       hp!.textContent = seen ? `${Math.ceil(u.hp)} of ${u.def.hp} hit points` : "Out of sight";

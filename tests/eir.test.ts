@@ -1,0 +1,136 @@
+import { describe, expect, test } from "bun:test";
+import { buildBrief } from "../src/llm/brief.ts";
+import { LlmCommander } from "../src/llm/commander.ts";
+import { ROLES } from "../src/llm/role.ts";
+import type { LlmReply } from "../src/llm/schema.ts";
+import { Routes } from "../src/render/routes.ts";
+import { CELL, DEFS, type DefId } from "../src/sim/defs.ts";
+import { Sim, type Order, type Unit } from "../src/sim/sim.ts";
+
+const d2 = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+const EIR = DEFS.eir, REACH = EIR.build!.range, SPAN = 900;
+/** Hit points for each tick that one at this power gives another. */
+const rate = (id: DefId, power = EIR.build!.power) => (DEFS[id].hp / DEFS[id].work) * power * 0.07;
+/** Open land across the middle of the map, from west to east, with nobody on it. Both sides have money. */
+function field() {
+  const s = new Sim(7, [{ name: "A" }, { name: "B" }]), x = 570, z = 1024;
+  for (let i = -160; i <= SPAN + 160; i += CELL) for (let j = -400; j <= 400; j += CELL) s.map.blocked[s.nav.cell(x + i, z + j)] = 0;
+  s.nav.version++;
+  const put = (id: DefId, owner: number, dx: number, dz = 0, share = 1) => { const u = s.spawn(id, owner, x + dx, z + dz, 1); u.hp = u.def.hp * share; return u; };
+  const order = (us: Unit[], o: Order, queue = false) => s.issue(0, { c: "order", units: us.map((u) => u.id), order: o, queue });
+  const run = (ticks: number, each?: () => void) => { for (let i = 0; i < ticks; i++) { for (const p of s.players) Object.assign(p, { metal: 900, energy: 900 }); s.step(); s.fx.length = 0; each?.(); } };
+  const until = (f: () => boolean, max = 3000) => { let i = 0; while (!f() && i++ < max) run(1); return f(); };
+  /** One that stands where it is, does no harm, and falls only when it is told to. */
+  const post = (id: DefId, dx: number, dz = 0) => { const u = put(id, 1, dx, dz); u.hp = 1e9; u.reload = 1e9; return u; };
+  return { s, x, z, put, order, run, until, post };
+}
+
+describe("an Eir mends", () => {
+  test("whoever is hurt within her reach by herself, a giant before all else, and of those the one that is worst off", () => {
+    const t = field(), e = t.put("eir", 0, 0), tank = t.put("tank", 0, 40, 0, 0.1), heavy = t.put("heavy_tank", 0, 0, 50, 0.3), jotun = t.put("jotun", 0, -60, 0, 0.9), fenrir = t.put("fenrir", 0, 0, -60, 0.8), tower = t.put("bastion", 0, 60, 60, 0.5), done: string[] = [], all = [tank, heavy, jotun, fenrir, tower];
+    expect(t.until(() => { for (const u of all) if (u.hp >= u.def.hp && !done.includes(u.def.id)) done.push(u.def.id); return done.length === all.length; }, 900)).toBe(true);
+    expect([done.slice(0, 2), e.orders]).toEqual([["fenrir", "jotun"], []]);
+  });
+
+  test("as fast as the table says, and nobody out of her reach, of the other side, or herself", () => {
+    const t = field(), e = t.put("eir", 0, 0, 0, 0.5), near = t.put("jotun", 0, REACH, 0, 0.5), off = t.put("jotun", 0, -REACH - 40, 0, 0.5), foe = t.post("tank", 0, 60); foe.hp = 1; for (const u of [near, off]) u.reload = 1e9;
+    t.run(10); const { hp } = near; t.run(20);
+    expect((near.hp - hp) / 20).toBeCloseTo(rate("jotun"), 3);
+    expect([e.hp, off.hp, foe.hp]).toEqual([EIR.hp / 2, off.def.hp / 2, 1]);
+    near.dead = true; t.run(20); expect([e.job, foe.hp]).toEqual([null, 1]); // also with nobody else there
+  });
+
+  test("another Eir, who mends her too", () => {
+    const t = field(), [a, b] = [t.put("eir", 0, 0, 0, 0.5), t.put("eir", 0, 60, 0, 0.5)];
+    expect(t.until(() => a.hp >= EIR.hp - 1 && b.hp >= EIR.hp - 1, 900)).toBe(true);
+  });
+
+  test("while she walks, by herself or along with others, and gets there no later for it", () => {
+    for (const how of ["move", "patrol", "attackMove"] as const) {
+      const t = field(), there = (dz: number) => { const e = t.put("eir", 0, 0, dz), all = how === "move" ? [e] : [e, t.put("heavy_tank", 0, 60, dz)]; t.order(all, { t: how, x: t.x + 420, z: t.z + dz }); return e; };
+      const e = there(0), free = there(300), hurt = [60, 200, 340].map((dx) => t.put("jotun", 0, dx, 90, 0.5)), at = (u: Unit) => t.until(() => u.x > t.x + 330, 400) && t.s.tick;
+      const first = Number(at(e)), last = Number(at(free));
+      expect([how, first > 0, hurt.every((u) => u.hp > u.def.hp / 2 + rate("jotun") * 10), last - first < 5]).toEqual([how, true, true, true]);
+    }
+  });
+
+  test("under fire, so that a giant lives through what kills one without her", () => {
+    const left = (who: DefId | null) => { const t = field(), j = t.put("jotun", 0, 0, 0, 0.6); if (who) t.put(who, 0, -70); const guns = [-60, 0, 60].map((dz) => t.put("bastion", 1, 250, dz)); for (const g of guns) g.hp = 1e9; t.run(700); return j.dead ? 0 : j.hp; };
+    expect([left(null), left("eir") > DEFS.jotun.hp * 0.3]).toEqual([0, true]);
+  });
+
+  test("before she helps to build, and then she helps as any builder does", () => {
+    const t = field(), e = t.put("eir", 0, 0), j = t.put("jotun", 0, 60, 0, 0.9), site = t.s["raise"]("laser_tower", 0, t.x - 60, t.z, 0.1);
+    t.run(12); expect([e.job, site.progress]).toEqual([{ kind: "repair", id: j.id }, 0.1]);
+    expect(t.until(() => site.progress >= 1, 400)).toBe(true); expect(j.hp).toBeGreaterThan(j.def.hp - 2);
+  });
+
+  test("but what she is told to build, repair or reclaim comes first", () => {
+    const t = field(), e = t.put("eir", 0, 0), j = t.put("jotun", 0, 60, 0, 0.5), tank = t.put("tank", 0, 0, 60, 0.1);
+    t.order([e], { t: "repair", target: tank.id }); t.run(3); expect(e.job).toEqual({ kind: "repair", id: tank.id });
+    t.order([e], { t: "build", def: "bastion", x: t.x - 90, z: t.z }); t.run(20); expect(e.job?.kind).toBe("site");
+    expect(t.until(() => !e.orders.length, 400)).toBe(true); t.run(6); expect(e.job).toEqual({ kind: "repair", id: j.id });
+  });
+});
+
+describe("an Eir goes along with an army", () => {
+  test("behind the giants in it, also when others shoot further or are nearer to her", () => {
+    for (const giant of ["jotun", "fenrir"] as const) {
+      const t = field(), foe = t.post("bastion", 700), big = t.put(giant, 0, 0), rest = (["sniper", "tank", "tank", "heavy_tank"] as const).map((id, i) => t.put(id, 0, 0, 40 * (i + 1))), e = t.put("eir", 0, 0, 90);
+      expect(t.order([e, ...rest, big], { t: "attackMove", x: t.x + SPAN, z: t.z })).toBeNull();
+      t.run(600); expect([giant, d2(e, big) < 110, d2(e, foe) > d2(big, foe) + 30, e.orders.length]).toEqual([giant, true, true, 1]);
+    }
+  });
+
+  test("behind the others when there is no giant, and no longer than one of them has the order", () => {
+    const t = field(), tanks = [0, 1, 2].map((i) => t.put("heavy_tank", 0, 0, 30 * i)), e = t.put("eir", 0, -40); let most = -Infinity;
+    t.order([e, ...tanks], { t: "attackMove", x: t.x + SPAN, z: t.z }); t.run(100, () => { most = Math.max(most, e.x - Math.max(...tanks.map((u) => u.x))); });
+    expect([e.x > t.x + 60, most < 0]).toEqual([true, true]);
+    for (const u of tanks) t.s["hurt"](u, 1e9, 1);
+    t.run(3); expect(e.orders).toEqual([]);
+  });
+
+  test("but never attacks alone", () => {
+    const t = field(), e = t.put("eir", 0, 0), foe = t.post("tank", 200);
+    t.run(10); expect([t.order([e], { t: "attack", target: foe.id }), t.order([e], { t: "attackMove", x: t.x + 400, z: t.z }), e.orders]).toEqual(["those units cannot attack", "those units cannot attack", []]);
+  });
+
+  test("after a giant that she is told to repair or to guard, also when it is whole, and the line on the map says so", () => {
+    for (const how of ["repair", "guard"] as const) for (const id of ["jotun", "fenrir", "tank"] as const) {
+      const t = field(), e = t.put("eir", 0, 0), v = t.put(id, 0, 80), sindre = t.put("engineer_2", 0, 0, 200), routes = new Routes(t.s);
+      t.order([e, sindre], { t: how, target: v.id }); routes.budget = 1e9; const shown = routes.plan(0, [e], [], true).stops.map((p) => p.t); t.order([v], { t: "move", x: t.x + 700, z: t.z }); let far = 0;
+      t.run(400, () => { if (t.s.tick > 250) far = Math.max(far, d2(e, v)); });
+      expect([how, id, shown, far < 200, e.orders.length, sindre.orders.length]).toEqual([how, id, [how], true, 1, how === "guard" ? 1 : 0]); // a Sindre is done with a whole one
+    }
+  });
+});
+
+test("an Eir starts all that a Sindre can, and builds it four times as fast", () => {
+  const took = (who: DefId, def: DefId) => { const t = field(), b = t.put(who, 0, 0); expect(t.order([b], { t: "build", def, x: t.x + 90, z: t.z })).toBeNull(); expect(t.until(() => t.s.units.some((u) => u.def.id === def), 50)).toBe(true); const from = t.s.tick; expect(t.until(() => !b.orders.length, 4000)).toBe(true); return t.s.tick - from; };
+  expect(EIR.build!.options).toEqual(DEFS.engineer_2.build!.options);
+  for (const def of ["bastion", "fusion", "forge"] as const) expect([def, Math.abs(took("engineer_2", def) / took("eir", def) - 4) < 0.3]).toEqual([def, true]);
+});
+
+describe("a model with an Eir", () => {
+  const side = () => {
+    const t = field(), c = new LlmCommander(t.s, 0), e = t.put("eir", 0, 0), j = t.put("jotun", 0, 80), b = t.put("engineer", 0, 0, 120);
+    const say = (...orders: LlmReply["orders"]) => { const r = c.report(); c.execute({ plan: "", orders }); return { r, failed: [...c.failed] }; };
+    return { ...t, c, e, j, b, say };
+  };
+  test("has her in a squad with the giants, and not among the builders or the idle", () => {
+    const { say, e, j, b } = side(), { r } = say();
+    expect(r).toMatch(/- reserve: (1 jotun, 1 eir|1 eir, 1 jotun) /); expect(r).toContain(`#${e.id} eir `); expect(r).toContain("ready to mend");
+    say({ do: "attack", who: "army", where: "M8" }); expect([e, j, b].map((u): string => u.orders[0]?.t ?? "none")).toEqual(["attackMove", "attackMove", "none"]);
+    for (const who of ["builders", "idle"]) { b.orders = []; e.orders = []; say({ do: "move", who, where: "C8" }); expect([who, e.orders, b.orders[0]?.t]).toEqual([who, [], "move"]); }
+  });
+  test("has her build when it names her, by number or by type", () => {
+    for (const by of ["id", "type"]) { const { say, e } = side(); expect([by, say({ do: "build", who: by === "id" ? `#${e.id}` : "eir", what: "bastion", where: "home" }).failed, e.orders[0]?.t]).toEqual([by, [], "build"]); }
+  });
+  test("is the general who leads the giants", () => {
+    const { e, j } = side(); for (const u of [e, j]) expect([u.def.id, ROLES.filter((r) => r.owns(u)).map((r) => r.id)]).toEqual([u.def.id, ["war"]]);
+  });
+  test("is told what she does, and that she is no help without giants", () => {
+    const brief = buildBrief(new Sim(7, [{ name: "A" }, { name: "B" }]), 0, "");
+    expect(brief).toContain(`- eir: ${EIR.role}.`); expect(brief).toContain("without giants it loses"); expect(brief).toContain("name it to have it build");
+  });
+});

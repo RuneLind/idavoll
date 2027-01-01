@@ -113,7 +113,7 @@ export class General extends Conversation {
     switch (this.post.id) {
       case "economy": return [ids(idle.filter((u) => u.def.build && !u.job)), p.eff < 0.9, p.metal > p.capM * 0.95, mine.filter((u) => wasOnce(u.def, "mex")).length, led.length, this.underFire()].join("|");
       case "scouting": return [ids(led), ids(idle), [...new Set(foes.map((u) => u.def.id))].sort(), Math.round(foes.length / 4)].join("|");
-      case "war": return [ids(led.filter((u) => u.def.build && !u.making && !u.queue.length)), Math.round(idle.filter(fighting).length / 4), Math.round(foes.length / 3), Math.round(led.filter(fighting).length / 4), this.underFire()].join("|");
+      case "war": return [ids(led.filter((u) => u.def.cls === "building" && u.def.build && !u.making && !u.queue.length)), Math.round(idle.filter(fighting).length / 4), Math.round(foes.length / 3), Math.round(led.filter(fighting).length / 4), this.underFire()].join("|");
     }
   }
   private underFire(): boolean { const jarl = this.sim.commander(this.side); return !!jarl && this.sim.tick - jarl.lastHit < 50; }

@@ -35,6 +35,8 @@ const draw: Record<DefId, (c: Ctx) => void> = {
   jotun: (c) => { hex(c, 29); ink(c, 6); line(c, -13, -11, -5, 2, -13, 14); line(c, 13, -11, 5, 2, 13, 14); line(c, 0, -15, 0, 15); },
   // the head of a wolf
   fenrir: (c) => { hex(c, 29); ink(c); poly(c, [[-14, -17], [-5, -9], [5, -9], [14, -17], [15, 0], [5, 9], [3, 18], [-3, 18], [-5, 9], [-15, 0]]); c.fill(); c.fillStyle = "#fff"; for (const s of [-1, 1]) { poly(c, [[s * 4, 2], [s * 10, -4], [s * 9, 1]]); c.fill(); } },
+  // a cross in a ring
+  eir: (c) => { hex(c, 29); ink(c, 5); c.beginPath(); c.arc(0, 0, 17, 0, 7); c.stroke(); ink(c, 8); line(c, -11, 0, 11, 0); line(c, 0, -11, 0, 11); },
   // a blade
   draugr: (c) => { diamond(c, 17); ink(c, 5); line(c, -6, 6, 5, -5); line(c, 0, -8, 8, 0); },
   fighter: (c) => { tri(c); ink(c, 5); line(c, 0, -8, 0, 12); },

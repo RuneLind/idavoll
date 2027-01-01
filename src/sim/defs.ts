@@ -61,7 +61,7 @@ export const OPEN = "open" satisfies LandName;
 export const isLand = (name: unknown): name is LandName => typeof name === "string" && Object.hasOwn(LANDS, name);
 
 export type DefId =
-  | "commander" | "commander_2" | "engineer" | "scout" | "raider" | "tank" | "artillery" | "flak" | "mobile_radar" | "heavy_tank" | "sniper" | "engineer_2" | "armed_engineer" | "heavy_flak" | "jotun" | "fenrir" | "draugr"
+  | "commander" | "commander_2" | "engineer" | "scout" | "raider" | "tank" | "artillery" | "flak" | "mobile_radar" | "heavy_tank" | "sniper" | "engineer_2" | "armed_engineer" | "heavy_flak" | "jotun" | "fenrir" | "eir" | "draugr"
   | "fighter" | "bomber" | "heavy_fighter" | "heavy_bomber"
   | "mex" | "mex_2" | "solar" | "fusion" | "fabricator" | "silo" | "radar" | "radar_2"
   | "land_factory" | "land_factory_2" | "air_factory" | "air_factory_2" | "forge"
@@ -112,6 +112,8 @@ export interface UnitDef {
   build?: { power: number; range: number; options: DefId[] };
   /** how far from the middle of an area it keeps extractors, when it is told to hold one */
   holds?: number;
+  /** a builder that goes along with an army and mends whoever is near it, the giants first, also on its way and under fire */
+  mends?: true;
   /** what something other than a factory can turn into, and how fast it works on that by itself. It goes on with all else it does */
   grows?: { to: DefId; power: number };
   makes?: { metal: number; energy: number };
@@ -197,7 +199,7 @@ const spec: Record<DefId, Spec> = {
     weapon: { kind: "laser", range: 270, damage: 1250, reload: 4, speed: 0, splash: 0, hits: "ground" },
   },
   engineer_2: {
-    name: "Sindre", role: "heavy builder: builds three times as fast as the small builder, can start a bastion and a fusion plant, and is the only one that can start a Forge. Unarmed",
+    name: "Sindre", role: "heavy builder: builds three times as fast as the small builder, and can start a bastion, a fusion plant and a Forge. Unarmed",
     cls: "ground", level: 2, metal: 300, energy: 2500, work: 240, hp: 900, radius: 7.5, height: 12, speed: 34, turn: 2.6, vision: 180,
     build: { power: 15, range: 90, options: STRUCTURES },
   },
@@ -221,6 +223,11 @@ const spec: Record<DefId, Spec> = {
     name: "Fenrir", role: "experimental walker: a smaller, cheaper, faster giant",
     cls: "ground", level: 3, metal: 3500, energy: 35000, work: 2800, hp: 15000, radius: 16, height: 30, speed: 44, turn: 2, vision: 240,
     weapon: { kind: "laser", range: 130, damage: 350, reload: 0.7, speed: 0, splash: 22, hits: "ground" },
+  },
+  eir: {
+    name: "Eir", role: "experimental walker that mends the giants near it and walks behind them when they attack. Builds all that a Sindre can, four times as fast. Unarmed",
+    cls: "ground", level: 3, metal: 3000, energy: 30000, work: 2400, hp: 13000, radius: 17, height: 36, speed: 30, turn: 1.6, vision: 240,
+    build: { power: 60, range: 130, options: STRUCTURES }, mends: true,
   },
   // for the same metal it beats a laser tower, and loses to a Huskarl and a bastion
   draugr: {
@@ -307,9 +314,9 @@ const spec: Record<DefId, Spec> = {
     build: { power: 24, range: 0, options: ["fighter", "bomber", "heavy_fighter", "heavy_bomber"] }, store: { metal: 100, energy: 100 },
   },
   forge: {
-    name: "Forge", role: "builds the giants of level 3: Jotun and Fenrir",
+    name: "Forge", role: "builds the giants of level 3: Jotun, Fenrir and Eir",
     cls: "building", level: 3, metal: 1600, energy: 12000, work: 1100, hp: 5500, radius: 54, height: 40, size: 7, vision: 170,
-    build: { power: 30, range: 0, options: ["jotun", "fenrir"] },
+    build: { power: 30, range: 0, options: ["jotun", "fenrir", "eir"] },
   },
   laser_tower: {
     name: "Laser tower", role: "cheap ground defence, stops raiders",
@@ -346,6 +353,8 @@ export const DEF_IDS = Object.keys(DEFS) as DefId[];
 
 /** "a mex_2", "an air_factory_2" */
 export const oneOf = (id: DefId): string => `${/^[aeiou]/.test(id) ? "an" : "a"} ${id}`;
+/** "a commander_2, an engineer_2 or an eir" */
+export const anyOf = (ids: DefId[]): string => ids.map(oneOf).join(", ").replace(/, ([^,]*)$/, " or $1");
 
 /** All the metal that has gone into one: an upgraded building has been paid for twice. */
 export const worth = (d: UnitDef): number => d.metal + (d.from ? worth(DEFS[d.from]) : 0);
@@ -357,6 +366,8 @@ export const wasOnce = (d: UnitDef, id: DefId): boolean => d.id === id || (!!d.f
 export const isCommander = (d: UnitDef): boolean => wasOnce(d, "commander");
 /** Any builder but the commander. */
 export const isEngineer = (d: UnitDef): boolean => !!d.build && d.cls === "ground" && !isCommander(d);
+/** Whether it goes where the army goes: whatever can walk or fly, but for builders. An Eir does, because it is there for the giants. */
+export const marches = (d: UnitDef): boolean => d.cls !== "building" && (!d.build || !!d.mends);
 /** Whether something that moves can start this building. Any builder can help with one that has begun. */
 export const starts = (d: UnitDef, id: DefId): boolean => d.cls !== "building" && !!d.build?.options.includes(id);
 

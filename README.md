@@ -61,7 +61,7 @@ One zoom goes all the way from a single tank to the whole map, where units turn 
 | **Vor** | radar on wheels that goes with an army. It shows what is around as dots, so that Mjolnirs can shoot at what nobody sees. It has no weapon, and keeps behind those it is sent with |
 | **Berserk** | heavy tank, slow and tough, that breaks a line of Huskarls |
 | **Ull** | long-range gun that kills Berserks from behind the line, but is fragile and slow to reload |
-| **Sindre** | heavy builder that works three times as fast as a Brokk, can start a bastion and a fusion plant, and is the only one that can start a Forge |
+| **Sindre** | heavy builder that works three times as fast as a Brokk, can start a bastion and a fusion plant, and a Forge, which takes a Sindre or an Eir |
 | **Andvari** | builder with a gun that keeps the extractors in an area going. Alone it beats three Ulvs, but loses to a Huskarl or a laser tower |
 | **Heimdall** | heavy anti-air that lets an army live under bombers, also with fighters around them: one for every three or four aircraft |
 | **Hugin** | fighter, only hits aircraft |
@@ -70,7 +70,10 @@ One zoom goes all the way from a single tank to the whole map, where units turn 
 | **Fafnir** | slow, heavy bomber that breaks buildings but does little to units |
 | **Jotun** | an enormous, slow walker that breaks bases |
 | **Fenrir** | a smaller, cheaper and faster giant on four legs. One beats Berserks of the same price, but Huskarls with Ulls behind them stop it |
+| **Eir** | a giant on six legs with no weapon. It mends whoever is hurt near it by itself, the giants first, also on its way and under fire, and walks behind them when they attack. It builds all that a Sindre can, four times as fast. One is enough for two to four Jotuns |
 | **Draugr** | a dead warrior with an axe, that nobody can make. It only comes in [waves](#hold-the-line), by the hundred |
+
+![An Eir on six legs behind two Jotuns, mending the tanks in front of them while they shoot](docs/images/eir.jpg)
 
 Land, units and sounds are all made in code. The game has no image, model or sound files.
 

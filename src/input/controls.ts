@@ -1,4 +1,4 @@
-import { CELL, DEFS, STRUCTURES, isCommander, offers, starts, type DefId, type UnitDef } from "../sim/defs.ts";
+import { CELL, DEFS, STRUCTURES, isCommander, marches, offers, starts, type DefId, type UnitDef } from "../sim/defs.ts";
 import type { Order, Sim, Unit } from "../sim/sim.ts";
 import type { Overlay, Scene3D } from "../render/scene.ts";
 import { DRAWN } from "../render/camera.ts";
@@ -189,11 +189,11 @@ export class Controls {
   escape(): void { if (this.mode || this.overlay.place || this.buildKeys) this.cancel(); else { this.setQueue(false); this.select([]); } }
   /** The next builder that has nothing to do. */
   nextIdle(): void {
-    const idle = this.sim.units.filter((u) => u.owner === this.me && !u.dead && u.progress >= 1 && u.def.build && u.def.cls !== "building" && !u.orders.length);
+    const idle = this.sim.units.filter((u) => u.owner === this.me && !u.dead && u.progress >= 1 && u.def.build && u.def.cls !== "building" && !marches(u.def) && !u.orders.length);
     const u = idle[this.idleAt++ % Math.max(1, idle.length)];
     if (u) { this.select([u.id]); this.scene.cam.flyTo(u.x, u.z, Math.min(this.scene.cam.goal, 480)); }
   }
-  army(): void { this.select(this.sim.units.filter((u) => u.owner === this.me && !u.dead && u.def.cls !== "building" && !u.def.build).map((u) => u.id)); }
+  army(): void { this.select(this.sim.units.filter((u) => u.owner === this.me && !u.dead && marches(u.def)).map((u) => u.id)); }
 
   /** Per frame: held keys, hover and the placement preview. */
   update(dt: number): void {
@@ -381,7 +381,7 @@ export class Controls {
       return s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1;
     });
     // an army box should not also grab the engineers and buildings in it
-    const mobile = hit.filter((u) => u.def.cls !== "building"), army = mobile.filter((u) => !u.def.build);
+    const mobile = hit.filter((u) => u.def.cls !== "building"), army = mobile.filter((u) => marches(u.def));
     this.select((army.length ? army : mobile.length ? mobile : hit).map((u) => u.id), add);
   }
 
@@ -416,7 +416,9 @@ export class Controls {
   private orderAt(px: number, py: number): Order | null {
     const sel = this.selection.filter((u) => u.owner === this.me);
     if (this.me < 0 || !sel.length) return null;
-    const w = this.scene.cam.pick(px, py), t = this.unitAt(px, py), builders = sel.some((u) => u.def.build && u.def.cls !== "building");
+    const w = this.scene.cam.pick(px, py), t = this.unitAt(px, py), walks = sel.filter((u) => u.def.cls !== "building");
+    // an Eir among fighting units goes where they go: a wreck or a metal spot under the cursor would else take her away, and leave them where they are
+    const builders = walks.some((u) => u.def.build && !u.def.mends) || (walks.length > 0 && walks.every((u) => u.def.build));
     if (t && t.owner !== this.me) return { t: "attack", target: t.id };
     if (t && !sel.includes(t)) return { t: builders ? "repair" : "guard", target: t.id };
     if (builders) {

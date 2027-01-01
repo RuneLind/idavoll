@@ -650,6 +650,76 @@ export const units: Partial<Record<DefId, Plan>> = {
     },
   },
 
+  // A smith on six legs: a long deck with a furnace at the back, two great arms in front, and a halo over them.
+  eir: {
+    ty: 25, ends: [{ on: "turret", y: 4, z: 20, r: 9 }, { on: "turret", y: 15, z: -4, r: 9 }],
+    body: (k) => {
+      k.prism([[-16, 16.6], [14, 16.6], [17.6, 19.4], [16, 22.2], [-16.4, 22.2], [-18.6, 19.6]], 12, 0, 0, 0, DARK, { bevel: 0.5, lean: [0.1, 0] }).box(7, 2, 24, 0, 15.8, -1, IRON);
+      k.prism([[-16.2, 22], [15.6, 22], [16.8, 22.9], [11.4, 24.3], [-14.4, 24.5], [-17.4, 23.3]], 14, 0, 0, 0, OCHRE, { bevel: 0.3, lean: [-0.14, 0] });
+      k.lathe([[0, 24], [7.2, 24], [7.2, 24.7], [6.5, 25.1], [0, 25.1]], 0, 0, 0, IRON, { skin: PLAIN }); k.around(18, () => k.box(0.5, 0.5, 0.4, 0, 24.95, 6.7, STEEL, SP));
+      k.both((b, s) => {
+        // a plate over each hip, in the colour of its side
+        for (const z of [11, 0, -11]) {
+          b.lathe([[0, -1.5], [2.9, -1.5], [2.9, 1.5], [2.1, 2.1], [0, 2.1]], 7.4, 19, z, IRON, { rz: -Math.PI / 2, skin: PLAIN });
+          b.prism([[-4, 0], [4, 0], [4.8, 1.3], [3.2, 2.5], [-3.2, 2.5], [-4.8, 1.3]], 5, 8.6, 21.6, z, OCHRE, { rz: -0.3, bevel: 0.24 }).prism([[-3, 2.3], [3, 2.3], [2.4, 3], [-2.4, 3]], 3.6, 8.6, 21.6, z, WHITE, { ...TEAM, rz: -0.3, bevel: 0.14 });
+        }
+        for (const z of [5.5, -5.5]) { b.box(0.7, 2.6, 4, 6.4, 19.3, z, OCHRE, { ...M, bevel: 0.16 }); vent(b, 2.6, 1.6, 6.9, 19.3, z, { rz: -Math.PI / 2, ry: 0 }); }
+        b.pipe([[4.4, 16.4, 9], [5.6, 15.8, 2], [5.4, 15.8, -6], [4.2, 16.6, -12]], 0.45, IRON, { lod: 1 }); danger(b, 0.3, 1, 9, 6.85, 17.4, -0.4);
+        // the furnace, with a chimney on each side
+        b.lathe([[0, 0], [1.7, 0], [1.5, 2.4], [1.25, 7.6], [1.6, 8], [1.6, 9.2], [1.1, 9.2], [1, 7], [0, 7]], 4.4, 24, -14, RUST, { skin: PLAIN, rx: -0.14 }).cyl(0.95, 0.95, 0.2, 4.4, 31.2, -15, "#ff7a30", { ...SP, glow: 1 }).ring(1.45, 0.16, 4.4, 28.4, -14.6, STEEL, { ...SP, rx: -0.14 });
+        b.pipe([[4.4, 26.4, -13], [6.6, 25.6, -10.6], [6.4, 24, -8]], 0.45, IRON, { lod: 1 });
+        // what it builds with
+        if (s > 0) { crate(b, 2.4, 1.7, 3, 4.6, 24.3, -8.4, OLIVE, 0.08); drum(b, 5.2, 24.2, -11.4, 0.85, 2.1, RUST); } else { for (const z of [-8, -10.2]) drum(b, 5, 24.2, z, 0.85, 2.1, OLIVE); }
+        lamp(b, 4.4, 20.6, 16.9, 0.8); railing(b, [[6.2, 24.2, 12], [6.6, 24.3, 8]], 1.3, STEEL);
+      });
+      k.box(7.4, 4.6, 5.4, 0, 26, -14.4, DARK, { taper: 0.84, bevel: 0.3 }).box(4.4, 2, 0.4, 0, 20, -18.2, "#ff8a3c", { skin: PLAIN, glow: 1.2, rx: 0.2, bevel: 0.1 }); for (let i = 0; i < 4; i++) k.box(0.3, 2.3, 0.3, -1.65 + i * 1.1, 20, -18.5, IRON, { ...SP, rx: 0.2 });
+      vent(k, 4.4, 3, 0, 28.35, -14.4); ladder(k, 0, 15.8, 22, 17.2); k.box(5, 1.1, 0.5, 0, 20.4, 17.5, WHITE, { ...shine(1.4, 1), rx: -0.4 }); aerial(k, -2.4, 28.2, -12.6, 9);
+    },
+    turret: (k) => {
+      k.lathe([[0, -0.2], [6.2, -0.2], [6.2, 0.9], [5.4, 1.3], [0, 1.3]], 0, 0, 0, IRON, { skin: PLAIN });
+      // the house on top, and the cab in front of it
+      k.prism([[-7.6, 1], [4.4, 1], [6.4, 2.8], [5, 6], [-5.6, 6.6], [-8.4, 4.6]], 8.4, 0, 0, 0, OCHRE, { lean: [-0.14, 0], bevel: 0.4 }).prism([[-5.4, 6.3], [1.6, 6], [0.8, 7], [-5, 7.3]], 5.4, 0, 0, 0, WHITE, { ...TEAM, bevel: 0.2 });
+      k.prism([[4.2, 2.2], [8, 2.2], [8.4, 3.4], [7, 5.4], [4, 5.9]], 4.6, 0, 0, 0, PALE, { lean: [-0.1, 0], bevel: 0.24 }).box(3.6, 1.3, 0.3, 0, 4.3, 7.95, WHITE, { ...shine(1.8), rx: -0.62 });
+      k.box(6, 2.6, 1, 0, 3.6, -8.2, IRON, { ...M, skin: GRILLE }); hatch(k, 1, 1.4, 7.05, -3.6);
+      // the halo: a ring that turns, on a mast, with lights around it
+      const turn: Opt = { move: { kind: SPIN, at: [0, 0, 0], a: 0.5 } };
+      k.lathe([[0, 6.4], [1.5, 6.4], [1, 8], [0.8, 13.6], [1.3, 14], [1.3, 14.8], [0, 14.8]], 0, 0, -4, DARK, { skin: PLAIN });
+      k.at(0, 15.6, -4, (h) => {
+        h.ring(7.2, 0.62, 0, 0, 0, PALE, turn).ring(7.2, 0.3, 0, 0.62, 0, GLOWING, { ...turn, glow: 1.5 }); h.lathe([[0, -0.7], [1.5, -0.7], [1.5, 0.6], [0.8, 1.2], [0, 1.2]], 0, 0, 0, BRASS, { ...turn, skin: PLAIN });
+        h.around(6, (a) => a.box(0.5, 0.5, 6, 0, 0, 3.9, STEEL, { ...turn, lod: 1 }).box(1.5, 1.5, 1.1, 0, 0, 7.5, WHITE, { ...turn, team: true, bevel: 0.14 }));
+      });
+      // two arms that go up, and meet low in front
+      k.both((b) => {
+        b.lathe([[0, -2], [2.2, -2], [2.2, 2], [0, 2]], 5.4, 3.6, 0.6, IRON, { rz: Math.PI / 2, skin: PLAIN }).box(1.7, 3, 12.4, 6, 7.6, 4.6, OCHRE, { rx: -0.72, taper: [1, 0.84], bevel: 0.24 }).box(0.5, 1.7, 7.4, 7, 7.5, 4.4, WHITE, { ...TEAM, rx: -0.72, bevel: 0.12 });
+        b.axle(1.7, 2.6, 6, 11.7, 9.2, IRON, { skin: PLAIN }).axle(0.9, 3.4, 6, 11.7, 9.2, STEEL, SP); piston(b, [6, 2.4, 3.6], [6, 9.4, 9], 0.7);
+        b.box(1.4, 2.4, 12, 4.5, 8.7, 14.2, OCHRE, { rx: 0.5, ry: -0.27, taper: 0.78, bevel: 0.2 }); piston(b, [5.6, 12.9, 9.8], [3.7, 8.6, 17.4], 0.5); b.box(1.5, 0.5, 5, 4.9, 10.3, 12.8, WHITE, { ...TEAM, rx: 0.5, ry: -0.27, bevel: 0.1 });
+        b.cable([4.9, 6.4, -2], [4.9, 13, 8.6], -1.6, 0.3).cable([4.9, 13, 8.6], [2.4, 7.4, 18], -0.8, 0.3);
+        // a small hand of its own beside it
+        emitter(b, 7.3, 9.6, 13.4, 0.9);
+      });
+      k.box(6.2, 2.8, 3, 0, 5.7, 19, DARK, { bevel: 0.3 }).box(4.6, 0.6, 2.4, 0, 7.3, 18.8, WHITE, { ...TEAM, bevel: 0.14 }).axle(1.1, 7.4, 0, 5.7, 18.2, IRON, { skin: PLAIN, lod: 1 });
+      emitter(k, 0, 5.3, 22.8, 2.2);
+    },
+    legs: {
+      // in an order in which every other one is a foot that moves together with two more: three are always down
+      hips: [[8.6, 19, 11], [-8.6, 19, 11], [-9.4, 19, 0], [9.4, 19, 0], [8.6, 19, -11], [-8.6, 19, -11]], thigh: 12.3, shin: 15.7, ankle: 2.4, bend: 0, rest: [[18, 15], [-18, 15], [-20, 0], [20, 0], [18, -15], [-18, -15]], stride: 12, pace: 0.5, print: [3.6, 3.6], shade: 5, lift: 4.6, bob: 0.5,
+      parts: {
+        thigh: (k) => {
+          k.box(3, 11.8, 3.6, 0, -5.9, 0, DARK, { taper: 1.2, bevel: 0.3 }).prism([[-1.5, -10], [1.5, -10], [2.2, -4.6], [1.8, 0.2], [-1.8, 0.2], [-2.2, -4.6]], 1, 2, 0, 0, OCHRE, { bevel: 0.2 }).box(0.36, 4, 2, 2.55, -4.8, 0, WHITE, { ...TEAM, bevel: 0.12 });
+          k.lathe([[0, -2.6], [1.9, -2.6], [1.9, 2.6], [0, 2.6]], 0, -12.3, 0, IRON, { rx: Math.PI / 2, skin: PLAIN }).lathe([[0, -3], [1, -3], [1, 3], [0, 3]], 0, -12.3, 0, STEEL, { ...SP, rx: Math.PI / 2 }); piston(k, [-1.7, -1.4, 0], [-2, -11.4, 0], 0.5);
+        },
+        shin: (k) => {
+          k.box(2.5, 14.7, 3, 0, -7.75, 0, DARK, { taper: 1.3, bevel: 0.28 }).prism([[-1.2, -14], [1.2, -14], [2, -5], [1.8, 1.2], [1, 2.4], [-1, 2.4], [-1.8, 1.2], [-2, -5]], 0.9, 1.8, 0, 0, OCHRE, { lean: [0.05, 0], bevel: 0.2 });
+          for (const y of [-4.5, -8, -11.5]) k.box(0.4, 0.4, 3, 2.1, y, 0, IRON, S); k.pipe([[-1.5, -1, 0.8], [-1.6, -7, 0.9], [-1.2, -14, 0.7]], 0.26, IRON).lathe([[0, -1.8], [1.3, -1.8], [1.3, 1.8], [0, 1.8]], 0, -15.7, 0, IRON, { rx: Math.PI / 2, skin: PLAIN });
+        },
+        foot: (k) => {
+          k.lathe([[0, -2.3], [3.5, -2.3], [3.5, -1.7], [2.1, -0.4], [1.3, 0.6], [0, 0.6]], 0, 0, 0, DARK, { seg: 10 }).cyl(3.7, 3.8, 0.4, 0, -2.2, 0, IRON, { skin: TREAD, seg: 10 });
+          k.around(3, () => k.box(1.7, 1, 1.9, 0, -1.75, 3.7, OCHRE, { taper: [0.8, 0.5] }));
+        },
+      },
+    },
+  },
+
   // A dead warrior of old iron, bent forward, with an axe that glows. It has few parts, because hundreds are on the screen at once.
   draugr: {
     ty: 4.6,
