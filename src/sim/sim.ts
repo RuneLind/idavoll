@@ -995,17 +995,17 @@ export class Sim {
 
   /**
    * A builder on patrol stops for what an idle one would help with, and then for the nearest wreck within reach. It begins on a wreck only with a tenth of the
-   * store free, and goes on until that is full: else it would stop and start all along a wreck field. `was`: what it did until now. False when there is nothing.
+   * metal store free, and goes on until that is full: else it would stop and start all along a wreck field. A site comes before a wreck, but may lack just that
+   * metal: with less than a tenth in store it takes the wreck first, until there is 30 %. `was`: what it did until now. False when there is nothing.
    */
   private tend(u: Unit, was: Unit["job"]): boolean {
     this.lend(u);
-    if (u.job) return true;
-    const p = this.players[u.owner]!;
-    if (p.metal >= p.capM * (was?.kind === "reclaim" ? 1 : 0.9)) return false;
+    const p = this.players[u.owner]!, [from, to] = u.job ? [0.1, 0.3] : [0.9, 1];
+    if (u.job?.kind === "repair" || p.metal >= p.capM * (was?.kind === "reclaim" ? to : from)) return !!u.job;
     let best: Wreck | undefined, bd = REACH.reclaim(u);
     for (const w of this.wrecks.values()) { const d = dist(w.x - u.x, w.z - u.z); if (d <= bd) { bd = d; best = w; } }
     if (best) u.job = { kind: "reclaim", id: best.id };
-    return !!best;
+    return !!u.job;
   }
 
   private idle(u: Unit): void {

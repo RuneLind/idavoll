@@ -56,6 +56,24 @@ describe("a builder on patrol", () => {
     }
   });
 
+  test("out of metal, it takes the wrecks beside a site first, and goes back to the site with the metal", () => {
+    const t = field(), b = t.put("engineer", 0), site = t.put("fusion", 40, 60, 0, 0.1), two = [t.wreck(30, -30, 200), t.wreck(-20, 40, 200)]; t.hoard(null); t.p.metal = 0;
+    let turns = 0, was: string | undefined; t.order(b, "patrol"); t.run(1000, () => { const now = b.job?.kind; if (now !== was) turns++; was = now; });
+    expect([two.some((w) => t.s.wrecks.has(w)), turns < 8, b.job?.kind, site.progress > 0.2]).toEqual([false, true, "site", true]);
+  });
+
+  test("out of metal, it still repairs first, as that costs nothing", () => {
+    const t = field(), b = t.put("engineer", 0), tank = hurt(t.put("tank", 40, -40)), w = t.wreck(20, 30, 200); t.hoard(0); t.order(b, "patrol");
+    expect([t.until(() => whole(tank)), t.s.wrecks.get(w)!.metal > 180]).toEqual([true, true]);
+  });
+
+  test("takes the nearest wreck first", () => {
+    for (const first of [0, 1]) {
+      const t = field(), b = t.put("engineer", 0), at = [20, 60], two = [t.wreck(at[first]!), t.wreck(at[1 - first]!)]; t.order(b, "patrol");
+      expect([first, t.until(() => two.some((w) => !t.s.wrecks.has(w))), two.map((w) => t.s.wrecks.has(w))]).toEqual([first, true, [first === 1, first === 0]]);
+    }
+  });
+
   test("leaves its way for nothing, and the enemy's things alone", () => {
     const t = field(), b = t.put("engineer", 0), far = t.wreck(300, 130), tank = hurt(t.put("tank", 300, -130)), foe = hurt(t.put("solar", 300, 50, 1));
     t.order(b, "patrol"); let off = 0; t.run(400, () => { off = Math.max(off, Math.abs(b.z - t.z)); });
