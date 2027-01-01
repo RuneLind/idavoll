@@ -4,7 +4,7 @@ import { LlmCommander } from "../src/llm/commander.ts";
 import { NOT_YOURS, ROLES } from "../src/llm/role.ts";
 import type { LlmReply } from "../src/llm/schema.ts";
 import { Routes } from "../src/render/routes.ts";
-import { CELL, DEFS, type DefId } from "../src/sim/defs.ts";
+import { CELL, DEFS, STRUCTURES, starts, type DefId } from "../src/sim/defs.ts";
 import { Sim, type Order, type Unit } from "../src/sim/sim.ts";
 
 const d2 = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -126,6 +126,12 @@ test("an Eir starts all that a Sindre can, and builds it four times as fast", ()
   for (const def of ["bastion", "fusion", "forge"] as const) expect([def, Math.abs(took("engineer_2", def) / took("eir", def) - 4) < 0.3]).toEqual([def, true]);
 });
 
+test("the list of controls names everyone who can start what not every builder can", async () => {
+  const line = /<dt>B, then a letter<\/dt><dd>(.*?)<\/dd>/.exec(await Bun.file(new URL("../index.html", import.meta.url)).text())![1]!, who = (id: DefId) => (Object.keys(DEFS) as DefId[]).filter((w) => starts(DEFS[w], id));
+  for (const id of STRUCTURES) if (!starts(DEFS.engineer, id)) for (const w of who(id)) expect([id, w, line.includes(DEFS[w].name), line.toLowerCase().includes(DEFS[id].name.toLowerCase())]).toEqual([id, w, true, true]);
+  expect(who("forge")).toEqual(["engineer_2", "eir"]); expect(line).toContain("A High Jarl can start the first two"); // and not the third
+});
+
 describe("a model with an Eir", () => {
   const side = () => {
     const t = field(), c = new LlmCommander(t.s, 0), e = t.put("eir", 0, 0), j = t.put("jotun", 0, 80), b = t.put("engineer", 0, 0, 120);
@@ -168,6 +174,6 @@ describe("a model with an Eir", () => {
   });
   test("is told what she does, and that she is no help without giants", () => {
     const brief = buildBrief(new Sim(7, [{ name: "A" }, { name: "B" }]), 0, "");
-    expect(brief).toContain(`- eir: ${EIR.role}.`); expect(brief).toContain("without giants it loses"); expect(brief).toContain("name it to have it build");
+    expect(brief).toContain(`- eir: ${EIR.role}.`); expect(brief).toContain("mends all near it by itself, the giants first, also under fire. In a few test matches"); expect(brief).toContain("Without giants it loses"); expect(brief).toContain("name it to have it build");
   });
 });

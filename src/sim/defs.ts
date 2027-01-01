@@ -225,7 +225,7 @@ const spec: Record<DefId, Spec> = {
     weapon: { kind: "laser", range: 130, damage: 350, reload: 0.7, speed: 0, splash: 22, hits: "ground" },
   },
   eir: {
-    name: "Eir", role: "experimental walker that mends the giants near it and walks behind them when they attack. Builds all that a Sindre can, four times as fast. Unarmed",
+    name: "Eir", role: "experimental walker that mends all near it, the giants first, and walks behind an army. Builds what a Sindre can, four times as fast. Unarmed",
     cls: "ground", level: 3, metal: 3000, energy: 30000, work: 2400, hp: 13000, radius: 17, height: 36, speed: 30, turn: 1.6, vision: 240,
     build: { power: 60, range: 130, options: STRUCTURES }, mends: true,
   },
