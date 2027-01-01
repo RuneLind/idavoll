@@ -52,7 +52,7 @@ One zoom goes all the way from a single tank to the whole map, where units turn 
 |---|---|
 | **Jarl** | the commander: builds, fights, and has a heavy overcharge shot |
 | **High Jarl** | the Jarl after its upgrade: 8000 hit points where it had 4200, and it can start a bastion and a fusion plant. Lose it and the match is over, as before |
-| **Brokk** | builds, repairs, helps factories and reclaims wrecks for metal. On patrol it repairs, helps finish buildings and reclaims within its reach along the way, as all builders do |
+| **Brokk** | builds, repairs, helps factories and reclaims wrecks for metal. On patrol it repairs and reclaims what is within its reach along the way, as all builders do |
 | **Ratatosk** | very fast scout that sees far and hardly fights |
 | **Ulv** | fast raider that hunts extractors and builders |
 | **Huskarl** | battle tank, the front line |

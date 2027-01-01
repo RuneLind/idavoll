@@ -978,34 +978,35 @@ export class Sim {
     } else u.hasGoal = false;
   }
 
-  /** A builder that waits lends a hand to anything unfinished or damaged within reach, without walking off. */
-  private lend(u: Unit): void {
-    const { range } = u.def.build!;
+  /** A builder that waits lends a hand to anything unfinished or damaged within reach, without walking off. `sites`: to the unfinished too. */
+  private lend(u: Unit, sites = true): void {
+    const { range } = u.def.build!, needs = (v: Unit) => (v.progress < 1 ? sites : v.hp < v.def.hp - 1);
     if ((this.tick + u.id) % 5 === 0 || u.target) {
       let best: Unit | undefined;
       this.near(u.x, u.z, range + 40, (v) => {
         if (v.owner !== u.owner || v === u || gap(u, v) > range) return;
-        if (v.progress < 1 || (v.hp < v.def.hp - 1 && this.tick - v.lastHit > 30)) if (!best || v.progress < best.progress) best = v;
+        if (needs(v) && (v.progress < 1 || this.tick - v.lastHit > 30)) if (!best || v.progress < best.progress) best = v;
       });
       u.pass = best ? best.id : 0;
     }
     const v = this.get(u.pass);
-    if (v && (v.progress < 1 || v.hp < v.def.hp - 1) && gap(u, v) <= range) u.job = { kind: v.progress < 1 ? "site" : "repair", id: v.id };
+    if (v && needs(v) && gap(u, v) <= range) u.job = { kind: v.progress < 1 ? "site" : "repair", id: v.id };
   }
 
   /**
-   * A builder on patrol stops for what an idle one would help with, and then for the nearest wreck within reach. It begins on a wreck only with a tenth of the
-   * metal store free, and goes on until that is full: else it would stop and start all along a wreck field. A site comes before a wreck, but may lack just that
-   * metal: with less than a tenth in store it takes the wreck first, until there is 30 %. `was`: what it did until now. False when there is nothing.
+   * A builder on patrol stops for what is damaged within reach, and then for the nearest wreck. Not for a site: one that lacks metal would keep it from its round.
+   * It begins on a wreck only with a tenth of the metal store free, and goes on until that is full: else it would stop and start all along a wreck field.
+   * `was`: what it did until now. False when there is nothing.
    */
   private tend(u: Unit, was: Unit["job"]): boolean {
-    this.lend(u);
-    const p = this.players[u.owner]!, [from, to] = u.job ? [0.1, 0.3] : [0.9, 1];
-    if (u.job?.kind === "repair" || p.metal >= p.capM * (was?.kind === "reclaim" ? to : from)) return !!u.job;
+    this.lend(u, false);
+    if (u.job) return true;
+    const p = this.players[u.owner]!;
+    if (p.metal >= p.capM * (was?.kind === "reclaim" ? 1 : 0.9)) return false;
     let best: Wreck | undefined, bd = REACH.reclaim(u);
     for (const w of this.wrecks.values()) { const d = dist(w.x - u.x, w.z - u.z); if (d <= bd) { bd = d; best = w; } }
     if (best) u.job = { kind: "reclaim", id: best.id };
-    return !!u.job;
+    return !!best;
   }
 
   private idle(u: Unit): void {
