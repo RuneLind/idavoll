@@ -761,6 +761,22 @@ describe("what one hears", () => {
     expect(h.heard()).toEqual(["refused"]);
   });
 
+  test("a patrol of a factory: P, a click for each point with Shift, and units selected with it patrol too", async () => {
+    const { s, e } = setup("tank"), b = s.commander(0)!, h = await hands(s, [e]), plants = [-1, 1].map((i) => s.spawn("land_factory", 0, b.x - 120, b.z + 60 * i, 1)), silo = s.spawn("silo", 0, b.x - 200, b.z, 1), [p, q] = [90, 150].map((d) => s.nav.center(s.nav.nearestFree(b.x + d, b.z + 90))) as [{ x: number; z: number }, { x: number; z: number }];
+    const key = (k: string) => win.emit("keydown", { key: k, code: k, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, repeat: false, target: {}, preventDefault() {} }), points = () => plants.map((f) => f.orders.map((o) => ("x" in o ? `${o.t} ${Math.round(o.x)},${Math.round(o.z)}` : o.t))), at = (r: { x: number; z: number }) => `patrol ${Math.round(r.x)},${Math.round(r.z)}`;
+    h.c.select([silo.id]); key("p"); expect(h.c.mode).toBeNull(); // it makes nothing
+    h.c.select(plants.map((f) => f.id)); key("g"); expect(h.c.mode).toBeNull(); key("p"); expect(h.c.mode).toBe("patrol"); h.heard();
+    const told: string[] = []; s.watch = (m) => { if (m.e === "command") told.push(m.cmd.c); };
+    h.tap(p, { shiftKey: true }); expect([h.heard(), h.c.mode, points()]).toEqual([["order"], "patrol", [[at(p)], [at(p)]]]);
+    expect(told).toEqual(["rally", "rally"]); s.watch = null; // and no order for nobody, which a recording would have as refused
+    h.tap(q); expect([h.heard(), h.c.mode, points()]).toEqual([["order"], null, [[at(p), at(q)], [at(p), at(q)]]]);
+    h.click(p); expect([h.heard(), points(), plants.map((f) => !!f.rally)]).toEqual([["order"], [[], []], [true, true]]);
+    h.c.select([e.id, plants[0]!.id]); h.heard(); h.c.setMode("patrol"); h.tap(q);
+    expect([h.heard(), points(), e.orders.map((o) => o.t)]).toEqual([["order"], [[at(q)], []], ["patrol", "patrol"]]);
+    h.c.select([plants[0]!.id]); while (plants[0]!.orders.length < MAX_ORDERS) plants[0]!.orders.push({ t: "patrol", x: q.x, z: q.z });
+    h.heard(); h.c.setMode("patrol"); h.tap(p); expect(h.heard()).toEqual(["refused"]);
+  });
+
   test("one click is one sound, however many answer", async () => {
     const { s, e } = setup(), b = s.commander(0)!, h = await hands(s, [e]), ground = s.nav.center(s.nav.nearestFree(b.x + 80, b.z + 90)), plants = [-1, 1].map((i) => s.spawn("land_factory", 0, b.x - 120, b.z + 60 * i, 1)), foe = s.spawn("tank", 1, b.x + 100, b.z, 1);
     const free = s.map.spots.find((q) => !s.players.some((_, i) => s.sees(i, { owner: -1, x: q.x, z: q.z })))!;

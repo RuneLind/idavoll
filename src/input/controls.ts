@@ -439,7 +439,10 @@ export class Controls {
 
   private modeClick(e: Click): void {
     const o = this.modeOrder(e.clientX, e.clientY);
-    this.answer(o ? this.issue(o, e.shiftKey).takers : 0);
+    // for a factory it is where those it makes from now on patrol
+    const sent = o?.t === "patrol" && factories(this.selection, this.me).map((f) => !this.sim.issue(this.me, { c: "rally", factory: f.id, x: o.x, z: o.z, patrol: true })).includes(true);
+    const takers = o && this.liners().length ? this.issue(o, e.shiftKey).takers : 0;
+    this.answer(takers || sent);
     if (!e.shiftKey) this.setMode(null);
   }
 
@@ -540,7 +543,7 @@ export class Controls {
     if (k === "Tab") { e.preventDefault(); return this.nextIdle(); }
     if (k === "c") { const u = this.sim.commander(this.me); if (u) { this.select([u.id]); this.scene.cam.flyTo(u.x, u.z, Math.min(this.scene.cam.goal, 480)); } return; }
     if (k === "x") return this.army();
-    if (!sel.some((u) => u.def.cls !== "building")) return;
+    if (!sel.some((u) => u.def.cls !== "building") && !(k === "p" && factories(sel, this.me).length)) return;
     if (k === "b" && builder) { this.cancel(); this.buildKeys = true; this.hooks.changed(); }
     else if (k === "s") this.stop();
     else if (k === "a") this.setMode("attackMove");

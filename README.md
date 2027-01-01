@@ -166,6 +166,8 @@ A mouse wheel zooms. All keys are listed under **Controls** in the match, with t
 
 A unit selected alone has its orders listed in the panel, in their turn, such as "Build Solar array in F7". That goes for the units that your generals lead too, and for both sides when you watch. A long list scrolls. An enemy's orders are not listed while you play against it, unless you look through its eyes.
 
+A factory has one place where its new units go: select it and two-finger click there. For a patrol, press **P** or the button "Patrol" and click a point, with Shift for several. New units then go round those points for as long as they live, or back and forth between the factory and the point if there is only one. P again adds more points, and a two-finger click gives the factory a single place to send them again. Units that it has already made keep the orders they have.
+
 ## Through the other side's eyes
 
 "See the match as", above the minimap, or **V** shows the match as one side has it: its fog of war, metal and energy, warnings, and all it has on order. Buildings it has planned stand there see-through, with a number for their turn. Select some of its units to see only their orders. With an LLM you can also open the last report it got, word for word.

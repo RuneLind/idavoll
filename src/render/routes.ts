@@ -1,13 +1,12 @@
 import { CELL, DEFS, wasOnce, type DefId } from "../sim/defs.ts";
 import { Nav } from "../sim/nav.ts";
-import { MAX_ORDERS, REACH, backOff, type Order, type Sim, type Unit } from "../sim/sim.ts";
+import { MAX_ORDERS, REACH, backOff, clampW, type Order, type Sim, type Unit, type Walk } from "../sim/sim.ts";
 
 type Spot = { x: number; z: number };
 /** What the player knows of the thing an order is about. */
 type Known = Spot & { r: number; detected: boolean };
 /** Where a unit goes for it, and how near. `clear`: only until it is this far from there. */
 type Aim = { to: Spot; reach: number; clear?: { at: Spot; d: number } };
-type Walk = Extract<Order, { t: "move" | "attackMove" | "patrol" }>;
 /** The way from one stop to the next. */
 export interface Leg {
   /** x, z pairs at most `STEP` apart */
@@ -95,7 +94,15 @@ export class Routes {
     this.nav.beginTick(Infinity); // an outdated field would be drawn as if it were right; `budget` keeps the time down
     const until = performance.now() + this.budget, legs: Leg[] = [], stops: Stop[] = [], drawn = new Map<string, Leg>(), marked = new Map<string, Stop>();
     const chains = new Map<Unit, Order[]>(), mobile = units.filter((u) => u.def.cls !== "building");
-    for (const u of units) if (u.rally) chains.set(u, [{ t: "move", ...u.rally }]);
+    /** how many of its stops are ordered already: what a factory has on show is, but for the points of a patrol that the next click gives it */
+    const has = (u: Unit) => (u.def.cls !== "building" || extended.has(u) ? u.orders.length : Infinity), extended = new Set<Unit>();
+    const points = all ? next.flatMap((o) => (o.t === "patrol" ? [{ ...o, x: clampW(o.x, sim.map.size.world), z: clampW(o.z, sim.map.size.world) }] : [])) : [];
+    for (const u of units) {
+      if (u.def.cls !== "building") continue;
+      const more = u.owner === viewer && u.def.build && u.orders.length < MAX_ORDERS ? points : [];
+      if (more.length) extended.add(u);
+      chains.set(u, u.rally && !more.length ? [{ t: "move", ...u.rally }] : sim.beat(u, [...u.orders, ...more], this.nav));
+    }
     for (const u of mobile) chains.set(u, all ? [...u.orders] : u.orders.slice(0, 1));
     if (all && mobile.length) for (const o of next) {
       const share = sim.share(viewer, mobile, o, true, []); // no slots: the band leads to the middle of the group
@@ -137,15 +144,15 @@ export class Routes {
       const parts = new Map<string, Unit[]>();
       // a patrol starts over after its last stop; those who have come here together also began it together
       const ends = us.filter((u) => chains.get(u)!.length === k), back = k > 1 && ends.length && home.get(ends[0]!);
-      if (back) go(ends, still ? middle(ends, (u) => u) : from, k, back, 0, "patrol", k > ends[0]!.orders.length, air, still);
+      if (back) go(ends, still ? middle(ends, (u) => u) : from, k, back, 0, "patrol", k > has(ends[0]!), air, still);
       for (const u of us) {
         const o = chains.get(u)![k];
         if (!o) continue;
-        const id = `${u.def.cls === "building" ? "rally" : o.t}${k >= u.orders.length ? "?" : ""}${"target" in o ? o.target : o.t === "build" ? `${o.def}${o.x},${o.z}` : ""}`, p = parts.get(id);
+        const id = `${u.rally ? "rally" : o.t}${k >= has(u) ? "?" : ""}${"target" in o ? o.target : o.t === "build" ? `${o.def}${o.x},${o.z}` : ""}`, p = parts.get(id);
         if (p) p.push(u); else parts.set(id, [u]);
       }
       for (const part of parts.values()) {
-        const o = chains.get(part[0]!)![k]!, isNext = part[0]!.def.cls !== "building" && k >= part[0]!.orders.length, s = { n: part[0]!.def.cls === "building" ? 0 : k + 1, t: o.t, next: isNext, begun: false };
+        const o = chains.get(part[0]!)![k]!, isNext = k >= has(part[0]!), s = { n: part[0]!.def.cls === "building" && o.t === "move" ? 0 : k + 1, t: o.t, next: isNext, begun: false };
         if ("target" in o || o.t === "build") {
           const at = "target" in o ? this.find(viewer, o) : { x: o.x, z: o.z, r: DEFS[o.def].radius, detected: true };
           if (!at) { follow(part, from, k + 1, air, still); continue; }
@@ -253,37 +260,20 @@ export class Routes {
     for (let n = 0; n < 3000; n++) {
       const d = d2(p, to);
       if (d <= stop + 0.01 || (clear && d2(p, clear.at) >= clear.d)) break;
-      if (d < 300 && this.sees(p, to)) { step(to, Math.min(STEP, d - stop)); continue; }
+      if (d < 300 && nav.open(p, to)) { step(to, Math.min(STEP, d - stop)); continue; }
       const here = nav.cell(p.x, p.z);
       let i = here, best = here;
       for (let k = 0; k < 9; k++) {
         const j = nav.down(f, i);
-        if (j === i || (k > 0 && !this.sees(p, nav.center(j)))) break;
+        if (j === i || (k > 0 && !nav.open(p, nav.center(j)))) break;
         best = i = j;
       }
       if (best === here) { if (d2(p, nav.center(here)) > 0.5) step(nav.center(here)); break; }
       const c = nav.center(best);
-      if (this.sees(p, c)) step(c);
+      if (nav.open(p, c)) step(c);
       else { step(nav.center(here), Infinity); step(c, Infinity); } // off centre behind a corner
     }
     return { pts, ok: true };
-  }
-
-  /** Straight line free of obstacles? Unlike `Nav.clear` it looks at every square the line touches. */
-  private sees(a: Spot, b: Spot): boolean {
-    const { nav } = this, { cols } = nav, dx = b.x - a.x, dz = b.z - a.z, sx = Math.sign(dx), sz = Math.sign(dz);
-    let c = Math.floor(a.x / CELL), r = Math.floor(a.z / CELL);
-    const c1 = Math.floor(b.x / CELL), r1 = Math.floor(b.z / CELL), tx = sx ? CELL / Math.abs(dx) : Infinity, tz = sz ? CELL / Math.abs(dz) : Infinity;
-    let nx = sx ? ((sx > 0 ? c + 1 : c) * CELL - a.x) / dx : Infinity, nz = sz ? ((sz > 0 ? r + 1 : r) * CELL - a.z) / dz : Infinity;
-    for (let n = 0; n < cols * 2; n++) {
-      if (nav.blocked(r * cols + c)) return false;
-      if (c === c1 && r === r1) return true;
-      if (Math.min(nx, nz) > 1) return true;
-      if (Math.abs(nx - nz) < 1e-9) { if (nav.blocked(r * cols + c + sx) || nav.blocked((r + sz) * cols + c)) return false; c += sx; r += sz; nx += tx; nz += tz; }
-      else if (nx < nz) { c += sx; nx += tx; }
-      else { r += sz; nz += tz; }
-    }
-    return false;
   }
 }
 

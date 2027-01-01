@@ -118,7 +118,7 @@ function reading(s: Pick<Story, "info" | "size">, cmd: Command): Pick<OrderRow, 
   }
   const units = [cmd.factory];
   if (cmd.c === "produce") return { units, what: s.info.types[cmd.def]?.from ? `${cmd.count < 0 ? "Call off upgrade" : "Upgrade"} to ${typeName(s, cmd.def)}` : `${cmd.count < 0 ? "Call off" : "Make"} ${Math.abs(cmd.count)} ${typeName(s, cmd.def)}`, where: "", types: [cmd.def] };
-  return cmd.c === "rally" ? { units, what: "Send new units to", where: sectorOf(cmd.x, cmd.z, s.size), types: [] } : { units, what: `Repeat ${cmd.on ? "on" : "off"}`, where: "", types: [] };
+  return cmd.c === "rally" ? { units, what: cmd.patrol ? "Send new units on patrol to" : "Send new units to", where: sectorOf(cmd.x, cmd.z, s.size), types: [] } : { units, what: `Repeat ${cmd.on ? "on" : "off"}`, where: "", types: [] };
 }
 
 /** What the match said to a command. The log has no reason for one that nobody took, but there are only two: no room for more orders, or a unit was to help or guard itself. */
