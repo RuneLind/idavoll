@@ -63,8 +63,13 @@ describe("an Eir mends", () => {
       for (let i = 0; i < 1500 && done.length < 3; i++) { for (const p of t.s.players) Object.assign(p, { metal: 300, energy: 900 }); t.s.step(); for (const [n, f] of Object.entries(over)) if (f() && !done.includes(n)) { done.push(n); where.push(e.x); } }
       expect([dz, done, Math.max(...where) - Math.min(...where) < 60, t.until(() => e.x > t.x + 580), e.orders.length]).toEqual([dz, ["jotun", "tank", "wreck"], true, true, 2]);
     }
-    const u = field(), f = u.put("eir", 0, 0), big = u.put("jotun", 0, 60); u.put("tank", 0, 200, 90, 0.05).def = { ...DEFS.tank, hp: 1e6 }; u.order([f, big], { t: "patrol", x: u.x + 600, z: u.z });
-    expect([u.until(() => big.x > u.x + 560, 900), d2(f, big) < 110]).toEqual([true, true]); // one that is never whole keeps her from nothing
+    const u = field(), f = u.put("eir", 0, 0), big = u.put("jotun", 0, 60); const low = u.put("tank", 0, 200, 90); u.order([f, big], { t: "patrol", x: u.x + 600, z: u.z });
+    expect([u.until(() => { low.hp = 1; return big.x > u.x + 560; }, 900), d2(f, big) < 110]).toEqual([true, true]); // one that is never whole keeps her from nothing
+  });
+
+  test("on patrol alone she stops also for what is being shot at, where another builder walks on", () => {
+    const left = (id: DefId) => { const t = field(), b = t.put(id, 0, 0), forge = t.put("forge", 0, 200, 90, 0.3); t.order([b], { t: "patrol", x: t.x + 600, z: t.z }); expect(t.until(() => { forge.lastHit = t.s.tick; return b.x > t.x + 500; })).toBe(true); return Math.round((forge.hp / forge.def.hp) * 10) / 10; };
+    expect((["engineer", "engineer_2", "eir"] as const).map(left)).toEqual([0.3, 0.3, 1]);
   });
 
   test("under fire, so that a giant lives through what kills one without her", () => {
@@ -138,7 +143,7 @@ test("the line on the map shows a repair of a whole one only where an Eir stays 
   const shows = (next: Order | null, ...orders: Order[]) => { e.orders = []; orders.forEach((o, i) => t.order([e], o, i > 0)); return routes.plan(0, [e], next ? [next] : [], true).stops.map((p): string => p.t); };
   expect([shows(null, repair), shows(null, { t: "move", ...at(200) }, repair), shows({ t: "move", ...at(200) }, repair)]).toEqual([["repair"], ["move", "repair"], ["move"]]);
   // a patrol never ends, so nothing after it is the last thing she does
-  const patrol: Order = { t: "patrol", ...at(200) }; expect(shows(null, patrol, repair)).toEqual(["patrol", "patrol"]); let near = Infinity, stays = 0;
+  const patrol: Order = { t: "patrol", ...at(200) }, move: Order = { t: "move", ...at(-60) }; for (const list of [[patrol, repair], [move, patrol, repair], [patrol, move, repair]]) expect(shows(null, ...list)).not.toContain("repair"); let near = Infinity, stays = 0;
   e.orders = []; t.order([e], patrol); t.order([e], repair, true); t.run(900, () => { near = Math.min(near, d2(e, v)); if (e.orders[0]!.t === "repair") stays++; }); expect([stays < 3, near > 200, e.orders.map((o) => o.t)]).toEqual([true, true, ["patrol", "patrol"]]);
 });
 
@@ -148,10 +153,11 @@ test("an Eir starts all that a Sindre can, and builds it four times as fast", ()
   for (const def of ["bastion", "fusion", "forge"] as const) expect([def, Math.abs(took("engineer_2", def) / took("eir", def) - 4) < 0.3]).toEqual([def, true]);
 });
 
-test("the list of controls names everyone who can start what not every builder can", async () => {
-  const line = /<dt>B, then a letter<\/dt><dd>(.*?)<\/dd>/.exec(await Bun.file(new URL("../index.html", import.meta.url)).text())![1]!, who = (id: DefId) => (Object.keys(DEFS) as DefId[]).filter((w) => starts(DEFS[w], id));
-  for (const id of STRUCTURES) if (!starts(DEFS.engineer, id)) for (const w of who(id)) expect([id, w, line.includes(DEFS[w].name), line.toLowerCase().includes(DEFS[id].name.toLowerCase())]).toEqual([id, w, true, true]);
-  expect(who("forge")).toEqual(["engineer_2", "eir"]); expect(line).toContain("A High Jarl can start the first two"); // and not the third
+test("the list of controls and the README name everyone who can start what not every builder can", async () => {
+  const read = (f: string) => Bun.file(new URL(`../${f}`, import.meta.url)).text(), line = /<dt>B, then a letter<\/dt><dd>(.*?)<\/dd>/.exec(await read("index.html"))![1]!, [takes] = line.split(/ takes? /), who = (id: DefId) => (Object.keys(DEFS) as DefId[]).filter((w) => starts(DEFS[w], id));
+  for (const id of STRUCTURES) if (!starts(DEFS.engineer, id)) for (const w of who(id)) expect([id, w, line.includes(DEFS[w].name), takes!.toLowerCase().includes(DEFS[id].name.toLowerCase())]).toEqual([id, w, true, true]);
+  expect(who("forge")).toEqual(["engineer_2", "eir"]); expect(line).toMatch(/^build a structure\. The bastion, the fusion plant and the Forge take a Sindre, from a level 2 land factory, or an Eir, from a Forge\. A High Jarl can start the first two/); // and not the third
+  const how = /Only a[^.]* can start a Forge,[^.]*\./.exec(await read("README.md"))![0]; expect(how).toBe("Only a Sindre or an Eir, a giant from the Forge, can start a Forge, and only those two or an upgraded Jarl a bastion or a fusion plant.");
 });
 
 describe("a model with an Eir", () => {
@@ -187,7 +193,7 @@ describe("a model with an Eir", () => {
       c.report(); c.execute({ plan: "", orders: [{ do: "build", who: first ? `#${us[0]!.id}` : "builders", what: "forge", where: "home" }] }); return c.failed.map((f) => f.split(": ").slice(1).join(": ").replaceAll(/#\d+/g, (id) => us.find((u) => `#${u.id}` === id)!.def.id))[0];
     };
     const [njord, , tyr] = ROLES as [(typeof ROLES)[number], unknown, (typeof ROLES)[number]], makes = "only an engineer_2 or an eir can start a forge: a land_factory_2 makes one. ";
-    expect(of(njord, ["engineer", "eir"])).toStartWith(`${makes}eir could too (${NOT_YOURS}). `);
+    expect(of(njord, ["engineer", "eir"])).toStartWith(`${makes}eir could start it too (${NOT_YOURS}). `);
     expect(of(njord, ["engineer", "forge"], true)).toStartWith(`${makes}Any builder`);
     expect(of(njord, ["engineer", "engineer_2", "eir"])).toBeUndefined();
     expect(of(njord, ["engineer", "engineer_2", "eir"], false, true)).toStartWith("only an engineer_2 or an eir can start a forge: you have engineer_2. Any builder");
@@ -209,6 +215,6 @@ describe("a model with an Eir", () => {
   });
   test("is told what she does, and that she is no help without giants", () => {
     const brief = buildBrief(new Sim(7, [{ name: "A" }, { name: "B" }]), 0, "");
-    expect(brief).toContain(`- eir: ${EIR.role}.`); expect(brief).toContain("mends all near it by itself, the giants first, also under fire. In a few test matches"); expect(brief).toContain("Without giants it loses"); expect(brief).toContain("name it to have it build");
+    expect(brief).toContain(`- eir: ${EIR.role}.`); expect(brief).toContain("walks behind them when they attack and mends all near it by itself, the giants first, also under fire. In a few test matches"); expect(EIR.role).toContain("mends all near it, giants first. Follows an army that attacks."); expect(brief).toContain("Without giants it loses"); expect(brief).toContain("name it to have it build");
   });
 });

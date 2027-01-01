@@ -90,7 +90,7 @@ export interface UnitDef {
   /** one line shown to the player and to the LLM */
   role: string;
   cls: "building" | "ground" | "air";
-  /** 1 from the start, 2 after an upgrade or by a Sindre or a High Jarl, 3 for the Forge and what it makes */
+  /** 1 from the start, 2 after an upgrade or by a Sindre, an Eir or a High Jarl, 3 for the Forge and what it makes */
   level: 1 | 2 | 3;
   /** what this one is an upgrade of. Its price comes on top of that one's */
   from?: DefId;
@@ -130,7 +130,7 @@ export const STRUCTURES: DefId[] = [
   "laser_tower", "aa_tower", "bastion", "radar",
   "silo", "fabricator", "fusion", "forge",
 ];
-/** What is above level 1. Only a Sindre can start all of it, and a High Jarl what is of level 2. */
+/** What is above level 1. Only a Sindre and an Eir can start all of it, and a High Jarl what is of level 2. */
 export const BIG_WORKS: DefId[] = ["bastion", "fusion", "forge"];
 const SMALL_WORKS = STRUCTURES.filter((id) => !BIG_WORKS.includes(id));
 
@@ -225,7 +225,7 @@ const spec: Record<DefId, Spec> = {
     weapon: { kind: "laser", range: 130, damage: 350, reload: 0.7, speed: 0, splash: 22, hits: "ground" },
   },
   eir: {
-    name: "Eir", role: "experimental walker that mends all near it, the giants first, and walks behind an army. Builds what a Sindre can, four times as fast. Unarmed",
+    name: "Eir", role: "experimental walker that mends all near it, giants first. Follows an army that attacks. Builds what a Sindre can, four times as fast. Unarmed",
     cls: "ground", level: 3, metal: 3000, energy: 30000, work: 2400, hp: 13000, radius: 17, height: 36, speed: 30, turn: 1.6, vision: 240,
     build: { power: 60, range: 130, options: STRUCTURES }, mends: true,
   },
