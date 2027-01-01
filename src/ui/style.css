@@ -131,7 +131,7 @@ kbd { font: inherit; color: var(--volt); margin-right: 5px; }
 #build { display: grid; grid-template-columns: repeat(auto-fill, 84px); gap: 4px; align-content: safe end; width: 553px; }
 #build button { position: relative; display: grid; justify-items: center; padding: 3px 2px 2px; line-height: 1.05; font-size: 14px; height: 74px; align-content: start; } #build img { width: 34px; height: 34px; }
 #build small { color: var(--mute); font-size: 13px; } #build kbd { position: absolute; left: 5px; top: 2px; margin: 0; font-size: 14px; } #build .q { position: absolute; right: 5px; top: 1px; font-size: 17px; font-weight: 600; color: var(--ok); }
-#build button.poor small { color: var(--bad); } #build .rep { display: grid; place-content: center; height: auto; } #build:has(.rep) { width: 641px; } /* a factory has no other buttons, so its last one has room beside the units */
+#build button.poor small { color: var(--bad); } #build .rep { display: grid; place-content: center; height: auto; } #build:has(.rep), #build:has(> :nth-child(13)) { width: 641px; } /* a factory has no other buttons, so its last one has room beside the units. An Eir has thirteen, in two rows */
 /* It only says how wide the column is, where it stands and where it ends: above the panel of what is selected as long as somebody plays. How high each thing in it is, and when they no longer stand in one column (.tight), is up to column.ts. */
 #hud { --wide: 296px; --all: var(--wide); }
 #right { top: 8px; right: 10px; bottom: 8px; width: var(--all); display: flex; flex-direction: column; gap: 8px; pointer-events: none; } #right > section, #llms > * { flex: none; pointer-events: auto; }
@@ -167,10 +167,12 @@ dialog { background: #10171b; color: var(--text); border: 1px solid var(--line2)
 .about { display: grid; grid-template-columns: 52px minmax(0, 1.2fr) minmax(0, 1fr); gap: 4px 22px; height: 114px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); line-height: 1.2; overflow: auto; } .about > img { width: 52px; } .about h3 { font-size: 22px; line-height: 1; font-weight: 600; } .about p { color: var(--mute); } .about .fine { color: var(--ok); } .about .yet { color: var(--volt); }
 .about dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; align-content: start; } .about dt { color: var(--mute); } .about dd { margin: 0; }
 @media (max-width: 760px) { .about { grid-template-columns: 52px minmax(0, 1fr); height: 284px; } .about dl { grid-column: 2; } }
-@media (max-width: 1180px) { #build { width: 377px; max-height: 360px; overflow: auto; } #build:has(.rep) { width: 465px; } #info { width: 170px; } #hud { --wide: 230px; } }
+@media (max-width: 1180px) { #build { width: 377px; max-height: 360px; overflow: auto; } #build:has(.rep), #build:has(> :nth-child(13)) { width: 465px; } #info { width: 170px; } #hud { --wide: 230px; } }
 /* The panel of a builder gets one more row of buttons where fewer have room beside each other, and the column ends above it */
 @media (max-width: 1250px) { .played #right { bottom: 272px; } } @media (max-width: 1000px) { #build { width: 289px; } .played #right { bottom: 342px; } } @media (max-width: 920px) { .played #right { bottom: 402px; } }
-@media (max-width: 920px) and (pointer: fine) { #build:has(.rep) { width: 289px; } #build .rep { grid-column: 1 / -1; display: block; padding: 3px; } } /* there it has no room beside the units */
+@media (max-width: 920px) and (pointer: fine) { #build:has(.rep), #build:has(> :nth-child(13)) { width: 289px; } #build .rep { grid-column: 1 / -1; display: block; padding: 3px; } } /* there it has no room beside the units */
+/* an Eir has one button more than other builders, and so one more row already in a wider window */
+@media (max-width: 1320px) { .played:has(:where(#build) > :nth-child(13):not(.rep)) #right { bottom: 272px; } } @media (max-width: 1080px) { .played:has(:where(#build) > :nth-child(13):not(.rep)) #right { bottom: 342px; } } @media (max-width: 990px) { .played:has(:where(#build) > :nth-child(13):not(.rep)) #right { bottom: 402px; } }
 @media (max-width: 880px) { #hint { margin-right: 0; } }
 /* metal and energy go to the right of the clock where they would lie under it, and above it where there is no room for that either */
 @media (max-width: 1240px) { #top { left: calc(var(--clock) + 20px); transform: none; gap: 16px; padding-inline: 14px; } .res { grid-template-columns: auto auto 80px auto; } }
@@ -182,11 +184,11 @@ dialog { background: #10171b; color: var(--text); border: 1px solid var(--line2)
   :root { --clock: 306px; }
   button, select, input:not([type=checkbox], [type=range]) { min-height: 44px; } #clock button { min-width: 44px; } #view label, .llm label, .prefs label { min-height: 44px; } input[type=checkbox] { width: 22px; height: 22px; }
   #toasts { left: calc(var(--clock) + 20px); top: 90px; max-width: calc(100% - var(--clock) - var(--all) - 40px); pointer-events: none; } #toasts button { pointer-events: auto; } /* beside the clock: five of them would reach the panel above the minimap */
-  .played #right { bottom: 342px; } @media (max-width: 900px) { .played #right { bottom: 528px; } } /* there #build lies below the rest of the panel */
+  .played #right, .played:has(:where(#build) > :nth-child(13):not(.rep)) #right { bottom: 342px; } @media (max-width: 900px) { .played #right, .played:has(:where(#build) > :nth-child(13):not(.rep)) #right { bottom: 528px; } } /* there #build lies below the rest of the panel */
   #hud.atop #right { z-index: 1; bottom: 8px; } /* your open panel, and a card that shows its plans: over the buttons, until it is folded again */
   #build { flex: 0 1 553px; width: auto; min-width: 200px; max-height: 330px; overflow: auto; }
 }
-@media (pointer: coarse) { #build:has(.rep) { width: auto; } } /* or a factory would reach over the buttons at the right */
+@media (pointer: coarse) { #build:has(.rep), #build:has(> :nth-child(13)) { width: auto; } } /* or a factory would reach over the buttons at the right */
 @media (pointer: coarse) and (max-width: 900px) { #panel { flex-wrap: wrap; } #info { flex: 1; } #build { flex-basis: 100%; max-height: 251px; border-top: 1px solid var(--line); } #panel > #build { border-left: 0; } }
 @media (prefers-reduced-motion: no-preference) { #stall { animation: warn 1.6s ease-in-out infinite; } @keyframes warn { 50% { background: #8a2d1e; } } }
 

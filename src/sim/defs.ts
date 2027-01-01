@@ -65,7 +65,7 @@ export type DefId =
   | "fighter" | "bomber" | "heavy_fighter" | "heavy_bomber"
   | "mex" | "mex_2" | "solar" | "fusion" | "fabricator" | "silo" | "radar" | "radar_2"
   | "land_factory" | "land_factory_2" | "air_factory" | "air_factory_2" | "forge"
-  | "laser_tower" | "aa_tower" | "bastion" | "gungnir";
+  | "laser_tower" | "aa_tower" | "bastion" | "gungnir" | "muspel";
 
 /** A laser and an axe hurt at once. The others send something on its way. */
 export type WeaponKind = "laser" | "axe" | "shell" | "arty" | "missile" | "bomb";
@@ -75,7 +75,7 @@ export interface WeaponDef {
   range: number;
   minRange?: number;
   damage: number;
-  /** what it does to anything that is not a building, when that is another number. Only for bombs and shells: lasers and missiles do the same to all */
+  /** what it does to anything that is not a building, when that is another number, smaller or larger. Only for bombs and shells: lasers and missiles do the same to all */
   toUnits?: number;
   reload: number;
   /** projectile speed, unused for lasers and axes */
@@ -129,9 +129,10 @@ export const STRUCTURES: DefId[] = [
   "mex", "solar", "land_factory", "air_factory",
   "laser_tower", "aa_tower", "bastion", "radar",
   "silo", "fabricator", "fusion", "forge",
+  "muspel",
 ];
-/** What is above level 1. Only a Sindre and an Eir can start all of it, and a High Jarl what is of level 2. */
-export const BIG_WORKS: DefId[] = ["bastion", "fusion", "forge"];
+/** What is above level 1. Only an Eir can start all of it, a Sindre all but the last, and a High Jarl what is of level 2. */
+export const BIG_WORKS: DefId[] = ["bastion", "fusion", "forge", "muspel"];
 const SMALL_WORKS = STRUCTURES.filter((id) => !BIG_WORKS.includes(id));
 
 /** What the commander is before its upgrade and after it. */
@@ -151,7 +152,7 @@ const spec: Record<DefId, Spec> = {
   // repair goes by hit points and work, so with as much work as a Jarl it takes a builder as long to mend all of it, and less work would make that faster
   commander_2: {
     name: "High Jarl", role: "commander with almost twice the hit points, that can also start a bastion and a fusion plant. Lose it and you lose the war",
-    ...JARL, level: 2, from: "commander", metal: 900, energy: 9000, work: 2500, hp: 8000, build: { power: 10, range: 90, options: STRUCTURES.filter((id) => id !== "forge") },
+    ...JARL, level: 2, from: "commander", metal: 900, energy: 9000, work: 2500, hp: 8000, build: { power: 10, range: 90, options: STRUCTURES.filter((id) => id !== "forge" && id !== "muspel") },
   },
   engineer: {
     name: "Brokk", role: "builder: constructs, repairs, assists factories, reclaims wrecks",
@@ -201,7 +202,7 @@ const spec: Record<DefId, Spec> = {
   engineer_2: {
     name: "Sindre", role: "heavy builder: builds three times as fast as the small builder, and can start a bastion, a fusion plant and a Forge. Unarmed",
     cls: "ground", level: 2, metal: 300, energy: 2500, work: 240, hp: 900, radius: 7.5, height: 12, speed: 34, turn: 2.6, vision: 180,
-    build: { power: 15, range: 90, options: STRUCTURES },
+    build: { power: 15, range: 90, options: STRUCTURES.filter((id) => id !== "muspel") },
   },
   armed_engineer: {
     name: "Andvari", role: "builder with a gun: holds an area by building and rebuilding extractors there and shooting down the enemy's. Loses to towers and tanks",
@@ -225,7 +226,7 @@ const spec: Record<DefId, Spec> = {
     weapon: { kind: "laser", range: 130, damage: 350, reload: 0.7, speed: 0, splash: 22, hits: "ground" },
   },
   eir: {
-    name: "Eir", role: "experimental walker that mends all near it, giants first. Follows an army that attacks. Builds what a Sindre can, four times as fast. Unarmed",
+    name: "Eir", role: "experimental walker that mends all near it, giants first. Follows an army that attacks. Builds four times as fast as a Sindre, also a Muspel. Unarmed",
     cls: "ground", level: 3, metal: 3000, energy: 30000, work: 2400, hp: 13000, radius: 17, height: 36, speed: 30, turn: 1.6, vision: 240,
     build: { power: 60, range: 130, options: STRUCTURES }, mends: true,
   },
@@ -339,6 +340,12 @@ const spec: Record<DefId, Spec> = {
     name: "Gungnir", role: "long gun that hits artillery while no other tower can reach it. Needs a radar or a spotter to shoot further than it sees, and cannot hit close targets",
     cls: "building", level: 2, from: "bastion", metal: 620, energy: 6000, work: 500, hp: 4200, radius: 22, height: 30, size: 3, vision: 260,
     weapon: { kind: "arty", range: 430, minRange: 110, damage: 420, reload: 4.2, speed: 190, splash: 46, hits: "ground" },
+  },
+  // it reaches less far than a Mjolnir, so that artillery is an answer to it. What it does to a building is a third, or an Eir could walk up to a base and take it with one
+  muspel: {
+    name: "Muspel", role: "giant gun against giants and crowds: one shot clears a wide circle. Outranged by artillery, and weak against buildings",
+    cls: "building", level: 3, metal: 3600, energy: 36000, work: 2880, hp: 16000, radius: 38, height: 44, size: 5, vision: 300,
+    weapon: { kind: "shell", range: 310, damage: 1000, toUnits: 3000, reload: 5, speed: 300, splash: 80, hits: "ground" },
   },
 };
 

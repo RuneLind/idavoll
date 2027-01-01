@@ -22,7 +22,8 @@ const LIMITS: Record<string, [from: number, to: number, sizes?: number[]]> = { "
   "tank*2+heavy_flak*1:bomber*3+fighter*1": [0.6, 1], "heavy_tank*2+heavy_flak*1:tank*4+bomber*3+fighter*1": [0.6, 1], "heavy_flak:tank": [0, 0.4],
   "tank+artillery:laser_tower+bastion": [0, 0.4], "tank*10+artillery*10+mobile_radar*1:laser_tower+bastion": [0.6, 1],
   "fenrir:heavy_tank": [0.6, 1, [3500, 7000]], "fenrir:tank+sniper": [0, 0.4, [3500, 7000]],
-  "draugr:laser_tower": [0.6, 1, [2800, 3500]], "draugr:raider": [0.6, 1, [2800, 3500]], "draugr:tank": [0, 0.4, [2800, 3500]], "draugr:bastion": [0, 0.4, [2800, 3500]] };
+  "draugr:laser_tower": [0.6, 1, [2800, 3500]], "draugr:raider": [0.6, 1, [2800, 3500]], "draugr:tank": [0, 0.4, [2800, 3500]], "draugr:bastion": [0, 0.4, [2800, 3500]],
+  "muspel:jotun": [0.6, 1, [10500]], "muspel:heavy_tank": [0.6, 1, [3500, 7000]], "muspel:tank+sniper": [0.6, 1, [3500, 7000]], "muspel:heavy_bomber": [0, 0.4, [3500, 7000]], "muspel:tank*10+artillery*10+mobile_radar*1": [0, 0.4, [7000]] };
 export interface Tally { won: number; lost: number; even: number; /** maps without room for a battle */ skipped: number }
 
 /** The most open stretch of land in the middle of the map, or nothing if there is none. */

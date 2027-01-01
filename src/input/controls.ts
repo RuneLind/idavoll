@@ -9,7 +9,7 @@ import { Fingers, SLOP, isFinger } from "./touch.ts";
 import { readWheel, type WheelPrefs } from "./wheel.ts";
 
 export type Mode = "attackMove" | "patrol" | "guard" | "repair" | "reclaim" | "overcharge" | "move" | "hold";
-export const GRID_KEYS = ["q", "w", "e", "r", "a", "s", "d", "f", "z", "x", "c", "v"];
+export const GRID_KEYS = ["q", "w", "e", "r", "a", "s", "d", "f", "z", "x", "c", "v", "t"];
 /** A factory has nothing on F, which is full screen, and only Z after that: the other letters are taken. */
 const FACTORY_KEYS = [...GRID_KEYS.slice(0, 7), "z"];
 /** The upgrade of the building whose choices are on show. With different ones selected together the key can make a unit instead, or nothing, and the upgrades of the others have no key: see `factoryMenu`. */

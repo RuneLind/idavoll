@@ -142,6 +142,10 @@ describe("the style sheet", () => {
     // measured on the page: how far its highest panel for one type of unit reaches up from the lower edge, or the rest of it where the buttons lie below that. That of a Sindre has 8 more above 1250
     const most = await says("#build", "max-height"), needs = (w: number, finger: boolean) => (finger ? (w <= 900 ? 220 + parseFloat(most(w, true)!) : 342) : w <= 740 ? 394 : w <= 920 ? 372 : w <= 1000 ? 340 : w <= 1250 ? 262 : 184);
     const end = await says(".played #right", "bottom"), watched = await says("#right", "bottom");
+    // and that of an Eir, who has one button more
+    const eir = await says("#build:has(> :nth-child(13))", "width"), higher = await says(".played:has(:where(#build) > :nth-child(13):not(.rep)) #right", "bottom"), hers = (w: number, finger: boolean) => (finger ? (w <= 900 ? 443 : 342) : w <= 990 ? 372 : w <= 1080 ? 340 : w <= 1320 ? 262 : 184);
+    expect([1181, 1180, 921, 920].map((w) => eir(w))).toEqual(["641px", "465px", "465px", "289px"]); expect(eir(1180, true)).toBe("auto");
+    for (const finger of [false, true]) for (let w = 700; w <= 1400; w++) { const high = parseFloat(higher(w, finger) ?? end(w, finger)!); expect([w, finger, high >= hers(w, finger)]).toEqual([w, finger, true]); }
     for (const finger of [false, true]) for (let w = 700; w <= 1300; w++) { const high = parseFloat(end(w, finger)!); expect([w, finger, high >= needs(w, finger)]).toEqual([w, finger, true]); }
     expect([watched(800), watched(1300)]).toEqual(["8px", "8px"]);
   });

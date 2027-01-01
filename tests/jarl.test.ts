@@ -113,7 +113,7 @@ describe("a High Jarl", () => {
     expect(same(HIGH)).toEqual(same(JARL)); expect(HIGH.build!.power).toBe(JARL.build!.power);
     expect([HIGH.hp / JARL.hp > 1.8, HIGH.level]).toEqual([true, 2]);
     expect(STRUCTURES.filter((id) => starts(HIGH, id) !== starts(JARL, id))).toEqual(["bastion", "fusion"]);
-    expect(STRUCTURES.filter((id) => !starts(HIGH, id))).toEqual(["forge"]);
+    expect(STRUCTURES.filter((id) => !starts(HIGH, id))).toEqual(["forge", "muspel"]);
     expect([JARL, HIGH].map((d) => [isCommander(d), isEngineer(d)])).toEqual([[true, false], [true, false]]);
   });
 

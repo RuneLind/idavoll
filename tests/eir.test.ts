@@ -149,14 +149,14 @@ test("the line on the map shows a repair of a whole one only where an Eir stays 
 
 test("an Eir starts all that a Sindre can, and builds it four times as fast", () => {
   const took = (who: DefId, def: DefId) => { const t = field(), b = t.put(who, 0, 0); expect(t.order([b], { t: "build", def, x: t.x + 90, z: t.z })).toBeNull(); expect(t.until(() => t.s.units.some((u) => u.def.id === def), 50)).toBe(true); const from = t.s.tick; expect(t.until(() => !b.orders.length, 4000)).toBe(true); return t.s.tick - from; };
-  expect(EIR.build!.options).toEqual(DEFS.engineer_2.build!.options);
+  expect(EIR.build!.options).toEqual([...DEFS.engineer_2.build!.options, "muspel"]);
   for (const def of ["bastion", "fusion", "forge"] as const) expect([def, Math.abs(took("engineer_2", def) / took("eir", def) - 4) < 0.3]).toEqual([def, true]);
 });
 
 test("the list of controls and the README name everyone who can start what not every builder can", async () => {
-  const read = (f: string) => Bun.file(new URL(`../${f}`, import.meta.url)).text(), line = /<dt>B, then a letter<\/dt><dd>(.*?)<\/dd>/.exec(await read("index.html"))![1]!, [takes] = line.split(/ takes? /), who = (id: DefId) => (Object.keys(DEFS) as DefId[]).filter((w) => starts(DEFS[w], id));
-  for (const id of STRUCTURES) if (!starts(DEFS.engineer, id)) for (const w of who(id)) expect([id, w, line.includes(DEFS[w].name), takes!.toLowerCase().includes(DEFS[id].name.toLowerCase())]).toEqual([id, w, true, true]);
-  expect(who("forge")).toEqual(["engineer_2", "eir"]); expect(line).toMatch(/^build a structure\. The bastion, the fusion plant and the Forge take a Sindre, from a level 2 land factory, or an Eir, from a Forge\. A High Jarl can start the first two/); // and not the third
+  const read = (f: string) => Bun.file(new URL(`../${f}`, import.meta.url)).text(), line = /<dt>B, then a letter<\/dt><dd>(.*?)<\/dd>/.exec(await read("index.html"))![1]!, named = line.split(". ").flatMap((s) => (/ takes? /.test(s) ? s.split(/ takes? /)[0]! : [])).join().toLowerCase(), who = (id: DefId) => (Object.keys(DEFS) as DefId[]).filter((w) => starts(DEFS[w], id));
+  for (const id of STRUCTURES) if (!starts(DEFS.engineer, id)) for (const w of who(id)) expect([id, w, line.includes(DEFS[w].name), named.includes(DEFS[id].name.toLowerCase())]).toEqual([id, w, true, true]);
+  expect([who("forge"), who("muspel")]).toEqual([["engineer_2", "eir"], ["eir"]]); expect(line).toEndWith(". A Muspel takes an Eir"); expect(line).toMatch(/^build a structure\. The bastion, the fusion plant and the Forge take a Sindre, from a level 2 land factory, or an Eir, from a Forge\. A High Jarl can start the first two/); // and not the third
   const how = /Only a[^.]* can start a Forge,[^.]*\./.exec(await read("README.md"))![0]; expect(how).toBe("Only a Sindre or an Eir, a giant from the Forge, can start a Forge, and only those two or an upgraded Jarl a bastion or a fusion plant.");
 });
 
