@@ -149,7 +149,8 @@ export class LlmCommander {
     if (groups.size || (this.part?.fights ?? true)) out.push(groups.size ? "SQUADS" : "SQUADS none");
     for (const [n, us] of groups) {
       const cx = us.reduce((s, u) => s + u.x, 0) / us.length, cz = us.reduce((s, u) => s + u.z, 0) / us.length;
-      const lead = us.find((u) => u.orders.length) ?? us[0]!, fighting = us.filter((u) => u.target).length;
+      // one that mends may have gone to build something. What the squad does is what the others in it do
+      const most = us.filter((u) => !u.def.mends), of = most.length ? most : us, lead = of.find((u) => u.orders.length) ?? of[0]!, fighting = us.filter((u) => u.target).length;
       out.push(`- ${n}: ${list(count(us, (u) => u.def.id))} around ${this.sector(cx, cz)}, hp ${hp(us)}%, ${lead.orders.length ? doing(lead) : "idle"}${fighting ? `, ${fighting} in combat` : ""}`);
     }
 
@@ -355,11 +356,11 @@ export class LlmCommander {
     return named;
   }
 
-  /** What it takes to start a building that not every builder can: who can, and which of them there are, are on order, or have to be made. Not in a Forge, which takes one of them itself. */
+  /** What it takes to start a building that not every builder can: who can, and which of them there are, are on order, or have to be made. Not in a Forge, which takes one of them itself. An Eir is no answer for a general who leads the builders only. */
   private takes(def: DefId): string {
-    const mine = this.mine(), kinds = DEF_IDS.filter((id) => starts(DEFS[id], def)), have = mine.filter((u) => u.progress >= 1 && starts(u.def, def)), soon = mine.filter((u) => kinds.some((k) => onOrder(u, k))), from = DEF_IDS.filter((id) => !STRUCTURES.includes(id) || starts(DEFS.engineer, id)).flatMap((id) => { const d = offers(DEFS[id]).find((k) => kinds.includes(k)); return d ? [`${oneOf(id)} ${DEFS[d].from === id ? "becomes" : "makes"} one`] : []; });
+    const mine = this.mine(), kinds = DEF_IDS.filter((id) => starts(DEFS[id], def)), able = mine.filter((u) => u.progress >= 1 && starts(u.def, def)), have = able.filter((u) => this.mayOrder(u)), soon = mine.filter((u) => kinds.some((k) => onOrder(u, k) && (!marches(DEFS[k]) || (this.part?.fights ?? true)))), from = DEF_IDS.filter((id) => !STRUCTURES.includes(id) || starts(DEFS.engineer, id)).flatMap((id) => { const d = offers(DEFS[id]).find((k) => kinds.includes(k)); return d ? [`${oneOf(id)} ${DEFS[d].from === id ? "becomes" : "makes"} one`] : []; });
     const ids = (us: Unit[]) => us.map((u) => `#${u.id}`).join(", ");
-    return `only ${anyOf(kinds)} can start ${oneOf(def)}: ${have.length ? `you have ${ids(have)}` : soon.length ? `one is on order in ${ids(soon)}` : from.join(" or ")}. Any builder can assist one that has begun`;
+    return `only ${anyOf(kinds)} can start ${oneOf(def)}: ${have.length ? `you have ${ids(have)}` : soon.length ? `one is on order in ${ids(soon)}` : from.join(" or ")}${!have.length && able.length ? `. ${able.map((u) => `#${u.id} (${this.part!.bar(u)})`).join(", ")} can start it too` : ""}. Any builder can assist one that has begun`;
   }
 
   private one(as: LlmOrder): string | null {

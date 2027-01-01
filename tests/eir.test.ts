@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildBrief } from "../src/llm/brief.ts";
 import { LlmCommander } from "../src/llm/commander.ts";
-import { ROLES } from "../src/llm/role.ts";
+import { NOT_YOURS, ROLES } from "../src/llm/role.ts";
 import type { LlmReply } from "../src/llm/schema.ts";
 import { Routes } from "../src/render/routes.ts";
 import { CELL, DEFS, type DefId } from "../src/sim/defs.ts";
@@ -105,6 +105,21 @@ describe("an Eir goes along with an army", () => {
   });
 });
 
+describe("an Eir who is told to repair one and then something else", () => {
+  test("goes on when it is whole, and the line on the map shows both", () => {
+    for (const [share, shows] of [[0.5, ["repair", "build"]], [1, ["build"]]] as const) for (const id of ["tank", "jotun"] as const) {
+      const t = field(), e = t.put("eir", 0, 0), v = t.put(id, 0, 220, 0, share), routes = new Routes(t.s); let near = Infinity; routes.budget = 1e9;
+      t.order([e], { t: "repair", target: v.id }); t.order([e], { t: "build", def: "laser_tower", x: t.x - 150, z: t.z }, true);
+      const see = (all: boolean) => routes.plan(0, [e], [], all).stops.map((p): string => p.t), shown = [see(true), see(false)]; t.until(() => { near = Math.min(near, d2(e, v)); return !e.orders.length; }, 1200);
+      expect([id, share, shown, e.orders, t.s.units.filter((u) => u.def.id === "laser_tower" && u.progress >= 1).length, v.hp >= v.def.hp - 1, near < 200]).toEqual([id, share, [[...shows], share < 1 ? ["repair"] : []], [], 1, true, share < 1]);
+    }
+  });
+  test("and stays with it again once that is all she has to do", () => {
+    const t = field(), e = t.put("eir", 0, 0), v = t.put("tank", 0, 80, 0, 0.5); t.order([e], { t: "repair", target: v.id }); t.run(200); expect([v.hp >= v.def.hp - 1, e.orders.length]).toEqual([true, 1]);
+    t.order([e], { t: "move", x: t.x + 300, z: t.z }, true); t.run(3); expect(e.orders.map((o) => o.t)).toEqual(["move"]);
+  });
+});
+
 test("an Eir starts all that a Sindre can, and builds it four times as fast", () => {
   const took = (who: DefId, def: DefId) => { const t = field(), b = t.put(who, 0, 0); expect(t.order([b], { t: "build", def, x: t.x + 90, z: t.z })).toBeNull(); expect(t.until(() => t.s.units.some((u) => u.def.id === def), 50)).toBe(true); const from = t.s.tick; expect(t.until(() => !b.orders.length, 4000)).toBe(true); return t.s.tick - from; };
   expect(EIR.build!.options).toEqual(DEFS.engineer_2.build!.options);
@@ -128,6 +143,28 @@ describe("a model with an Eir", () => {
   });
   test("is the general who leads the giants", () => {
     const { e, j } = side(); for (const u of [e, j]) expect([u.def.id, ROLES.filter((r) => r.owns(u)).map((r) => r.id)]).toEqual([u.def.id, ["war"]]);
+  });
+  test("reads what the giants of a squad do, not what she builds, and of her under the builders", () => {
+    for (const first of ["eir", "jotun"] as const) {
+      const t = field(), c = new LlmCommander(t.s, 0), us = (first === "eir" ? ["eir", "jotun"] as const : ["jotun", "eir"] as const).map((id, i) => t.put(id, 0, 80 * i)), e = us.find((u) => u.def.mends)!, j = us.find((u) => !u.def.mends)!, squad = () => c.report().split("\n").find((l) => l.startsWith("- reserve: "))!;
+      t.order([e], { t: "build", def: "bastion", x: t.x - 90, z: t.z }); expect([first, squad()]).toEqual([first, expect.stringMatching(/, idle$/)]); expect(c.report()).toMatch(new RegExp(`#${e.id} eir \\w+ building bastion`));
+      t.order([j], { t: "attackMove", x: t.x + 500, z: t.z }); expect([first, squad()]).toEqual([first, expect.stringContaining("attacking towards")]);
+      j.dead = true; t.s.units = t.s.units.filter((u) => u !== j); expect([first, squad()]).toEqual([first, expect.stringContaining("building bastion")]); // with nobody else there, it is about her
+    }
+  });
+  test("is not told that he has one, when another general leads her", () => {
+    const of = (role: (typeof ROLES)[number], who: DefId[], making = false, first = false) => {
+      const t = field(), c = new LlmCommander(t.s, 0, role.id, { bar: (u) => (role.owns(u) ? null : NOT_YOURS), leads: (u) => role.owns(u), fights: role.id !== "economy", builds: role.id === "economy", more: () => [], jarl: "JARL" }), us = who.map((id, i) => t.put(id, 0, 90 * i));
+      if (making) us.find((u) => u.def.id === "forge")!.queue = [{ def: "eir", n: 1 }];
+      c.report(); c.execute({ plan: "", orders: [{ do: "build", who: first ? `#${us[0]!.id}` : "builders", what: "forge", where: "home" }] }); return c.failed.map((f) => f.split(": ").slice(1).join(": ").replaceAll(/#\d+/g, (id) => us.find((u) => `#${u.id}` === id)!.def.id))[0];
+    };
+    const [njord, , tyr] = ROLES as [(typeof ROLES)[number], unknown, (typeof ROLES)[number]], makes = "only an engineer_2 or an eir can start a forge: a land_factory_2 makes one. ";
+    expect(of(njord, ["engineer", "eir"])).toStartWith(`${makes}eir (${NOT_YOURS}) can start it too. `);
+    expect(of(njord, ["engineer", "forge"], true)).toStartWith(`${makes}Any builder`);
+    expect(of(njord, ["engineer", "engineer_2", "eir"])).toBeUndefined();
+    expect(of(njord, ["engineer", "engineer_2", "eir"], false, true)).toStartWith("only an engineer_2 or an eir can start a forge: you have engineer_2. Any builder");
+    expect(of(tyr, ["tank", "eir"])).toContain("only an engineer_2 or an eir can start a forge: you have eir. ");
+    expect([njord, tyr].map((r) => r.duty(false, ROLES).includes("An eir goes with the army, so it is not yours"))).toEqual([true, false]);
   });
   test("is told what she does, and that she is no help without giants", () => {
     const brief = buildBrief(new Sim(7, [{ name: "A" }, { name: "B" }]), 0, "");

@@ -150,7 +150,7 @@ export class Routes {
           const at = "target" in o ? this.find(viewer, o) : { x: o.x, z: o.z, r: DEFS[o.def].radius, detected: true };
           if (!at) { follow(part, from, k + 1, air, still); continue; }
           const aims = new Map<Spot, (Aim & { u: Unit })[]>(), idle: Unit[] = [];
-          for (const u of part) { const aim = this.aim(u, o, at, still ? u : from); if (!aim) { idle.push(u); continue; } const a = aims.get(aim.to); if (a) a.push({ u, ...aim }); else aims.set(aim.to, [{ u, ...aim }]); }
+          for (const u of part) { const aim = this.aim(u, o, at, still ? u : from, k + 1 === Math.max(chains.get(u)!.length, u.orders.length)); if (!aim) { idle.push(u); continue; } const a = aims.get(aim.to); if (a) a.push({ u, ...aim }); else aims.set(aim.to, [{ u, ...aim }]); }
           if (idle.length) follow(idle, from, k + 1, air, still);
           if (!aims.size) continue;
           let ok = true;
@@ -218,8 +218,8 @@ export class Routes {
   /** Is all the player knows of it a dot on the radar? */
   private dot(viewer: number, id: number): boolean { const v = this.sim.get(id); return !!v && !this.sim.sees(viewer, v) && !this.sim.players[viewer]!.ghosts.has(id); }
 
-  /** Where one unit goes from `p` for an order on something, and how near. Nothing if the match drops the order at once. */
-  private aim(u: Unit, o: Extract<Order, { target: number } | { t: "build" }>, at: Known, p: Spot): Aim | null {
+  /** Where one unit goes from `p` for an order on something, and how near. Nothing if the match drops the order at once. last: it has no other order after this one */
+  private aim(u: Unit, o: Extract<Order, { target: number } | { t: "build" }>, at: Known, p: Spot, last: boolean): Aim | null {
     const d = d2(p, at);
     switch (o.t) {
       case "build": return { to: at, reach: REACH.build(u, at.r) };
@@ -235,7 +235,7 @@ export class Routes {
         const v = this.sim.get(o.target)!, need = u.def.build && this.sim.need(v);
         if (need) return { to: need.on, reach: REACH.help(u, need.on.def.radius) };
         if (o.t === "guard") return { to: at, reach: REACH.guard(at.r) };
-        return v.def.build || v.queue.length || (u.def.mends && v.def.cls === "ground") ? { to: at, reach: REACH.help(u, at.r) } : null; // a builder may get something to do later on
+        return v.def.build || v.queue.length || (u.def.mends && v.def.cls === "ground" && last) ? { to: at, reach: REACH.help(u, at.r) } : null; // a builder may get something to do later on
       }
     }
   }
