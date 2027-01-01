@@ -324,3 +324,9 @@ describe("the turns of a log", () => {
     test("left in the first second, before anything is noted: there is nothing to draw", () => { expect(from(stop(0, 0, 0, "left")).times).toEqual([]); expect(from(stop(7, 1, 0, "left")).times).toEqual([]); });
   });
 });
+
+test("the points of a factory's patrol read as that, and a place to go to as before", () => {
+  const { sim, rec, step } = talk(), b = sim.commander(1)!, at = sim.findPlacement("land_factory", b.x, b.z)!, f = sim.spawn("land_factory", 1, at.x, at.z, 1); step();
+  for (const patrol of [true, undefined]) sim.issue(1, { c: "rally", factory: f.id, x: 900, z: 900, patrol });
+  step(); expect(read(rec).orders.filter((o) => o.side === 1).map((o) => [o.what, o.where])).toEqual([["Send new units on patrol to", "H8"], ["Send new units to", "H8"]]);
+});

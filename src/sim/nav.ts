@@ -187,6 +187,23 @@ export class Nav {
     return true;
   }
 
+  /** Straight line free of obstacles? Unlike `clear` it looks at every square the line touches, so there is a way between the two when it is. Only an end right on the border of a square can be in a blocked one. */
+  open(a: { x: number; z: number }, b: { x: number; z: number }): boolean {
+    const { cols } = this, dx = b.x - a.x, dz = b.z - a.z, sx = Math.sign(dx), sz = Math.sign(dz);
+    let c = Math.floor(a.x / CELL), r = Math.floor(a.z / CELL);
+    const c1 = Math.floor(b.x / CELL), r1 = Math.floor(b.z / CELL), tx = sx ? CELL / Math.abs(dx) : Infinity, tz = sz ? CELL / Math.abs(dz) : Infinity;
+    let nx = sx ? ((sx > 0 ? c + 1 : c) * CELL - a.x) / dx : Infinity, nz = sz ? ((sz > 0 ? r + 1 : r) * CELL - a.z) / dz : Infinity;
+    for (let n = 0; n < cols * 2; n++) {
+      if (this.blocked(r * cols + c)) return false;
+      if (c === c1 && r === r1) return true;
+      if (Math.min(nx, nz) > 1) return true;
+      if (Math.abs(nx - nz) < 1e-9) { if (this.blocked(r * cols + c + sx) || this.blocked((r + sz) * cols + c)) return false; c += sx; r += sz; nx += tx; nz += tz; }
+      else if (nx < nz) { c += sx; nx += tx; }
+      else { r += sz; nz += tz; }
+    }
+    return false;
+  }
+
   /** For a field that is whole. */
   reachable(f: FlowField, x: number, z: number): boolean {
     return f.dist[this.cell(x, z)]! < INF;

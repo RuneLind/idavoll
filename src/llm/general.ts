@@ -335,7 +335,7 @@ export class Staff {
     for (const [id, at] of this.hand) {
       const u = sim.get(id);
       if (!u || u.dead) this.hand.delete(id);
-      else if (u.orders.length || (u.def.cls === "building" && (u.making || u.queue.length))) this.hand.set(id, sim.tick);
+      else if (u.def.cls === "building" ? u.making || u.queue.length : u.orders.length) this.hand.set(id, sim.tick);
       else if (!fighting(u) && sim.tick - at >= BACK && !(isCommander(u.def) && this.fromHome(u) > NEAR)) this.hand.delete(id);
     }
     if (!sim.over) this.sendHome();

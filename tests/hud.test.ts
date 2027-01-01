@@ -48,6 +48,18 @@ test("the bar says when the match waits for a model, in a word short enough for 
   expect([says(false), says(true), says(false)]).toEqual([["2×", ""], ["waiting", "for the LLM to answer"], ["2×", ""]]);
 });
 
+test("a factory has a button for the patrol of its new units, and says where that goes", async () => {
+  const { s, b, f } = setup(), h = await panel(s, [f]), says = () => { h.draw(); return $("info").textContent; }, names = () => { h.draw(); return [...$("cmds").children].map((e) => e.textContent); };
+  expect([names(), h.click("Patrol", () => {})]).toEqual([["PPatrol"], ["mode patrol"]]); expect(says()).toEndWith("hit pointsIdle");
+  h.ctl.mode = "patrol"; h.draw(); expect($("hint").textContent).toBe("Click where new units patrol, Shift for several points");
+  s.issue(0, { c: "rally", factory: f.id, x: b.x, z: b.z, patrol: true }); expect(says()).toMatch(/Idle\. New units go on patrolPatrol to [A-P]\d+$/);
+  f.making = { def: "tank", progress: 0.1 }; expect(says()).toContain(`Building ${DEFS.tank.name}, 10%. New units go on patrol`);
+  h.ctl.selection = [f, b]; h.draw(); expect($("hint").textContent).toBe("Click patrol points, Shift for several"); expect(names().length).toBeGreaterThan(1);
+  // not for another building, nor for a factory of the enemy, which tells nothing of it either
+  const silo = s.spawn("silo", 0, b.x - 90, b.z, 1), foe = s.spawn("land_factory", 1, b.x, b.z + 120, 1); s.issue(1, { c: "rally", factory: foe.id, x: b.x, z: b.z, patrol: true }); for (let i = 0; i < 5; i++) s.step();
+  h.ctl.mode = null; h.ctl.selection = [silo]; expect(names()).toEqual([]); h.ctl.selection = [foe]; expect(names()).toEqual([]); expect(says()).not.toMatch(/patrol/i);
+});
+
 test("a slow click on a factory at work is heard", async () => {
   const { s, f } = setup(), h = await panel(s, [f]), tank = DEFS.tank.name;
   f.making = { def: "tank", progress: 0.1 };

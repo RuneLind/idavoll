@@ -113,6 +113,8 @@ describe("4: a unit that you order is yours", () => {
     await c.on(95); expect(who()[0]).toBe("you"); await c.on(20); expect(who()).toEqual(["Njord", "Tyr", "you", "you"]);
     await c.on(300); expect([who()[2], who()[3]]).toEqual(["you", "you"]);
     c.staff.giveBack(); expect(who()).toEqual(["Njord", "Tyr", "Tyr", "Bragi"]);
+    // the points that its new units patrol are not something a factory is busy with
+    c.hand({ c: "rally", factory: factory.id, x: 500, z: 500, patrol: true }); expect(who()[1]).toBe("you"); await c.on(120); expect([who()[1], factory.orders.length]).toEqual(["Tyr", 1]);
   });
   test("a general that orders it is told whom it follows, by id, by name of the squad and in a group", async () => {
     const c = camp(["economy", "war"]), { tank, factory, brokk, scout } = c.mine, two = c.sim.spawn("tank", 0, tank.x + 20, tank.z, 1);

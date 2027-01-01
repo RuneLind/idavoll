@@ -13,12 +13,15 @@ export type Order =
   | { t: "hold"; x: number; z: number; at?: string; shut?: Record<string, number>; wait?: { x: number; z: number } }
   | { t: "build"; def: DefId; x: number; z: number; site?: number };
 
+/** An order to go to a place. */
+export type Walk = Extract<Order, { t: "move" | "attackMove" | "patrol" }>;
+
 export type Command =
   | { c: "order"; units: number[]; order: Order; queue?: boolean; /** explicit slot per unit, from a drawn line */ slots?: { x: number; z: number }[]; /** who took the same order just before, in a command of their own. An unarmed unit goes along with them too */ with?: number[] }
   | { c: "stop"; units: number[] }
   | { c: "produce"; factory: number; def: DefId; count: number }
   | { c: "repeat"; factory: number; on: boolean }
-  | { c: "rally"; factory: number; x: number; z: number };
+  | { c: "rally"; factory: number; x: number; z: number; /** one more point that its new units patrol, instead of a place where they go and stay */ patrol?: boolean };
 
 export interface Unit {
   id: number; def: UnitDef; owner: number;
@@ -26,7 +29,7 @@ export interface Unit {
   /** previous tick, for render interpolation */
   px: number; pz: number; py: number; pheading: number; pturret: number;
   hp: number; progress: number; dead: boolean;
-  orders: Order[]; target: number; reload: number; overcharge: number; lastHit: number;
+  /** of a factory: the points its new units patrol */ orders: Order[]; target: number; reload: number; overcharge: number; lastHit: number;
   ax: number; az: number; pass: number;
   hasGoal: boolean; gx: number; gz: number; fx: number; fz: number; stop: number; arrived: boolean;
   /** where the goal was when it last counted as a new one */
@@ -375,7 +378,11 @@ export class Sim {
       if (!f || f.owner !== player || (f.def.cls !== "building" && !(cmd.c === "produce" && DEFS[cmd.def].from && wasOnce(DEFS[cmd.def], f.def.id)))) return "not your factory"; // the same words for all of these, so that an id gives nothing away
       if (cmd.c !== "produce" && !f.def.build) return `${f.def.id} makes no units`;
       if (cmd.c === "repeat") f.repeat = cmd.on;
-      else if (cmd.c === "rally") f.rally = { x: cmd.x, z: cmd.z };
+      else if (cmd.c === "rally" && cmd.patrol) {
+        if (f.orders.length >= MAX_ORDERS) return "that patrol has no room for more points";
+        f.rally = null;
+        f.orders.push({ t: "patrol", x: clampW(cmd.x, this.world), z: clampW(cmd.z, this.world) });
+      } else if (cmd.c === "rally") { f.rally = { x: cmd.x, z: cmd.z }; f.orders = []; }
       else {
         if (f.def.id === cmd.def) return `already ${oneOf(cmd.def)}`;
         if (!offers(f.def).includes(cmd.def)) return `${f.def.id} cannot build ${cmd.def}`;
@@ -665,6 +672,24 @@ export class Sim {
     this.tell(u.owner, "built", u, `${u.def.id} finished`);
   }
 
+  /** Where a factory lets out a unit that goes in the direction `a`. */
+  private exit(f: Unit, def: UnitDef, a: number, nav = this.nav): { x: number; z: number } {
+    if (def.cls !== "ground") return { x: f.x, z: f.z };
+    const r = (f.def.size * CELL) / 2 + def.radius + 8, x = f.x + Math.sin(a) * r, z = f.z + Math.cos(a) * r, c = nav.nearestFree(x, z);
+    return c >= 0 && nav.blockedAt(x, z) ? nav.center(c) : { x, z };
+  }
+
+  /**
+   * The round of what a factory makes: from point to point, or with only one of them back and forth between that and the factory.
+   * It changes nothing, so the route preview asks here too. `nav`: the land as the one who asks knows it. `def`: what comes out, which is what it makes now or next if nobody says.
+   */
+  beat(f: Unit, points = f.orders, nav = this.nav, def = DEFS[[f.making?.def, ...f.queue.map((q) => q.def), ...f.def.build?.options ?? []].find((d) => d && !DEFS[d].from)!]): Walk[] {
+    const all = points.filter((o): o is Walk => o.t === "patrol"), [p] = all;
+    if (!p || all.length > 1) return all;
+    const a = Math.atan2(p.x - f.x, p.z - f.z), r = (f.def.size * CELL) / 2 + 50, door = this.exit(f, def, a, nav), out = { x: clampW(f.x + Math.sin(a) * r, this.world), z: clampW(f.z + Math.cos(a) * r, this.world) };
+    return [p, { t: "patrol", ...(def.cls === "air" || nav.open(door, out) ? out : door) }]; // a little away from the factory, if that is not cut off from where it came out
+  }
+
   private finishUnit(f: Unit): void {
     const def = DEFS[f.making!.def], p = this.players[f.owner]!;
     f.making = null;
@@ -674,18 +699,18 @@ export class Sim {
       this.watch?.({ e: "upgraded", u: f, was });
       return this.finishBuilding(f);
     }
-    const to = f.rally ?? this.map.front;
-    const a = Math.atan2(to.x - f.x, to.z - f.z), r = (f.def.size * CELL) / 2 + def.radius + 8;
-    let x = f.x + Math.sin(a) * r, z = f.z + Math.cos(a) * r;
-    if (def.cls === "ground") {
-      const c = this.nav.nearestFree(x, z);
-      if (c >= 0 && this.nav.blockedAt(x, z)) ({ x, z } = this.nav.center(c));
-    } else { x = f.x; z = f.z; }
+    const beat = this.beat(f, f.orders, this.nav, def), to = f.rally ?? beat[0] ?? this.map.front;
+    const a = Math.atan2(to.x - f.x, to.z - f.z), r = (f.def.size * CELL) / 2 + def.radius + 8, { x, z } = this.exit(f, def, a);
     const u = this.spawn(def.id, f.owner, x, z, 1);
     u.heading = u.pheading = u.turret = u.pturret = a;
     p.stats.built++;
     this.watch?.({ e: "finished", u, f });
     this.fx.push({ k: "done", owner: p.id, x, z, def: def.id });
+    for (const o of beat) {
+      const q = { x: clampW(o.x + this.rng.range(-26, 26), this.world), z: clampW(o.z + this.rng.range(-26, 26), this.world) }, { x, z } = def.cls === "air" || this.nav.open(o, q) ? q : o;
+      u.orders.push({ t: "patrol", x, z, fx: o.x, fz: o.z });
+    }
+    if (u.orders.length) return;
     if (f.rally) u.orders.push({ t: "move", x: f.rally.x + this.rng.range(-26, 26), z: f.rally.z + this.rng.range(-26, 26), fx: f.rally.x, fz: f.rally.z });
     else u.orders.push({ t: "move", x: f.x + Math.sin(a) * (r + 40), z: f.z + Math.cos(a) * (r + 40) });
     u.orders = u.orders.map((o) => ("x" in o ? { ...o, x: clampW(o.x, this.world), z: clampW(o.z, this.world) } : o));
@@ -1393,6 +1418,6 @@ export function canHit(u: Unit, v: Unit): boolean {
   const h = u.def.weapon?.hits;
   return h === "both" || (h === "air") === (v.def.cls === "air");
 }
-const clampW = (v: number, world: number) => Math.min(world - 18, Math.max(18, v));
+export const clampW = (v: number, world: number) => Math.min(world - 18, Math.max(18, v));
 const gridCell = (x: number, z: number, gw: number) =>
   Math.min(gw - 1, Math.max(0, Math.floor(z / GRID))) * gw + Math.min(gw - 1, Math.max(0, Math.floor(x / GRID)));

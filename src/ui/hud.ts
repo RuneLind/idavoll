@@ -290,7 +290,8 @@ export class Hud {
   private panel(): void {
     const { ctl, sim } = this, sel = ctl.selection, hint = $("hint"), p = ctl.overlay.place, away = ctl.side >= 0 && ctl.me < 0 && !sim.over;
     hint.hidden = !(ctl.mode || p || ctl.buildKeys || away || ctl.queue);
-    const tip = away ? `You see what ${this.names[this.viewer]} ${verb(this.names[this.viewer] ?? "", "sees", "see")}. Press V to go back and give orders` : ctl.mode ? HINTS[ctl.mode] : p ? `Place ${DEFS[p.def].name}. ${p.def === "mex" ? "It snaps to metal spots." : "Drag for a row."} Shift places more` : ctl.buildKeys ? "Press the letter of a structure" : "Orders are queued, and a unit you tap is added";
+    const works = !!sel.length && sel.every((s) => s.owner !== ctl.me || s.def.cls === "building");
+    const tip = away ? `You see what ${this.names[this.viewer]} ${verb(this.names[this.viewer] ?? "", "sees", "see")}. Press V to go back and give orders` : ctl.mode ? (ctl.mode === "patrol" && works ? "Click where new units patrol, Shift for several points" : HINTS[ctl.mode]) : p ? `Place ${DEFS[p.def].name}. ${p.def === "mex" ? "It snaps to metal spots." : "Drag for a row."} Shift places more` : ctl.buildKeys ? "Press the letter of a structure" : "Orders are queued, and a unit you tap is added";
     if (!hint.hidden) hint.textContent = ctl.finger ? byFinger(tip) : tip;
     $("panel").hidden = !sel.length;
     if (!sel.length) { this.sig = ""; return; }
@@ -315,7 +316,7 @@ export class Hud {
     const color = TEAM[sel[0]!.owner]!;
     if (u) {
       const d = type(u), making = !u.making ? "" : `${DEFS[u.making.def].from ? "Becoming a" : "Building"} ${DEFS[u.making.def].name}, ${Math.round(u.making.progress * 100)}%${next && `, then ${next}`}`;
-      const order = u.orders.length ? { move: "Moving", attackMove: "Attacking", patrol: "On patrol", attack: "Attacking", guard: "Guarding", repair: "Repairing or assisting", overcharge: "Overcharging", reclaim: "Reclaiming", build: "Building", hold: "Holding an area" }[u.orders[0]!.t] + (u.orders.length > 1 && !tells ? `, ${u.orders.length - 1} more queued` : "") : !making && (tells || u.owner === ctl.eyes) && u.def.build ? (u.def.mends && u.job?.kind === "repair" ? "Mending" : "Idle") : "";
+      const order = d.cls === "building" ? [!making && (tells || u.owner === ctl.eyes) && d.build && "Idle", tells && u.orders.length && "New units go on patrol"].filter(Boolean).join(". ") : u.orders.length ? { move: "Moving", attackMove: "Attacking", patrol: "On patrol", attack: "Attacking", guard: "Guarding", repair: "Repairing or assisting", overcharge: "Overcharging", reclaim: "Reclaiming", build: "Building", hold: "Holding an area" }[u.orders[0]!.t] + (u.orders.length > 1 && !tells ? `, ${u.orders.length - 1} more queued` : "") : !making && (tells || u.owner === ctl.eyes) && u.def.build ? (u.def.mends && u.job?.kind === "repair" ? "Mending" : "Idle") : "";
       const now = !seen ? "" : u.progress < 1 ? `Under construction, ${Math.round(u.progress * 100)}%${next && `, then ${next}`}` : [making, order].filter(Boolean).join(". "); // the Jarl goes on with its orders while it is upgraded
       const [, , hp, does, orders] = this.fill("info", `one ${d.id} ${u.id}`, () => [el("h3", { textContent: d.name }), el("p", { textContent: d.role }), el("p"), el("p"), el("ol")]);
       hp!.textContent = seen ? `${Math.ceil(u.hp)} of ${u.def.hp} hit points` : "Out of sight";
@@ -327,7 +328,7 @@ export class Hud {
       [...kinds.values()].forEach((n, i) => { chips!.children[i]!.lastElementChild!.textContent = String(n); });
     }
 
-    const mobile = mine ? sel.filter((s) => s.def.cls !== "building") : [], cmds = mobile.length ? CMDS.filter((c) => c.ok(mobile)) : [];
+    const mobile = mine ? sel.filter((s) => s.def.cls !== "building") : [], cmds = mobile.length ? CMDS.filter((c) => c.ok(mobile)) : mine && factories(sel, ctl.me).length ? CMDS.filter((c) => c.mode === "patrol") : [];
     const buttons = this.fill("cmds", cmds.map((c) => c.mode).join(), () => cmds.map((c) => el("button", { className: c.touch ? "for-touch" : "", onclick: () => (c.mode === "stop" ? ctl.stop() : ctl.setMode(c.mode)) }, el("kbd", { textContent: c.key }), c.label)));
     cmds.forEach((c, i) => buttons[i]!.classList.toggle("on", ctl.mode === c.mode));
 

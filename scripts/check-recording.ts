@@ -122,7 +122,7 @@ export function ownOrders(s: Sim): number {
   say({ c: "produce", factory: f.id, def: "raider", count: -1 });
   say({ c: "produce", factory: b.id, def: "commander_2", count: s.tick % 600 ? 1 : -1 });
   say({ c: "repeat", factory: f.id, on: s.tick % 400 > 0 });
-  say({ c: "rally", factory: f.id, x: b.x + 100, z: b.z });
+  say({ c: "rally", factory: f.id, x: b.x + 100, z: b.z, patrol: s.tick % 400 > 0 });
   for (const order of [{ t: "move", x: 900, z: 900 }, { t: "patrol", x: 1100, z: 1000 }, { t: "attackMove", x: 1024, z: 1024 }, { t: "guard", target: b.id }] as const) say({ c: "order", units: ids((u) => u.def.weapon && u.def.cls === "ground"), order, queue: true });
   for (const order of [{ t: "repair", target: f.id }, { t: "reclaim", target: wreck ?? 0 }] as const) say({ c: "order", units: ids((u) => u.def.id === "engineer"), order, queue: true });
   return refused;
