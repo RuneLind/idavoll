@@ -31,7 +31,7 @@ describe("a Muspel", () => {
   });
 
   test("clears a wide circle with one shot, and spares what is outside of it and its own side", () => {
-    const t = field(), hit = t.post("jotun", 180), near = [[60, 0], [20, 60], [20, -60]].map(([dx, dz]) => t.post("tank", 180 + dx!, dz!)), out = t.post("tank", 180, GUN.splash + 30), own = t.put("tank", 0, 200, -40); own.reload = 1e9;
+    const t = field(), hit = t.post("jotun", 180), near = [[60, 0], [20, 60], [20, -60]].map(([dx, dz]) => t.post("tank", 180 + dx!, dz!)), out = t.post("tank", 180, 110), own = t.put("tank", 0, 200, -40); own.reload = 1e9;
     shot(t); // at the nearest
     expect([t.lost(hit), near.map((u) => u.dead), out.hp, own.hp]).toEqual([GUN.toUnits!, [true, true, true], out.def.hp, own.def.hp]);
   });
@@ -42,7 +42,7 @@ describe("a Muspel", () => {
   });
 
   test("reaches as far as a Bastion and less far than a Mjolnir, which hits it from out of its reach when somebody shows it the way", () => {
-    expect([GUN.range, GUN.range < DEFS.artillery.weapon!.range, GUN.range < MUSPEL.vision]).toEqual([DEFS.bastion.weapon!.range, true, true]);
+    expect([GUN.range, GUN.range < DEFS.artillery.weapon!.range, GUN.range < MUSPEL.vision]).toEqual([DEFS.bastion.weapon!.range, true, true]); expect(MUSPEL.role).toContain("Outranged by artillery");
     const t = field(), arty = t.put("artillery", 1, GUN.range + 30), eye = t.post("mobile_radar", GUN.range + 90); expect(eye.def.radar).toBeGreaterThan(GUN.range);
     t.run(400); expect([t.lost(t.gun) > 0, arty.hp]).toEqual([true, arty.def.hp]);
   });
@@ -57,6 +57,7 @@ describe("a Muspel", () => {
   test("loses to one Jotun, which costs more, and not to a Fenrir or a crowd for its own price, and three beat two Jotuns", () => {
     const meets = (id: DefId, n: number, guns = 1) => { const t = field(), all = [t.gun, ...[-100, 100].slice(0, guns - 1).map((dz) => t.put("muspel", 0, 0, dz))], us = Array.from({ length: n }, (_, i) => t.put(id, 1, 380 + 24 * Math.floor(i / 8), ((i % 8) - Math.min(7, n - 1) / 2) * 26)); t.s.issue(1, { c: "order", units: us.map((u) => u.id), order: { t: "attackMove", x: t.x, z: t.z } }); t.run(1500); return all.every((u) => u.dead) ? "lost" : us.every((u) => u.dead) ? "won" : "neither"; };
     expect([worth(DEFS.jotun) > worth(MUSPEL), meets("jotun", 1), meets("fenrir", 1), meets("tank", 16), meets("heavy_tank", 5), meets("raider", 36), meets("jotun", 2, 3)]).toEqual([true, "lost", "won", "won", "won", "won", "won"]);
+    expect([meets("fenrir", 2), meets("fenrir", 3, 2)]).toEqual(["lost", "won"]); // as tough as its price says: with 9,000 hit points two lose to three Fenrirs, and with 20,000 one beats two
   });
 
   test("can be fought at a fair price: three of them cost about as much as two Jotuns", () => { expect(uneven("muspel:jotun", [10500])).toBe(""); });

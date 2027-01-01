@@ -90,7 +90,7 @@ export interface UnitDef {
   /** one line shown to the player and to the LLM */
   role: string;
   cls: "building" | "ground" | "air";
-  /** 1 from the start, 2 after an upgrade or by a Sindre, an Eir or a High Jarl, 3 for the Forge and what it makes */
+  /** 1 from the start, 2 after an upgrade or by a Sindre, an Eir or a High Jarl, 3 for the Forge and what it makes, and for a Muspel, which takes an Eir */
   level: 1 | 2 | 3;
   /** what this one is an upgrade of. Its price comes on top of that one's */
   from?: DefId;
