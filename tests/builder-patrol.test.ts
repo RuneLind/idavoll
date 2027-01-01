@@ -46,6 +46,16 @@ describe("a builder on patrol", () => {
     expect([t.until(() => !t.s.wrecks.has(w)), b.x < t.x + 20, t.until(() => b.x > t.x + LEG - 20)]).toEqual([true, true, true]);
   });
 
+  test("halts on its way until the work is done", () => {
+    for (const what of ["repair", "site", "reclaim"] as const) {
+      const t = field(), b = t.put("engineer", 0);
+      if (what === "repair") hurt(t.put("bastion", 300, 60)); else if (what === "site") t.put("bastion", 300, 60, 0, 0.1); else t.wreck(300, 40, 400);
+      t.order(b, "patrol"); expect([what, t.until(() => b.job?.kind === what)]).toEqual([what, true]);
+      t.run(10); const at = b.x; t.run(60);
+      expect([what, b.job?.kind, Math.abs(b.x - at) < 1]).toEqual([what, what, true]);
+    }
+  });
+
   test("leaves its way for nothing, and the enemy's things alone", () => {
     const t = field(), b = t.put("engineer", 0), far = t.wreck(300, 130), tank = hurt(t.put("tank", 300, -130)), foe = hurt(t.put("solar", 300, 50, 1));
     t.order(b, "patrol"); let off = 0; t.run(400, () => { off = Math.max(off, Math.abs(b.z - t.z)); });
