@@ -712,3 +712,9 @@ test("the minimap has a triangle where each of the waves comes from, also under 
     h.draw(); expect([ways, tips]).toEqual([ways, (s.waves?.doors ?? []).map((d) => [d.x * k, d.z * k + 9])]);
   }
 });
+
+test("says of an Eir with nothing on order if she mends, and sees it when she begins", async () => {
+  const { s, b } = setup(), e = s.spawn("eir", 0, b.x - 90, b.z, 1), jarl = b.hp, { draw } = await panel(s, [e]), says = () => { draw(); return $("info").children[3]!.textContent; };
+  expect(says()).toBe("Idle"); e.job = { kind: "repair", id: b.id }; expect(says()).toBe("Mending"); // nothing else has changed
+  e.job = { kind: "site", id: b.id }; expect(says()).toBe("Idle"); e.job = null; expect([says(), b.hp]).toEqual(["Idle", jarl]);
+});

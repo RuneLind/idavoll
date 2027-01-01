@@ -6,6 +6,7 @@ import type { LlmReply } from "../src/llm/schema.ts";
 import { Routes } from "../src/render/routes.ts";
 import { CELL, DEFS, STRUCTURES, starts, type DefId } from "../src/sim/defs.ts";
 import { Sim, type Order, type Unit } from "../src/sim/sim.ts";
+import { camp } from "./staff.ts";
 
 const d2 = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const EIR = DEFS.eir, REACH = EIR.build!.range, SPAN = 900;
@@ -171,6 +172,10 @@ describe("a model with an Eir", () => {
     expect(of(njord, ["engineer", "engineer_2", "eir"], false, true)).toStartWith("only an engineer_2 or an eir can start a forge: you have engineer_2. Any builder");
     expect(of(tyr, ["tank", "eir"])).toContain("only an engineer_2 or an eir can start a forge: you have eir. ");
     expect([njord, tyr].map((r) => r.duty(false, ROLES).includes("An eir goes with the army, so it is not yours"))).toEqual([true, false]);
+  });
+  test("is asked again when a factory of his has nothing to make, and not because she builds nothing", async () => {
+    const asked = async (id: DefId) => { const { sim, models, on, quiet } = camp(["war"]), b = sim.commander(0)!; for (const dz of [40, 80]) sim.spawn("tank", 0, b.x - 90, b.z + dz, 1); await quiet(); const at = id === "land_factory" ? sim.findPlacement(id, b.x + 90, b.z)! : { x: b.x - 90, z: b.z }; sim.spawn(id, 0, at.x, at.z, 1); await on(60); return models.war.reports.length; }; // without a reason the next report comes after 120 ticks. One more in an army of three is none
+    expect([await asked("land_factory"), await asked("heavy_tank"), await asked("eir")]).toEqual([1, 0, 0]);
   });
   test("is told what she does, and that she is no help without giants", () => {
     const brief = buildBrief(new Sim(7, [{ name: "A" }, { name: "B" }]), 0, "");
